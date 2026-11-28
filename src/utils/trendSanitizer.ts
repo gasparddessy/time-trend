@@ -1,0 +1,146 @@
+import { COLOR_PALETTE, MARKER_SHAPES, MAX_YBP } from "../data/builtinTrends";
+import type {
+  AxisMode,
+  MarkerShape,
+  MilestonePoint,
+  RawMilestoneInput,
+  RawTrendInput,
+  SourceCitation,
+  Trend,
+} from "../types/trend";
+import { formatYbpFallback } from "./formatters";
+
+export function getNextPaletteColor(existingTrends: Trend[]): string {
+  const used = new Set(existingTrends.map((t) => t.color.toLowerCase()));
+  for (const c of COLOR_PALETTE) {
+    if (!used.has(c.toLowerCase())) return c;
+  }
+  return COLOR_PALETTE[existingTrends.length % COLOR_PALETTE.length];
+}
+
+export function getNextMarkerShape(existingTrends: Trend[]): MarkerShape {
+  return MARKER_SHAPES[existingTrends.length % MARKER_SHAPES.length];
+}
+
+export function sanitizeSources(rawSources?: unknown): SourceCitation[] | undefined {
+  if (!Array.isArray(rawSources)) return undefined;
+  const seen = new Set<string>();
+  const clean: SourceCitation[] = [];
+
+  for (const item of rawSources) {
+    if (!item || typeof item !== "object") continue;
+    const rawUrl = String((item as SourceCitation).url ?? "").trim();
+    if (!/^https?:\/\//i.test(rawUrl)) continue;
+    if (seen.has(rawUrl)) continue;
+    seen.add(rawUrl);
+
+    let title = String((item as SourceCitation).title ?? "").trim();
+    if (!title) {
+      try {
+        title = new URL(rawUrl).hostname.replace(/^www\./, "");
+      } catch {
+        title = "Source";
+      }
+    }
+    clean.push({ title: title.slice(0, 80), url: rawUrl });
+    if (clean.length >= 6) break;
+  }
+
+  return clean.length > 0 ? clean : undefined;
+}
+
+export function sanitizePoints(rawPoints: RawMilestoneInput[]): MilestonePoint[] {
+  const cleanPoints = rawPoints
+    .map((p) => {
+      const ybpRaw = Number(p.yearsBeforePresent);
+      const ybp = Math.max(1, Math.min(MAX_YBP, ybpRaw));
+      const timeLabel = String(p.timeLabel || formatYbpFallback(ybp)).trim();
+      return {
+        yearsBeforePresent: ybp,
+        timeLabel,
+        era: String(p.era || timeLabel || "Historical Era").trim(),
+        milestone: String(p.milestone || "Milestone").trim(),
+        value: Number(p.value),
+        note: String(p.note || "").trim(),
+      };
+    })
+    .filter(
+      (p) =>
+        Number.isFinite(p.yearsBeforePresent) &&
+        Number.isFinite(p.value) &&
+        p.value > 0
+    )
+    .sort((a, b) => b.yearsBeforePresent - a.yearsBeforePresent);
+
+  if (cleanPoints.length < 2) {
+    throw new Error("At least 2 valid positive milestones are required.");
+  }
+
+  return cleanPoints;
+}
+
+export function sanitizeTrendInput(rawTrend: RawTrendInput, existingTrends: Trend[]): Trend {
+  if (!rawTrend || !rawTrend.name || !Array.isArray(rawTrend.points)) {
+    throw new Error("Invalid trend payload.");
+  }
+
+  const cleanPoints = sanitizePoints(rawTrend.points);
+  const unit = String(rawTrend.unit || rawTrend.shortUnit || "Units").trim();
+  const shortUnit = String(rawTrend.shortUnit || rawTrend.unit || "u")
+    .trim()
+    .slice(0, 10);
+
+  return {
+    id: `custom_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    name: String(rawTrend.name).trim(),
+    unit,
+    shortUnit,
+    description: String(rawTrend.description || "").trim(),
+    color: getNextPaletteColor(existingTrends),
+    marker: getNextMarkerShape(existingTrends),
+    isCustom: true,
+    active: true,
+    points: cleanPoints,
+    sources: sanitizeSources(rawTrend.sources),
+  };
+}
+
+export function sanitizeTrendUpdate(existing: Trend, updates: RawTrendInput): Trend {
+  if (!updates || !updates.name || !Array.isArray(updates.points)) {
+    throw new Error("Invalid trend update payload.");
+  }
+  const cleanPoints = sanitizePoints(updates.points);
+  const unit = String(updates.unit || updates.shortUnit || existing.unit).trim();
+  const shortUnit = String(updates.shortUnit || updates.unit || existing.shortUnit)
+    .trim()
+    .slice(0, 10);
+
+  return {
+    ...existing,
+    name: String(updates.name).trim(),
+    unit,
+    shortUnit,
+    description: String(updates.description ?? "").trim(),
+    points: cleanPoints,
+    sources: updates.sources ? sanitizeSources(updates.sources) : existing.sources,
+  };
+}
+
+export function buildActiveChartContext(
+  activeTrends: Trend[],
+  yMode: AxisMode,
+  p: number,
+  windowLabel?: string
+): string {
+  if (activeTrends.length === 0) {
+    return "[Chart Context: No trends currently active.]";
+  }
+  const lines = activeTrends.map((t) => {
+    const first = t.points[0];
+    const last = t.points[t.points.length - 1];
+    const oom = Math.log10(last.value / first.value).toFixed(1);
+    return `- ${t.name} (${t.unit}): ${first.timeLabel} (${first.value}) -> ${last.timeLabel} (${last.value}), +${oom} OoM across ${t.points.length} points.`;
+  });
+  const winPart = windowLabel ? ` | Window: ${windowLabel}` : "";
+  return `[Active Chart Context | Mode: ${yMode} | Compression p=${p.toFixed(2)}${winPart}:\n${lines.join("\n")}]`;
+}

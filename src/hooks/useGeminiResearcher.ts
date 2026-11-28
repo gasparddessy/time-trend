@@ -1,0 +1,171 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import type {
+  AxisMode,
+  ChatTurn,
+  ChatUiMessage,
+  RawTrendInput,
+  ResearchTrendApiResponse,
+  Trend,
+} from "../types/trend";
+import { buildActiveChartContext } from "../utils/trendSanitizer";
+
+const WELCOME_MESSAGE: ChatUiMessage = {
+  id: "welcome",
+  role: "model",
+  title: "Welcome to LogScale AI",
+  text: "Ask me to research and plot any historical logarithmic trend directly onto your chart, or ask analytical questions about the curves currently on screen. Responses are grounded with Google Search sources.",
+};
+
+interface UseGeminiResearcherOptions {
+  activeTrends: Trend[];
+  yMode: AxisMode;
+  p: number;
+  windowLabel: string;
+  onAddTrend: (raw: RawTrendInput) => Trend;
+}
+
+export function useGeminiResearcher({
+  activeTrends,
+  yMode,
+  p,
+  windowLabel,
+  onAddTrend,
+}: UseGeminiResearcherOptions) {
+  const [messages, setMessages] = useState<ChatUiMessage[]>([WELCOME_MESSAGE]);
+  const [isLoading, setIsLoading] = useState(false);
+  const [geminiConfigured, setGeminiConfigured] = useState<boolean | null>(null);
+  const [modelName, setModelName] = useState<string>("gemini-3-flash-preview");
+  const historyRef = useRef<ChatTurn[]>([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/health")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (cancelled || !data) return;
+        setGeminiConfigured(Boolean(data.geminiConfigured));
+        if (typeof data.model === "string") setModelName(data.model);
+      })
+      .catch(() => {
+        if (!cancelled) setGeminiConfigured(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const sendMessage = useCallback(
+    async (userText: string) => {
+      const trimmed = userText.trim();
+      if (!trimmed || isLoading) return;
+
+      setIsLoading(true);
+      const userMsgId = `u_${Date.now()}`;
+      setMessages((prev) => [
+        ...prev,
+        { id: userMsgId, role: "user", text: trimmed },
+      ]);
+
+      const contextPrefix = buildActiveChartContext(
+        activeTrends,
+        yMode,
+        p,
+        windowLabel
+      );
+      const userMessageForApi = `${contextPrefix}\n\nUser request: ${trimmed}`;
+
+      const nextHistory: ChatTurn[] = [
+        ...historyRef.current,
+        { role: "user" as const, text: userMessageForApi },
+      ].slice(-10);
+
+      try {
+        const res = await fetch("/api/research-trend", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ history: nextHistory }),
+        });
+
+        const data = (await res.json().catch(() => ({}))) as ResearchTrendApiResponse;
+
+        if (!res.ok) {
+          throw new Error(data.error || `API returned status ${res.status}`);
+        }
+
+        let addedTrend: Trend | undefined;
+        let isError = false;
+        let replyText = data.replyText || "";
+
+        if (data.addedTrend) {
+          try {
+            addedTrend = onAddTrend({
+              ...data.addedTrend,
+              sources: data.addedTrend.sources ?? data.sources,
+            });
+          } catch {
+            isError = true;
+            replyText =
+              replyText ||
+              "I generated trend data, but some values were invalid for a logarithmic scale. Try asking again!";
+          }
+        }
+
+        if (!replyText && addedTrend) {
+          replyText = `Added **${addedTrend.name}** to your chart.`;
+        }
+
+        historyRef.current = [
+          ...nextHistory,
+          { role: "model" as const, text: replyText },
+        ].slice(-10);
+
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `m_${Date.now()}`,
+            role: "model",
+            text: replyText,
+            addedTrend,
+            sources: data.sources,
+            isError,
+          },
+        ]);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "Unknown error";
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `e_${Date.now()}`,
+            role: "model",
+            text: `Could not reach Gemini right now (${msg}). Check \`GEMINI_API_KEY\` in \`.env\`, or use "+ Manual Trend" to add custom data directly.`,
+            isError: true,
+          },
+        ]);
+      } finally {
+        setIsLoading(false);
+      }
+    },
+    [activeTrends, isLoading, onAddTrend, p, windowLabel, yMode]
+  );
+
+  const clearChat = useCallback(() => {
+    historyRef.current = [];
+    setMessages([
+      {
+        id: `cleared_${Date.now()}`,
+        role: "model",
+        title: "Chat Cleared",
+        text: "Click a quick-add chip below or ask me to research any new historical logarithmic trend.",
+      },
+    ]);
+  }, []);
+
+  return {
+    messages,
+    isLoading,
+    geminiConfigured,
+    modelName,
+    sendMessage,
+    clearChat,
+  };
+}

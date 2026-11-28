@@ -1,0 +1,106 @@
+export type MarkerShape = "circle" | "diamond" | "triangle" | "square";
+
+export type AxisMode = "dual" | "relative" | "normalized";
+
+export type TimeWindowId = "full" | "holocene" | "modern" | "century";
+
+export interface TimeWindowOption {
+  id: TimeWindowId;
+  label: string;
+  shortLabel: string;
+  maxYbp: number;
+}
+
+export interface SourceCitation {
+  title: string;
+  url: string;
+}
+
+export interface MilestonePoint {
+  yearsBeforePresent: number;
+  timeLabel: string;
+  era: string;
+  milestone: string;
+  value: number;
+  note: string;
+}
+
+export interface Trend {
+  id: string;
+  name: string;
+  unit: string;
+  shortUnit: string;
+  description: string;
+  color: string;
+  marker: MarkerShape;
+  isCustom: boolean;
+  active: boolean;
+  points: MilestonePoint[];
+  sources?: SourceCitation[];
+}
+
+export interface RawMilestoneInput {
+  yearsBeforePresent: number | string;
+  timeLabel?: string;
+  era?: string;
+  milestone?: string;
+  value: number | string;
+  note?: string;
+}
+
+export interface RawTrendInput {
+  name: string;
+  unit?: string;
+  shortUnit?: string;
+  description?: string;
+  points: RawMilestoneInput[];
+  sources?: SourceCitation[];
+}
+
+export interface ChartLayout {
+  width: number;
+  height: number;
+  padLeft: number;
+  padRight: number;
+  padTop: number;
+  padBottom: number;
+}
+
+export interface RenderedPoint {
+  trendId: string;
+  pointIndex: number;
+  x: number;
+  y: number;
+  trend: Trend;
+  pt: MilestonePoint;
+}
+
+export interface HoverSelection {
+  trendId: string;
+  pointIndex: number;
+}
+
+export interface ChatTurn {
+  role: "user" | "model";
+  text: string;
+}
+
+export interface ChatUiMessage {
+  id: string;
+  role: "user" | "model";
+  text: string;
+  title?: string;
+  addedTrend?: Trend;
+  sources?: SourceCitation[];
+  isError?: boolean;
+}
+
+export interface ResearchTrendApiResponse {
+  replyText: string;
+  addedTrend?: RawTrendInput;
+  sources?: SourceCitation[];
+  grounded?: boolean;
+  model?: string;
+  error?: string;
+  code?: string;
+}
