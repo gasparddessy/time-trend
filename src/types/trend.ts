@@ -25,6 +25,8 @@ export interface MilestonePoint {
   note: string;
 }
 
+export type TrendStatus = "approved" | "pending" | "rejected";
+
 export interface Trend {
   id: string;
   name: string;
@@ -35,6 +37,7 @@ export interface Trend {
   marker: MarkerShape;
   isCustom: boolean;
   active: boolean;
+  status?: TrendStatus;
   points: MilestonePoint[];
   sources?: SourceCitation[];
 }

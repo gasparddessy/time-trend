@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { handleResearchTrendRequest } from "../server/geminiResearcher.js";
-import { defaultResearchLimiter } from "../server/rateLimiter.js";
+import { checkResearchRateLimit } from "../server/rateLimiter.js";
 import { listTrendsFromDb, saveAiTrendToDb } from "../server/supabaseTrends.js";
 
 type ServerlessRequest = IncomingMessage & { body?: unknown };
@@ -44,8 +44,13 @@ function getClientIp(req: IncomingMessage): string {
   return req.socket?.remoteAddress || "unknown";
 }
 
+function parsePositiveInt(raw: string | undefined, fallback: number): number {
+  const n = Number(raw);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : fallback;
+}
+
 /**
- * Production serverless proxy for Gemini AI trend research + Supabase persistence.
+ * Production serverless proxy for Gemini AI trend research + moderated Supabase persistence.
  */
 export default async function handler(
   req: ServerlessRequest,
@@ -59,14 +64,33 @@ export default async function handler(
     return;
   }
 
-  const limit = defaultResearchLimiter.check(getClientIp(req));
+  const supabaseCfg = {
+    url: process.env.SUPABASE_PROJECT_URL || process.env.SUPABASE_URL || "",
+    apiKey:
+      process.env.SUPABASE_PROJECT_API_KEY ||
+      process.env.SUPABASE_SERVICE_ROLE_KEY ||
+      "",
+  };
+
+  const dailyCap = parsePositiveInt(process.env.DAILY_AI_CAP, 200);
+  const limit = await checkResearchRateLimit({
+    supabase: supabaseCfg,
+    ip: getClientIp(req),
+    perMinute: 5,
+    perDay: 30,
+    globalDailyCap: dailyCap,
+  });
+
   if (!limit.allowed) {
     res.statusCode = 429;
     res.setHeader("Retry-After", String(limit.retryAfterSeconds));
     res.end(
       JSON.stringify({
         replyText: "",
-        error: `Rate limit exceeded. Try again in ${limit.retryAfterSeconds}s.`,
+        code: limit.reason || "rate_limited",
+        error:
+          limit.errorMessage ||
+          `Rate limit exceeded. Try again in ${limit.retryAfterSeconds}s.`,
       })
     );
     return;
@@ -74,14 +98,7 @@ export default async function handler(
 
   try {
     const body = await getBody(req);
-    const supabaseCfg = {
-      url: process.env.SUPABASE_PROJECT_URL || process.env.SUPABASE_URL || "",
-      apiKey:
-        process.env.SUPABASE_PROJECT_API_KEY ||
-        process.env.SUPABASE_SERVICE_ROLE_KEY ||
-        "",
-    };
-    const existing = await listTrendsFromDb(supabaseCfg);
+    const existing = await listTrendsFromDb(supabaseCfg, { status: "approved" });
 
     const result = await handleResearchTrendRequest(body, {
       apiKey: process.env.GEMINI_API_KEY || "",
@@ -96,7 +113,7 @@ export default async function handler(
         result.body.existingTrend = saved.duplicateOf;
         result.body.isDuplicate = true;
         result.body.persistedToDb = false;
-        result.body.replyText = `A similar dataset (**${saved.duplicateOf.name}**, in \`${saved.duplicateOf.unit}\`) already exists in your library, so I activated it on your chart instead of saving a duplicate.`;
+        result.body.replyText = `A similar dataset (**${saved.duplicateOf.name}**, in \`${saved.duplicateOf.unit}\`) already exists in the library, so I plotted it on your chart instead of creating a duplicate.`;
       } else {
         result.body.savedTrend = saved.trend;
         result.body.persistedToDb = saved.persisted;

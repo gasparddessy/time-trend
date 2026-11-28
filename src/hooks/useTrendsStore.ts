@@ -18,12 +18,23 @@ function resolvePinnedTrendIds(
   return activeTrends.slice(0, Math.min(2, activeTrends.length)).map((t) => t.id);
 }
 
+function getStoredAdminToken(): string {
+  try {
+    return typeof window !== "undefined"
+      ? (window.sessionStorage.getItem("hucurve_admin_token") || "").trim()
+      : "";
+  } catch {
+    return "";
+  }
+}
+
 export function useTrendsStore() {
   const [trends, setTrends] = useState<Trend[]>(cloneBuiltinTrends);
   const [dbSource, setDbSource] = useState<"loading" | "supabase" | "fallback">(
     "loading"
   );
   const [dbWarning, setDbWarning] = useState<string | null>(null);
+  const [adminToken] = useState<string>(getStoredAdminToken);
 
   const [yMode, setYMode] = useState<AxisMode>("multi");
   const [pinnedTrendIds, setPinnedTrendIds] = useState<string[]>([
@@ -99,15 +110,22 @@ export function useTrendsStore() {
     [activeTrends]
   );
 
-  const removeCustomTrend = useCallback((id: string) => {
-    setTrends((prev) => prev.filter((t) => t.id !== id));
-    setPinnedTrendIds((prev) => prev.filter((x) => x !== id));
-    fetch(`/api/trends?id=${encodeURIComponent(id)}`, {
-      method: "DELETE",
-    }).catch(() => {
-      // Ignore network error on background delete
-    });
-  }, []);
+  const removeCustomTrend = useCallback(
+    (id: string) => {
+      if (!adminToken) return;
+      setTrends((prev) => prev.filter((t) => t.id !== id));
+      setPinnedTrendIds((prev) => prev.filter((x) => x !== id));
+      fetch(`/api/trends?id=${encodeURIComponent(id)}`, {
+        method: "DELETE",
+        headers: {
+          Authorization: `Bearer ${adminToken}`,
+        },
+      }).catch(() => {
+        // Ignore network error on background delete
+      });
+    },
+    [adminToken]
+  );
 
   const addAiTrend = useCallback(
     (payload: Trend | RawTrendInput): Trend => {
@@ -173,6 +191,7 @@ export function useTrendsStore() {
     activeTrends,
     dbSource,
     dbWarning,
+    isAdmin: Boolean(adminToken),
     yMode,
     setYMode,
     pinnedTrendIds: resolvedPinnedIds,

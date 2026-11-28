@@ -164,6 +164,7 @@ export default function App() {
             activeCount={store.activeTrends.length}
             yMode={store.yMode}
             focusTrigger={aiFocusTrigger}
+            isAdmin={store.isAdmin}
             onToggleTrend={store.toggleTrend}
             onRemoveCustomTrend={store.removeCustomTrend}
             onSendMessage={ai.sendMessage}

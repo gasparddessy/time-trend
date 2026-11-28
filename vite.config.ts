@@ -2,14 +2,17 @@ import { defineConfig, loadEnv, type Plugin, type Connect } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { verifyAdminToken } from "./server/adminAuth";
 import { handleResearchTrendRequest } from "./server/geminiResearcher";
-import { defaultResearchLimiter } from "./server/rateLimiter";
+import { checkResearchRateLimit } from "./server/rateLimiter";
 import {
   deleteCustomTrendFromDb,
   isSupabaseConfigured,
   listTrendsFromDb,
   saveAiTrendToDb,
+  updateTrendStatusInDb,
 } from "./server/supabaseTrends";
+import type { TrendStatus } from "./src/types/trend";
 
 function readJsonBody(req: IncomingMessage): Promise<unknown> {
   return new Promise((resolve, reject) => {
@@ -49,6 +52,11 @@ function getClientIp(req: IncomingMessage): string {
   return req.socket.remoteAddress || "local";
 }
 
+function parsePositiveInt(raw: string | undefined, fallback: number): number {
+  const n = Number(raw);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : fallback;
+}
+
 function logscaleApiPlugin(mode: string): Plugin {
   const attachMiddleware = (middlewares: Connect.Server) => {
     const getConfig = () => {
@@ -57,6 +65,11 @@ function logscaleApiPlugin(mode: string): Plugin {
         geminiApiKey: env.GEMINI_API_KEY || process.env.GEMINI_API_KEY || "",
         geminiModel:
           env.GEMINI_MODEL || process.env.GEMINI_MODEL || "gemini-3-flash-preview",
+        adminToken: env.ADMIN_TOKEN || process.env.ADMIN_TOKEN || "",
+        dailyAiCap: parsePositiveInt(
+          env.DAILY_AI_CAP || process.env.DAILY_AI_CAP,
+          200
+        ),
         supabase: {
           url:
             env.SUPABASE_PROJECT_URL ||
@@ -87,12 +100,64 @@ function logscaleApiPlugin(mode: string): Plugin {
 
     middlewares.use("/api/trends", async (req, res, next) => {
       const cfg = getConfig();
+      const isAdmin = verifyAdminToken(req.headers.authorization, cfg.adminToken);
+
       if (req.method === "GET") {
-        const result = await listTrendsFromDb(cfg.supabase);
+        const url = new URL(req.url || "/", "http://localhost");
+        const requestedStatus = url.searchParams.get("status");
+        if (requestedStatus && requestedStatus !== "approved") {
+          if (!isAdmin) {
+            sendJson(res, 401, { error: "Admin authentication required." });
+            return;
+          }
+          const allowedFilter =
+            requestedStatus === "pending" ||
+            requestedStatus === "rejected" ||
+            requestedStatus === "all"
+              ? requestedStatus
+              : "approved";
+          const result = await listTrendsFromDb(cfg.supabase, {
+            status: allowedFilter,
+          });
+          sendJson(res, 200, result);
+          return;
+        }
+        const result = await listTrendsFromDb(cfg.supabase, {
+          status: "approved",
+        });
         sendJson(res, 200, result);
         return;
       }
+
+      if (req.method === "PATCH") {
+        if (!isAdmin) {
+          sendJson(res, 401, { error: "Admin authentication required." });
+          return;
+        }
+        try {
+          const body = (await readJsonBody(req)) as Record<string, unknown>;
+          const id = typeof body.id === "string" ? body.id : "";
+          const status = body.status as TrendStatus;
+          if (status !== "approved" && status !== "pending" && status !== "rejected") {
+            sendJson(res, 400, { ok: false, error: "Invalid status value." });
+            return;
+          }
+          const result = await updateTrendStatusInDb(cfg.supabase, id, status);
+          sendJson(res, result.ok ? 200 : 400, result);
+        } catch (err) {
+          sendJson(res, 400, {
+            ok: false,
+            error: err instanceof Error ? err.message : "Invalid request",
+          });
+        }
+        return;
+      }
+
       if (req.method === "DELETE") {
+        if (!isAdmin) {
+          sendJson(res, 401, { error: "Admin authentication required." });
+          return;
+        }
         const url = new URL(req.url || "/", "http://localhost");
         const id = url.searchParams.get("id") || "";
         const result = await deleteCustomTrendFromDb(cfg.supabase, id);
@@ -104,20 +169,32 @@ function logscaleApiPlugin(mode: string): Plugin {
 
     middlewares.use("/api/research-trend", async (req, res, next) => {
       if (req.method !== "POST") return next();
-      const limit = defaultResearchLimiter.check(getClientIp(req));
+      const cfg = getConfig();
+      const limit = await checkResearchRateLimit({
+        supabase: cfg.supabase,
+        ip: getClientIp(req),
+        perMinute: 5,
+        perDay: 30,
+        globalDailyCap: cfg.dailyAiCap,
+      });
+
       if (!limit.allowed) {
         res.setHeader("Retry-After", String(limit.retryAfterSeconds));
         sendJson(res, 429, {
           replyText: "",
-          error: `Rate limit exceeded. Try again in ${limit.retryAfterSeconds}s.`,
+          code: limit.reason || "rate_limited",
+          error:
+            limit.errorMessage ||
+            `Rate limit exceeded. Try again in ${limit.retryAfterSeconds}s.`,
         });
         return;
       }
 
       try {
         const body = await readJsonBody(req);
-        const cfg = getConfig();
-        const existing = await listTrendsFromDb(cfg.supabase);
+        const existing = await listTrendsFromDb(cfg.supabase, {
+          status: "approved",
+        });
         const result = await handleResearchTrendRequest(body, {
           apiKey: cfg.geminiApiKey,
           model: cfg.geminiModel,
@@ -134,7 +211,7 @@ function logscaleApiPlugin(mode: string): Plugin {
             result.body.existingTrend = saved.duplicateOf;
             result.body.isDuplicate = true;
             result.body.persistedToDb = false;
-            result.body.replyText = `A similar dataset (**${saved.duplicateOf.name}**, in \`${saved.duplicateOf.unit}\`) already exists in your library, so I activated it on your chart instead of saving a duplicate.`;
+            result.body.replyText = `A similar dataset (**${saved.duplicateOf.name}**, in \`${saved.duplicateOf.unit}\`) already exists in the library, so I plotted it on your chart instead of creating a duplicate.`;
           } else {
             result.body.savedTrend = saved.trend;
             result.body.persistedToDb = saved.persisted;

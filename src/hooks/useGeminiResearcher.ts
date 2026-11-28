@@ -91,6 +91,24 @@ export function useGeminiResearcher({
         const data = (await res.json().catch(() => ({}))) as ResearchTrendApiResponse;
 
         if (!res.ok) {
+          if (res.status === 429) {
+            setMessages((prev) => [
+              ...prev,
+              {
+                id: `rl_${Date.now()}`,
+                role: "model",
+                title:
+                  data.code === "global_day"
+                    ? "Daily AI limit reached"
+                    : "Slow down a moment",
+                text:
+                  data.error ||
+                  "AI research is temporarily rate-limited. Please try again shortly.",
+                isError: true,
+              },
+            ]);
+            return;
+          }
           throw new Error(data.error || `API returned status ${res.status}`);
         }
 

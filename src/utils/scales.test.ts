@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { BUILTIN_TRENDS, yearsSinceYear } from "../data/builtinTrends";
-import { SlidingWindowRateLimiter } from "../../server/rateLimiter";
+import { verifyAdminToken } from "../../server/adminAuth";
+import {
+  formatRateLimitMessage,
+  SlidingWindowRateLimiter,
+} from "../../server/rateLimiter";
 import {
   APP_PUBLIC_URL,
   buildShareDraftText,
@@ -278,5 +282,21 @@ describe("Formatters, sanitization, export & rate limiting", () => {
     expect(blocked.allowed).toBe(false);
     expect(blocked.retryAfterSeconds).toBeGreaterThanOrEqual(8);
     expect(limiter.check("1.2.3.4", 12_000).allowed).toBe(true);
+  });
+
+  it("verifies ADMIN_TOKEN in constant time and fails closed when unset", () => {
+    expect(verifyAdminToken("Bearer secret-token-123", "secret-token-123")).toBe(true);
+    expect(verifyAdminToken("bearer secret-token-123", "secret-token-123")).toBe(true);
+    expect(verifyAdminToken("Bearer wrong-token", "secret-token-123")).toBe(false);
+    expect(verifyAdminToken("secret-token-123", "secret-token-123")).toBe(false);
+    expect(verifyAdminToken(undefined, "secret-token-123")).toBe(false);
+    expect(verifyAdminToken("Bearer anything", "")).toBe(false);
+    expect(verifyAdminToken("Bearer anything", undefined)).toBe(false);
+  });
+
+  it("formats friendly rate-limit messages for global daily cap and per-IP caps", () => {
+    expect(formatRateLimitMessage("global_day", 3600, 30)).toContain("resting until tomorrow");
+    expect(formatRateLimitMessage("ip_day", 3600, 30)).toContain("30/day");
+    expect(formatRateLimitMessage("ip_minute", 42, 30)).toContain("42s");
   });
 });

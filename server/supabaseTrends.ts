@@ -1,6 +1,13 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { cloneBuiltinTrends } from "../src/data/builtinTrends.js";
-import type { MarkerShape, MilestonePoint, RawTrendInput, SourceCitation, Trend } from "../src/types/trend";
+import type {
+  MarkerShape,
+  MilestonePoint,
+  RawTrendInput,
+  SourceCitation,
+  Trend,
+  TrendStatus,
+} from "../src/types/trend";
 import {
   findSimilarTrend,
   sanitizePoints,
@@ -23,6 +30,7 @@ interface TrendDbRow {
   marker: string;
   is_custom: boolean;
   default_active: boolean;
+  status?: string;
   points: unknown;
   sources: unknown;
   created_at?: string;
@@ -35,6 +43,13 @@ function getClient(config: SupabaseServerConfig): SupabaseClient | null {
   return createClient(url, key, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
+}
+
+function parseTrendStatus(raw: unknown): TrendStatus {
+  if (raw === "pending" || raw === "rejected" || raw === "approved") {
+    return raw;
+  }
+  return "approved";
 }
 
 function rowToTrend(row: TrendDbRow): Trend | null {
@@ -58,6 +73,7 @@ function rowToTrend(row: TrendDbRow): Trend | null {
       marker,
       isCustom: Boolean(row.is_custom),
       active: Boolean(row.default_active),
+      status: parseTrendStatus(row.status),
       points: cleanPoints,
       sources: sanitizeSources(row.sources),
     };
@@ -66,7 +82,7 @@ function rowToTrend(row: TrendDbRow): Trend | null {
   }
 }
 
-function trendToRow(trend: Trend): TrendDbRow {
+function trendToRow(trend: Trend, status: TrendStatus = "approved"): TrendDbRow {
   return {
     id: trend.id,
     name: trend.name,
@@ -77,6 +93,7 @@ function trendToRow(trend: Trend): TrendDbRow {
     marker: trend.marker,
     is_custom: trend.isCustom,
     default_active: trend.active,
+    status,
     points: trend.points,
     sources: (trend.sources as SourceCitation[] | undefined) ?? null,
   };
@@ -93,26 +110,34 @@ export interface ListTrendsResult {
 }
 
 export async function listTrendsFromDb(
-  config: SupabaseServerConfig
+  config: SupabaseServerConfig,
+  options: { status?: TrendStatus | "all" } = {}
 ): Promise<ListTrendsResult> {
+  const statusFilter = options.status ?? "approved";
   const client = getClient(config);
   if (!client) {
     return {
-      trends: cloneBuiltinTrends(),
+      trends: statusFilter === "pending" || statusFilter === "rejected" ? [] : cloneBuiltinTrends(),
       source: "fallback",
       warning: "Supabase is not configured; using built-in datasets.",
     };
   }
 
-  const { data, error } = await client
+  let query = client
     .from("trends")
     .select("*")
     .order("is_custom", { ascending: true })
     .order("created_at", { ascending: true });
 
+  if (statusFilter !== "all") {
+    query = query.eq("status", statusFilter);
+  }
+
+  const { data, error } = await query;
+
   if (error) {
     return {
-      trends: cloneBuiltinTrends(),
+      trends: statusFilter === "approved" || statusFilter === "all" ? cloneBuiltinTrends() : [],
       source: "fallback",
       warning: error.message,
     };
@@ -121,28 +146,37 @@ export async function listTrendsFromDb(
   let rows = (data ?? []) as TrendDbRow[];
 
   // Auto-seed any missing curated built-in datasets into Supabase without touching custom rows
-  const existingIds = new Set(rows.map((r) => r.id));
-  const missingBuiltins = cloneBuiltinTrends().filter((b) => !existingIds.has(b.id));
-  if (missingBuiltins.length > 0) {
-    const seedRows = missingBuiltins.map((t) => trendToRow(t));
-    const { error: seedError } = await client
-      .from("trends")
-      .upsert(seedRows, { onConflict: "id" });
-    if (!seedError) {
-      const refetch = await client
+  if (statusFilter === "approved" || statusFilter === "all") {
+    const existingIds = new Set(rows.map((r) => r.id));
+    const missingBuiltins = cloneBuiltinTrends().filter((b) => !existingIds.has(b.id));
+    if (missingBuiltins.length > 0) {
+      const seedRows = missingBuiltins.map((t) => trendToRow(t, "approved"));
+      const { error: seedError } = await client
         .from("trends")
-        .select("*")
-        .order("is_custom", { ascending: true })
-        .order("created_at", { ascending: true });
-      if (!refetch.error && refetch.data) {
-        rows = refetch.data as TrendDbRow[];
+        .upsert(seedRows, { onConflict: "id" });
+      if (!seedError) {
+        let refetchQuery = client
+          .from("trends")
+          .select("*")
+          .order("is_custom", { ascending: true })
+          .order("created_at", { ascending: true });
+        if (statusFilter !== "all") {
+          refetchQuery = refetchQuery.eq("status", statusFilter);
+        }
+        const refetch = await refetchQuery;
+        if (!refetch.error && refetch.data) {
+          rows = refetch.data as TrendDbRow[];
+        }
       }
     }
   }
 
   const parsed = rows.map(rowToTrend).filter((t): t is Trend => t !== null);
   return {
-    trends: parsed.length > 0 ? parsed : cloneBuiltinTrends(),
+    trends:
+      parsed.length > 0 || statusFilter === "pending" || statusFilter === "rejected"
+        ? parsed
+        : cloneBuiltinTrends(),
     source: "supabase",
   };
 }
@@ -156,7 +190,7 @@ export async function saveAiTrendToDb(
   duplicateOf?: Trend;
   warning?: string;
 }> {
-  const existingResult = await listTrendsFromDb(config);
+  const existingResult = await listTrendsFromDb(config, { status: "approved" });
   const similar = findSimilarTrend(rawTrend, existingResult.trends);
   if (similar) {
     return {
@@ -166,7 +200,12 @@ export async function saveAiTrendToDb(
     };
   }
 
-  const created = sanitizeTrendInput(rawTrend, existingResult.trends);
+  // Also check IDs across all statuses so we never collide on primary key
+  const allResult = await listTrendsFromDb(config, { status: "all" });
+  const created: Trend = {
+    ...sanitizeTrendInput(rawTrend, allResult.trends),
+    status: "pending",
+  };
 
   const client = getClient(config);
   if (!client) {
@@ -177,7 +216,8 @@ export async function saveAiTrendToDb(
     };
   }
 
-  const row = trendToRow({ ...created, active: false });
+  // New AI datasets enter the moderation queue as 'pending' so public library stays clean
+  const row = trendToRow({ ...created, active: false }, "pending");
   const { error } = await client.from("trends").insert(row);
   if (error) {
     return {
@@ -188,6 +228,26 @@ export async function saveAiTrendToDb(
   }
 
   return { trend: created, persisted: true };
+}
+
+export async function updateTrendStatusInDb(
+  config: SupabaseServerConfig,
+  id: string,
+  status: TrendStatus
+): Promise<{ ok: boolean; error?: string }> {
+  const trimmed = id.trim();
+  if (!trimmed) return { ok: false, error: "Missing trend id." };
+
+  const client = getClient(config);
+  if (!client) return { ok: false, error: "Supabase not configured." };
+
+  const { error } = await client
+    .from("trends")
+    .update({ status })
+    .eq("id", trimmed);
+
+  if (error) return { ok: false, error: error.message };
+  return { ok: true };
 }
 
 export async function deleteCustomTrendFromDb(

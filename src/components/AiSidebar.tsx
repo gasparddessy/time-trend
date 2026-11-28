@@ -26,6 +26,7 @@ interface AiSidebarProps {
   activeCount: number;
   yMode: AxisMode;
   focusTrigger: number;
+  isAdmin?: boolean;
   onToggleTrend: (id: string) => void;
   onRemoveCustomTrend: (id: string) => void;
   onSendMessage: (text: string) => void;
@@ -111,6 +112,7 @@ export function AiSidebar({
   activeCount,
   yMode,
   focusTrigger,
+  isAdmin = false,
   onToggleTrend,
   onRemoveCustomTrend,
   onSendMessage,
@@ -452,9 +454,11 @@ export function AiSidebar({
                     >
                       {isDuplicateCard
                         ? "Exists"
-                        : latestReply.persistedToDb
-                          ? "Saved"
-                          : "Added"}
+                        : cardTrend.status === "pending"
+                          ? "Pending review"
+                          : latestReply.persistedToDb
+                            ? "Saved"
+                            : "Added"}
                     </span>
                   )}
                   <button
@@ -553,12 +557,20 @@ export function AiSidebar({
                       <span>{trend.shortUnit}</span>
                       <span>·</span>
                       <span>{getOomGainText(trend)}</span>
+                      {trend.status === "pending" && (
+                        <>
+                          <span>·</span>
+                          <span className="text-amber-600 font-sans font-medium">
+                            Pending
+                          </span>
+                        </>
+                      )}
                     </div>
                   </div>
                 </button>
 
                 <div className="flex items-center gap-1 shrink-0">
-                  {trend.isCustom && (
+                  {isAdmin && trend.isCustom && (
                     <button
                       type="button"
                       title={`Delete ${trend.name}`}
