@@ -1,0 +1,46 @@
+name: Post-Deploy Live Production Canary
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  canary:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Wait for Vercel production rollout
+        run: sleep 55
+
+      - name: Verify live routes and read-only APIs on hucurve.com
+        run: |
+          node -e '
+          (async () => {
+            const base = "https://www.hucurve.com";
+            for (const p of ["/", "/why", "/terms", "/stories", "/scroll"]) {
+              const r = await fetch(base + p);
+              if (r.status !== 200) throw new Error(`Route ${p} returned ${r.status}`);
+              console.log("OK", p, r.status);
+            }
+            const health = await fetch(base + "/api/health");
+            if (health.status !== 200) throw new Error(`/api/health returned ${health.status}`);
+            const hJson = await health.json();
+            if (!hJson.ok) throw new Error("/api/health ok !== true");
+
+            const rank = await fetch(base + "/api/rankings?type=card");
+            if (rank.status !== 200) throw new Error(`/api/rankings returned ${rank.status}`);
+            const rJson = await rank.json();
+            const first = rJson.rankings?.[0] || {};
+            if ("impressions14d" in first || "sparkline" in first) {
+              throw new Error("Private ranking metrics leaked to public /api/rankings!");
+            }
+
+            const takes = await fetch(base + "/api/takes?cardKey=weapons");
+            if (takes.status !== 200) throw new Error(`/api/takes returned ${takes.status}`);
+            console.log("All production canary checks passed.");
+          })().catch((err) => {
+            console.error(err);
+            process.exit(1);
+          });
+          '
