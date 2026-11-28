@@ -1,6 +1,7 @@
 import { GoogleGenAI } from "@google/genai";
 import type { SupabaseConfig } from "./comboStats.js";
 import {
+  formatCanonicalMultiplier,
   parseMultiplierClaims,
   verifyTextMultipliers,
 } from "../src/utils/multiplierMath.js";
@@ -59,10 +60,17 @@ export interface TakeCoachAngle {
   suggestion: string;
 }
 
+export interface TakeCoachFix {
+  wrongText: string;
+  rightText: string;
+  label: string;
+}
+
 export interface TakeCoachResult {
   angles: TakeCoachAngle[];
   sharpened?: string;
   warnings: string[];
+  suggestedFix?: TakeCoachFix;
   source?: "ai" | "template";
 }
 
@@ -310,12 +318,13 @@ export function buildTakeCoachResponse(params: {
 
   const warnings: string[] = [];
   let sharpened: string | undefined;
+  let suggestedFix: TakeCoachFix | undefined;
 
   if (draftText && draftText.trim().length > 0) {
     const trimmed = draftText.trim();
-    if (trimmed.length > 140) {
+    if (trimmed.length > MAX_TAKE_CHARS) {
       warnings.push(
-        `Over 140 characters (${trimmed.length}/140). Trim ${trimmed.length - 140} chars.`
+        `Over ${MAX_TAKE_CHARS} characters (${trimmed.length}/${MAX_TAKE_CHARS}). Trim ${trimmed.length - MAX_TAKE_CHARS} chars.`
       );
     }
     const multCheck = verifyTextMultipliers(trimmed, computedRatios);
@@ -324,6 +333,29 @@ export function buildTakeCoachResponse(params: {
       warnings.push(
         `Check "${m.claimed}×" — it doesn't match the plotted data (${factLine.slice(0, 80)}).`
       );
+      if (m.nearestComputed && Number.isFinite(m.nearestComputed)) {
+        const canonical = formatCanonicalMultiplier(m.nearestComputed);
+        const rightText = canonical.startsWith("×")
+          ? `${canonical.slice(1)}×`
+          : canonical;
+        // Locate the exact mismatched token in the user's draft for 1-tap replacement
+        const tokenRe =
+          /(\d[\d,]*(?:\.\d+)?\s*(?:million|billion|thousand)?\s*(?:×|x\b)|10\^\d+\s*[×x]?|10[⁰¹²³⁴⁵⁶⁷⁸⁹]+\s*[×x]?)/gi;
+        let wrongText = `${m.claimed}×`;
+        let tok: RegExpExecArray | null;
+        while ((tok = tokenRe.exec(trimmed)) !== null) {
+          const parsed = parseMultiplierClaims(tok[0]);
+          if (parsed.length > 0 && Math.abs(parsed[0] - m.claimed) / Math.max(1, m.claimed) < 0.05) {
+            wrongText = tok[0];
+            break;
+          }
+        }
+        suggestedFix = {
+          wrongText,
+          rightText,
+          label: `The data says ${rightText}. Use it?`,
+        };
+      }
     }
     for (const pat of OVERCLAIM_PATTERNS) {
       if (pat.test(trimmed)) {
@@ -337,10 +369,10 @@ export function buildTakeCoachResponse(params: {
       .replace(/\b(literally|basically|actually|honestly|very|really)\s+/gi, "")
       .replace(/\s+/g, " ")
       .trim()
-      .slice(0, 140);
+      .slice(0, MAX_TAKE_CHARS);
   }
 
-  return { angles, sharpened, warnings, source: "template" };
+  return { angles, sharpened, warnings, suggestedFix, source: "template" };
 }
 
 // 6-hour per-card cache for Gemini Flash-Lite starting angles

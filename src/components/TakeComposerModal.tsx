@@ -3,6 +3,7 @@ import type { ShareFormat, Story, Trend } from "../types/trend";
 import { triggerDownload } from "../utils/exporters";
 import { renderStoryCardBlob } from "../utils/storyCardRenderer";
 import { getClientDeviceId } from "../utils/deviceId";
+import { applyCoachMultiplierFix } from "../utils/voteDisplay";
 
 export interface UiCommunityTake {
   id: string;
@@ -21,6 +22,7 @@ export interface UiCommunityTake {
 interface TakeComposerModalProps {
   open: boolean;
   initialMode?: "take" | "improve";
+  initialStance?: "optimistic" | "worried" | "contrarian" | "neutral";
   initialShareTake?: UiCommunityTake | null;
   onClose: () => void;
   story: Story;
@@ -34,6 +36,7 @@ interface TakeComposerModalProps {
 export function TakeComposerModal({
   open,
   initialMode = "take",
+  initialStance = "neutral",
   initialShareTake = null,
   onClose,
   story,
@@ -47,11 +50,16 @@ export function TakeComposerModal({
   const [text, setText] = useState("");
   const [authorName, setAuthorName] = useState("");
   const [authorHandle, setAuthorHandle] = useState("");
-  const [stance, setStance] = useState<"optimistic" | "worried" | "contrarian" | "neutral">("neutral");
+  const [stance, setStance] = useState<"optimistic" | "worried" | "contrarian" | "neutral">(initialStance);
   const [angles, setAngles] = useState<
     Array<{ stance: "optimistic" | "worried" | "contrarian"; label: string; suggestion: string }>
   >([]);
   const [coachWarnings, setCoachWarnings] = useState<string[]>([]);
+  const [suggestedFix, setSuggestedFix] = useState<{
+    wrongText: string;
+    rightText: string;
+    label: string;
+  } | null>(null);
   const [sharpened, setSharpened] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -125,8 +133,10 @@ export function TakeComposerModal({
   useEffect(() => {
     if (!open) return;
     setMode(initialMode);
+    setStance(initialStance);
     setFeedback(null);
     setCoachWarnings([]);
+    setSuggestedFix(null);
     setSharpened(null);
     setPublishedTake(initialShareTake ?? null);
 
@@ -148,7 +158,7 @@ export function TakeComposerModal({
         if (Array.isArray(data?.angles)) setAngles(data.angles);
       })
       .catch(() => {});
-  }, [open, initialMode, initialShareTake, story.id, story.label, story.headline, computedRatios]);
+  }, [open, initialMode, initialStance, initialShareTake, story.id, story.label, story.headline, computedRatios]);
 
   useEffect(() => {
     if (!publishedTake) return;
@@ -200,8 +210,13 @@ export function TakeComposerModal({
       }),
     });
     if (!res.ok) return;
-    const data = (await res.json()) as { sharpened?: string; warnings?: string[] };
+    const data = (await res.json()) as {
+      sharpened?: string;
+      warnings?: string[];
+      suggestedFix?: { wrongText: string; rightText: string; label: string };
+    };
     setCoachWarnings(Array.isArray(data.warnings) ? data.warnings : []);
+    setSuggestedFix(data.suggestedFix ?? null);
     if (data.sharpened && data.sharpened !== text.trim()) {
       setSharpened(data.sharpened);
     } else {
@@ -431,7 +446,11 @@ export function TakeComposerModal({
                           setText(a.suggestion);
                           setStance(a.stance);
                         }}
-                        className="ui-btn px-2.5 py-1.5 rounded-lg border border-[var(--hc-rule)] hover:border-[var(--hc-accent)] text-xs font-medium text-[var(--hc-text)] cursor-pointer"
+                        className={`ui-btn px-2.5 py-1.5 rounded-lg border text-xs font-medium cursor-pointer ${
+                          stance === a.stance
+                            ? "border-[var(--hc-accent)] bg-[var(--hc-accent)]/10 text-[var(--hc-accent)] font-semibold"
+                            : "border-[var(--hc-rule)] hover:border-[var(--hc-accent)] text-[var(--hc-text)]"
+                        }`}
                       >
                         {a.label}
                       </button>
@@ -493,10 +512,23 @@ export function TakeComposerModal({
               </div>
 
               {coachWarnings.length > 0 && (
-                <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-xs space-y-1">
+                <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-xs space-y-1.5">
                   {coachWarnings.map((w, i) => (
                     <div key={i}>{w}</div>
                   ))}
+                  {suggestedFix && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setText((prev) => applyCoachMultiplierFix(prev, suggestedFix));
+                        setSuggestedFix(null);
+                        setCoachWarnings([]);
+                      }}
+                      className="inline-flex items-center px-2.5 py-1 rounded-full bg-amber-900 text-white text-[11px] font-semibold hover:opacity-90 cursor-pointer"
+                    >
+                      {suggestedFix.label}
+                    </button>
+                  )}
                 </div>
               )}
 
