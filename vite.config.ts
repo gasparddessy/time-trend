@@ -630,6 +630,21 @@ function logscaleApiPlugin(mode: string): Plugin {
 
 export default defineConfig(({ mode }) => ({
   plugins: [react(), tailwindcss(), logscaleApiPlugin(mode)],
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes("node_modules/react") || id.includes("node_modules/react-dom")) {
+            return "react-vendor";
+          }
+          if (id.includes("storyCardRenderer") || id.includes("videoExporter")) {
+            return "card-export";
+          }
+          return undefined;
+        },
+      },
+    },
+  },
   server: {
     port: 5173,
     host: "127.0.0.1",

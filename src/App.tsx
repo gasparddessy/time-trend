@@ -1,14 +1,29 @@
-import { useEffect, useMemo, useState } from "react";
-import { AdminStoriesModal } from "./components/AdminStoriesModal";
-import { AiSidebar } from "./components/AiSidebar";
-import { HelpModal } from "./components/HelpModal";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { LogChartSVG } from "./components/LogChartSVG";
-import { ScrollHistoryPage } from "./components/ScrollHistoryPage";
-import { StoryGallery } from "./components/StoryGallery";
 import { TrendPillBar } from "./components/TrendPillBar";
 import type { StoryPreset } from "./data/stories";
 import { useGeminiResearcher } from "./hooks/useGeminiResearcher";
 import { useTrendsStore } from "./hooks/useTrendsStore";
+
+const AdminStoriesModal = lazy(() =>
+  import("./components/AdminStoriesModal").then((m) => ({
+    default: m.AdminStoriesModal,
+  }))
+);
+const AiSidebar = lazy(() =>
+  import("./components/AiSidebar").then((m) => ({ default: m.AiSidebar }))
+);
+const HelpModal = lazy(() =>
+  import("./components/HelpModal").then((m) => ({ default: m.HelpModal }))
+);
+const ScrollHistoryPage = lazy(() =>
+  import("./components/ScrollHistoryPage").then((m) => ({
+    default: m.ScrollHistoryPage,
+  }))
+);
+const StoryGallery = lazy(() =>
+  import("./components/StoryGallery").then((m) => ({ default: m.StoryGallery }))
+);
 import type { RawTrendInput, SavedCard, Story, Trend } from "./types/trend";
 import { trackEvent } from "./utils/analytics";
 import {
@@ -487,26 +502,30 @@ export default function App() {
 
       {/* Story Gallery (/stories), Scroll Through History (/scroll), OR Interactive Workspace (/) */}
       {isScrollRoute ? (
-        <ScrollHistoryPage
-          trends={store.trends}
-          initialStorySlug={
-            typeof window !== "undefined"
-              ? new URLSearchParams(window.location.search).get("s")
-              : null
-          }
-          onOpenFairLogScale={(preset) => handleOpenGalleryStory(preset)}
-        />
+        <Suspense fallback={<div className="py-12 text-center text-xs text-[var(--hc-text-secondary)]">Loading history scroll…</div>}>
+          <ScrollHistoryPage
+            trends={store.trends}
+            initialStorySlug={
+              typeof window !== "undefined"
+                ? new URLSearchParams(window.location.search).get("s")
+                : null
+            }
+            onOpenFairLogScale={(preset) => handleOpenGalleryStory(preset)}
+          />
+        </Suspense>
       ) : isStoriesRoute ? (
-        <StoryGallery
-          trends={store.trends}
-          cardRankOrder={cardRankOrder}
-          onOpenStory={handleOpenGalleryStory}
-          onBackToExplorer={navigateToExplorer}
-          onSurpriseMe={() => {
-            store.surpriseMe();
-            navigateToExplorer();
-          }}
-        />
+        <Suspense fallback={<div className="py-12 text-center text-xs text-[var(--hc-text-secondary)]">Loading stories…</div>}>
+          <StoryGallery
+            trends={store.trends}
+            cardRankOrder={cardRankOrder}
+            onOpenStory={handleOpenGalleryStory}
+            onBackToExplorer={navigateToExplorer}
+            onSurpriseMe={() => {
+              store.surpriseMe();
+              navigateToExplorer();
+            }}
+          />
+        </Suspense>
       ) : (
       <div className="flex flex-col lg:flex-row gap-4 lg:gap-6 items-start">
         {/* Main Calm Story Column */}
@@ -578,31 +597,33 @@ export default function App() {
               if (e.target === e.currentTarget) setSidebarOpen(false);
             }}
           >
-            <AiSidebar
-              trends={store.trends}
-              datasetRankOrder={datasetRankOrder}
-              messages={ai.messages}
-              isLoading={ai.isLoading}
-              geminiConfigured={ai.geminiConfigured}
-              dbSource={store.dbSource}
-              dbWarning={store.dbWarning}
-              modelName={ai.modelName}
-              activeCount={store.activeTrends.length}
-              yMode={store.yMode}
-              focusTrigger={aiFocusTrigger}
-              isAdmin={store.isAdmin}
-              onClose={() => setSidebarOpen(false)}
-              onToggleTrend={store.toggleTrend}
-              onRemoveCustomTrend={store.removeCustomTrend}
-              onSendMessage={ai.sendMessage}
-              onClearChat={ai.clearChat}
-              onSwitchToRelative={() => store.setYMode("relative")}
-              onOptimizeView={store.polishCurrentCard}
-              onOpenShare={() => setShareTrigger((n) => n + 1)}
-              savedCards={savedCards}
-              onLoadSavedCard={store.applyStoryPreset}
-              onDeleteSavedCard={handleDeleteSavedCard}
-            />
+            <Suspense fallback={<div className="p-6 text-xs text-slate-400">Loading datasets…</div>}>
+              <AiSidebar
+                trends={store.trends}
+                datasetRankOrder={datasetRankOrder}
+                messages={ai.messages}
+                isLoading={ai.isLoading}
+                geminiConfigured={ai.geminiConfigured}
+                dbSource={store.dbSource}
+                dbWarning={store.dbWarning}
+                modelName={ai.modelName}
+                activeCount={store.activeTrends.length}
+                yMode={store.yMode}
+                focusTrigger={aiFocusTrigger}
+                isAdmin={store.isAdmin}
+                onClose={() => setSidebarOpen(false)}
+                onToggleTrend={store.toggleTrend}
+                onRemoveCustomTrend={store.removeCustomTrend}
+                onSendMessage={ai.sendMessage}
+                onClearChat={ai.clearChat}
+                onSwitchToRelative={() => store.setYMode("relative")}
+                onOptimizeView={store.polishCurrentCard}
+                onOpenShare={() => setShareTrigger((n) => n + 1)}
+                savedCards={savedCards}
+                onLoadSavedCard={store.applyStoryPreset}
+                onDeleteSavedCard={handleDeleteSavedCard}
+              />
+            </Suspense>
           </div>
         )}
       </div>
@@ -629,14 +650,16 @@ export default function App() {
         </a>
       </footer>
 
-      <HelpModal open={helpOpen} onClose={() => setHelpOpen(false)} />
-      {store.isAdmin && (
-        <AdminStoriesModal
-          open={adminStoriesOpen}
-          onClose={() => setAdminStoriesOpen(false)}
-          adminToken={store.adminToken}
-        />
-      )}
+      <Suspense fallback={null}>
+        {helpOpen && <HelpModal open={helpOpen} onClose={() => setHelpOpen(false)} />}
+        {store.isAdmin && adminStoriesOpen && (
+          <AdminStoriesModal
+            open={adminStoriesOpen}
+            onClose={() => setAdminStoriesOpen(false)}
+            adminToken={store.adminToken}
+          />
+        )}
+      </Suspense>
     </div>
   );
 }

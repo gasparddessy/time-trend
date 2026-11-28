@@ -42,10 +42,47 @@ export function ScrollHistoryPage({
 
   const [preset, setPreset] = useState<StoryPreset>(initialPreset);
   const [scrollFrac, setScrollFrac] = useState(0);
+  const [autoPlaying, setAutoPlaying] = useState(false);
+  const [autoPlayYbp, setAutoPlayYbp] = useState<number | null>(null);
   const [recording, setRecording] = useState<number | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const completedRef = useRef(false);
+
+  // Scroll 2.0: 2M-year accelerating fast-forward auto-play through history to the vertical wall
+  useEffect(() => {
+    if (!autoPlaying) return;
+    let rafId = 0;
+    const durationMs = 7500;
+    const startMs = performance.now();
+
+    const step = (now: number) => {
+      const t = Math.min(1, (now - startMs) / durationMs);
+      // Accelerating sweep from 2,000,000 ya -> 1 ya
+      const logYbp = Math.log10(2_000_000) * (1 - Math.pow(t, 1.35));
+      const curYbp = Math.max(1, Math.round(Math.pow(10, logYbp)));
+      setAutoPlayYbp(curYbp);
+
+      // Sync the horizontal linear wall viewport in the final 45% of the fast-forward
+      const wallFrac = t < 0.55 ? 0 : Math.min(1, (t - 0.55) / 0.45);
+      setScrollFrac(wallFrac);
+      if (scrollRef.current) {
+        const maxScroll =
+          scrollRef.current.scrollWidth - scrollRef.current.clientWidth;
+        scrollRef.current.scrollLeft = wallFrac * maxScroll;
+      }
+
+      if (t < 1) {
+        rafId = requestAnimationFrame(step);
+      } else {
+        setAutoPlaying(false);
+        setAutoPlayYbp(1);
+      }
+    };
+
+    rafId = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(rafId);
+  }, [autoPlaying]);
 
   const primaryTrend = useMemo(
     () => trends.find((t) => t.id === preset.trendIds[0]) ?? trends[0],
@@ -341,6 +378,23 @@ export function ScrollHistoryPage({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                if (autoPlaying) {
+                  setAutoPlaying(false);
+                } else {
+                  setScrollFrac(0);
+                  if (scrollRef.current) scrollRef.current.scrollLeft = 0;
+                  setAutoPlaying(true);
+                }
+              }}
+              className="ui-btn px-3 py-2 rounded-xl text-xs font-bold bg-amber-400/20 border border-amber-400/40 text-amber-200 hover:bg-amber-400/30 cursor-pointer"
+            >
+              {autoPlaying
+                ? `Pause (${autoPlayYbp ? `${autoPlayYbp.toLocaleString("en-US")} ya` : "2M ya"})`
+                : "▶ Fast-Forward 2M Years"}
+            </button>
             {videoSupported && (
               <button
                 type="button"

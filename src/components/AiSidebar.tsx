@@ -15,6 +15,7 @@ import {
   type DatasetCategory,
 } from "../utils/categories";
 import { getSessionUserDatasets } from "../utils/cardMetrics";
+import { formatCanonicalMultiplier } from "../utils/multiplierMath";
 import { MarkerIcon } from "./MarkerIcon";
 
 const DEFAULT_VISIBLE_COUNT = 6;
@@ -109,8 +110,7 @@ function getOomGainText(trend: Trend): string {
   if (trend.points.length < 2) return "";
   const first = Math.max(1e-12, trend.points[0].value);
   const last = Math.max(1e-12, trend.points[trend.points.length - 1].value);
-  const gain = Math.log10(last / first);
-  return `${gain >= 0 ? "+" : ""}${gain.toFixed(1)} OoM`;
+  return formatCanonicalMultiplier(last / first);
 }
 
 export function AiSidebar({
