@@ -1,9 +1,12 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { STARTER_PROMPTS } from "../data/builtinTrends";
 import type {
+  AiSuggestedAction,
   AxisMode,
   ChatUiMessage,
+  SavedCard,
   SourceCitation,
+  Story,
   Trend,
 } from "../types/trend";
 import {
@@ -30,9 +33,14 @@ interface AiSidebarProps {
   onClose?: () => void;
   onToggleTrend: (id: string) => void;
   onRemoveCustomTrend: (id: string) => void;
-  onSendMessage: (text: string) => void;
+  onSendMessage: (text: string, opts?: { mode?: "new_card" | "add" }) => void;
   onClearChat: () => void;
   onSwitchToRelative: () => void;
+  onOptimizeView?: () => void;
+  onOpenShare?: () => void;
+  savedCards?: SavedCard[];
+  onLoadSavedCard?: (story: Story) => void;
+  onDeleteSavedCard?: (id: string) => void;
 }
 
 function renderFormattedText(text: string) {
@@ -120,8 +128,14 @@ export function AiSidebar({
   onSendMessage,
   onClearChat,
   onSwitchToRelative,
+  onOptimizeView,
+  onOpenShare,
+  savedCards = [],
+  onLoadSavedCard,
+  onDeleteSavedCard,
 }: AiSidebarProps) {
   const [query, setQuery] = useState("");
+  const [aiMode, setAiMode] = useState<"new_card" | "add">("new_card");
   const [category, setCategory] = useState<DatasetCategory>("all");
   const [showAll, setShowAll] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
@@ -184,12 +198,28 @@ export function AiSidebar({
   }, [messages]);
   const hasAiActivity = isLoading || latestReply !== null;
 
-  const submitAiQuery = (text: string) => {
+  const submitAiQuery = (text: string, modeOverride?: "new_card" | "add") => {
     const trimmed = text.trim();
     if (!trimmed || isLoading) return;
     setQuery("");
     setShowHistory(false);
-    onSendMessage(trimmed);
+    onSendMessage(trimmed, { mode: modeOverride ?? aiMode });
+  };
+
+  const runSuggestedAction = (action: AiSuggestedAction) => {
+    if (action.kind === "autofit") {
+      onOptimizeView?.();
+      onClose?.();
+      return;
+    }
+    if (action.kind === "open_share") {
+      onClose?.();
+      onOpenShare?.();
+      return;
+    }
+    if (action.prompt) {
+      submitAiQuery(action.prompt, action.mode ?? "new_card");
+    }
   };
 
   const needsSchema =
@@ -288,9 +318,9 @@ export function AiSidebar({
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search or create any dataset..."
+            placeholder="Search or build a curve card with AI..."
             className="flex-1 min-w-0 bg-transparent text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none"
-            aria-label="Search existing datasets or create a new one with AI"
+            aria-label="Search existing datasets or build a new card with AI"
           />
 
           {query && (
@@ -309,7 +339,7 @@ export function AiSidebar({
               type="submit"
               disabled={isLoading}
               className="ui-btn inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-400 text-slate-950 text-[11px] font-bold hover:bg-sky-300 disabled:opacity-40 cursor-pointer shrink-0"
-              title="Research & create this dataset with AI"
+              title="Research & build this curve card with AI"
             >
               <svg
                 width="11"
@@ -324,10 +354,43 @@ export function AiSidebar({
               >
                 <path d="M12 3l1.912 5.813a2 2 0 0 0 1.275 1.275L21 12l-5.813 1.912a2 2 0 0 0-1.275 1.275L12 21l-1.912-5.813a2 2 0 0 0-1.275-1.275L3 12l5.813-1.912a2 2 0 0 0 1.275-1.275L12 3z" />
               </svg>
-              <span>Create</span>
+              <span>{aiMode === "new_card" ? "Build" : "Add"}</span>
             </button>
           )}
         </form>
+
+        {/* Compact AI Mode Selector: New card (clean auto-fitted card) vs Add to chart */}
+        <div className="flex items-center justify-between gap-2 text-[11px]">
+          <div className="inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-[#080E1E] border border-slate-800">
+            <button
+              type="button"
+              aria-pressed={aiMode === "new_card"}
+              onClick={() => setAiMode("new_card")}
+              className={
+                aiMode === "new_card"
+                  ? "px-2 py-0.5 rounded-md font-semibold bg-sky-400/20 text-sky-300 cursor-pointer"
+                  : "px-2 py-0.5 rounded-md text-slate-400 hover:text-slate-200 cursor-pointer"
+              }
+            >
+              New card
+            </button>
+            <button
+              type="button"
+              aria-pressed={aiMode === "add"}
+              onClick={() => setAiMode("add")}
+              className={
+                aiMode === "add"
+                  ? "px-2 py-0.5 rounded-md font-semibold bg-sky-400/20 text-sky-300 cursor-pointer"
+                  : "px-2 py-0.5 rounded-md text-slate-400 hover:text-slate-200 cursor-pointer"
+              }
+            >
+              Add to chart
+            </button>
+          </div>
+          <span className="text-[10px] text-slate-500 truncate">
+            {aiMode === "new_card" ? "Auto-fits clean 1–2 curves" : "Keeps active curves"}
+          </span>
+        </div>
 
         {/* Quiet Category Pills (hidden while actively searching) */}
         {!trimmedQuery && (
@@ -507,7 +570,92 @@ export function AiSidebar({
 
               <div>{renderFormattedText(latestReply.text)}</div>
 
+              {/* Multi-curve pills when AI built a 2-curve card */}
+              {latestReply.addedTrends && latestReply.addedTrends.length > 1 && (
+                <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                  {latestReply.addedTrends.map((t) => (
+                    <span
+                      key={t.id}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-900 border border-slate-700 text-slate-100"
+                    >
+                      <MarkerIcon shape={t.marker} color={t.color} size={8} />
+                      <span>{t.name}</span>
+                    </span>
+                  ))}
+                </div>
+              )}
+
               {msgSources.length > 0 && <SourceList sources={msgSources} />}
+
+              {/* 1-Tap Action Chips: never leave AI replies as a dead-end wall of text */}
+              <div className="mt-2.5 pt-2 border-t border-slate-800/80 flex flex-wrap items-center gap-1.5">
+                {cardTrend && onClose && (
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    className="ui-btn px-2.5 py-1 rounded-lg bg-sky-400 hover:bg-sky-300 text-slate-950 text-[11px] font-bold cursor-pointer"
+                  >
+                    View Card →
+                  </button>
+                )}
+                {cardTrend && onOpenShare && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose?.();
+                      onOpenShare();
+                    }}
+                    className="ui-btn px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 text-[11px] font-semibold cursor-pointer"
+                  >
+                    Share Card
+                  </button>
+                )}
+                {latestReply.isError && latestUserPrompt && (
+                  <button
+                    type="button"
+                    onClick={() => submitAiQuery(latestUserPrompt)}
+                    className="ui-btn px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-100 border border-rose-400/40 text-[11px] font-semibold cursor-pointer"
+                  >
+                    Try again
+                  </button>
+                )}
+                {latestReply.suggestedActions?.map((act) => (
+                  <button
+                    key={act.label}
+                    type="button"
+                    onClick={() => runSuggestedAction(act)}
+                    className="ui-btn px-2.5 py-1 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-400/35 text-[11px] font-semibold cursor-pointer"
+                  >
+                    {act.label}
+                  </button>
+                ))}
+                {!cardTrend && !latestReply.isError && !latestReply.suggestedActions?.length && latestUserPrompt && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      submitAiQuery(
+                        `Build a clean 1-2 curve card for: ${latestUserPrompt.slice(0, 100)}`,
+                        "new_card"
+                      )
+                    }
+                    className="ui-btn px-2.5 py-1 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-400/35 text-[11px] font-semibold cursor-pointer"
+                  >
+                    + Plot as New Card
+                  </button>
+                )}
+                {onOptimizeView && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onOptimizeView();
+                      onClose?.();
+                    }}
+                    className="ui-btn px-2 py-1 rounded-lg bg-[#080E1E] hover:bg-slate-800 text-slate-300 border border-slate-800 text-[11px] font-medium cursor-pointer"
+                  >
+                    ✨ Auto-fit
+                  </button>
+                )}
+              </div>
 
               {cardTrend && activeCount > 3 && yMode === "multi" && (
                 <button
@@ -644,6 +792,52 @@ export function AiSidebar({
                 </div>
               </div>
             ))}
+          </div>
+        )}
+
+        {/* Saved Custom Cards / Drafts (1-tap reload for marketing & repeat edits) */}
+        {!trimmedQuery && savedCards.length > 0 && onLoadSavedCard && (
+          <div className="pt-2 border-t border-slate-800/80 space-y-1.5">
+            <div className="flex items-center justify-between px-1">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                Saved Cards ({savedCards.length})
+              </span>
+            </div>
+            <div className="space-y-1">
+              {savedCards.slice(0, 5).map((card) => (
+                <div
+                  key={card.id}
+                  className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-xl bg-[#080E1E] border border-slate-800/90 hover:border-sky-400/40"
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onLoadSavedCard(card.story);
+                      onClose?.();
+                    }}
+                    className="flex-1 min-w-0 text-left cursor-pointer"
+                  >
+                    <div className="text-xs font-medium text-slate-100 truncate">
+                      {card.story.hook}
+                    </div>
+                    <div className="text-[10px] text-slate-500 font-mono-num">
+                      {card.story.trendIds.length} curve{card.story.trendIds.length === 1 ? "" : "s"} · {card.story.theme}
+                    </div>
+                  </button>
+                  {onDeleteSavedCard && (
+                    <button
+                      type="button"
+                      onClick={() => onDeleteSavedCard(card.id)}
+                      className="text-slate-500 hover:text-rose-400 text-xs px-1 cursor-pointer"
+                      aria-label="Delete saved card"
+                      title="Delete saved card"
+                    >
+                      ×
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
           </div>
         )}
 

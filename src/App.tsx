@@ -10,8 +10,13 @@ import { TrendPillBar } from "./components/TrendPillBar";
 import type { StoryPreset } from "./data/stories";
 import { useGeminiResearcher } from "./hooks/useGeminiResearcher";
 import { useTrendsStore } from "./hooks/useTrendsStore";
-import type { Story } from "./types/trend";
+import type { SavedCard, Story } from "./types/trend";
 import { trackEvent } from "./utils/analytics";
+import {
+  deleteSavedCard,
+  loadSavedCards,
+  saveCardDraft,
+} from "./utils/savedCards";
 import { APP_PUBLIC_URL, encodeStoryQuery } from "./utils/urlState";
 
 function checkIsStoriesRoute(): boolean {
@@ -52,6 +57,18 @@ export default function App() {
   const [helpOpen, setHelpOpen] = useState(false);
   const [adminStoriesOpen, setAdminStoriesOpen] = useState(false);
   const [aiFocusTrigger, setAiFocusTrigger] = useState(0);
+  const [shareTrigger, setShareTrigger] = useState(0);
+  const [savedCards, setSavedCards] = useState<SavedCard[]>(() =>
+    loadSavedCards()
+  );
+
+  const handleSaveCurrentCard = () => {
+    setSavedCards((prev) => saveCardDraft(store.currentStory, prev));
+  };
+
+  const handleDeleteSavedCard = (id: string) => {
+    setSavedCards((prev) => deleteSavedCard(id, prev));
+  };
 
   useEffect(() => {
     const onPopState = () => {
@@ -118,6 +135,7 @@ export default function App() {
     windowLabel: store.timeWindowOption.label,
     onAddAiTrend: store.addAiTrend,
     onActivateExistingTrend: store.activateExistingTrend,
+    onApplyAiCard: store.applyAiCard,
   });
 
   const handleOpenExplorer = () => {
@@ -461,6 +479,8 @@ export default function App() {
               onChangeHeadline={store.setCustomHeadline}
               onChangeTheme={store.setTheme}
               onChangeShowCredit={store.setShowCredit}
+              onSaveCard={handleSaveCurrentCard}
+              externalShareTrigger={shareTrigger}
               onCompareWithTrend={store.compareWithTrend}
               onOpenExplorer={handleOpenExplorer}
               onStartRemix={store.startRemix}
@@ -496,6 +516,11 @@ export default function App() {
               onSendMessage={ai.sendMessage}
               onClearChat={ai.clearChat}
               onSwitchToRelative={() => store.setYMode("relative")}
+              onOptimizeView={store.polishCurrentCard}
+              onOpenShare={() => setShareTrigger((n) => n + 1)}
+              savedCards={savedCards}
+              onLoadSavedCard={store.applyStoryPreset}
+              onDeleteSavedCard={handleDeleteSavedCard}
             />
           </div>
         )}

@@ -23,6 +23,7 @@ import {
   triggerDownload,
 } from "../utils/exporters";
 import { formatValueHuman, formatValueSci } from "../utils/formatters";
+import { buildHookStyleVariants } from "../utils/hookStyles";
 import {
   computeLiveGrowthRate,
   formatLiveGrowthLine,
@@ -93,6 +94,8 @@ interface LogChartSVGProps {
   onStartRemix?: (sourceId: string) => void;
   onSurpriseMe?: () => void;
   onOpenScrollHistory?: () => void;
+  onSaveCard?: () => void;
+  externalShareTrigger?: number;
 }
 
 const Y_MODES: ReadonlyArray<{ id: AxisMode; label: string; title: string }> = [
@@ -146,6 +149,8 @@ export function LogChartSVG({
   onStartRemix,
   onSurpriseMe,
   onOpenScrollHistory,
+  onSaveCard,
+  externalShareTrigger = 0,
 }: LogChartSVGProps) {
   const wrapperRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
@@ -187,6 +192,21 @@ export function LogChartSVG({
   } | null>(null);
   const [isCoarsePointer, setIsCoarsePointer] = useState(false);
   const [statusToast, setStatusToast] = useState<string | null>(null);
+  const [editingHeader, setEditingHeader] = useState(false);
+
+  const inlineHookVariants = useMemo(
+    () => buildHookStyleVariants(currentStory, activeTrends),
+    [currentStory, activeTrends]
+  );
+
+  useEffect(() => {
+    if (externalShareTrigger === 0 || activeTrends.length === 0) return;
+    if (typeof window !== "undefined" && window.innerWidth < 768) {
+      setMobileShareOpen(true);
+    } else {
+      setShareOpen(true);
+    }
+  }, [externalShareTrigger, activeTrends.length]);
 
   // Before/After Normal (linear, morphT=0) <-> Humanity Curve (log, morphT=1)
   const [viewScale, setViewScale] = useState<"log" | "linear">("log");
@@ -1035,28 +1055,130 @@ export function LogChartSVG({
       </div>
       )}
 
-      {/* Unified Story Header (Editorial Display Serif Hook + Headline + Frame Line, WYSIWYG with Card) */}
+      {/* Unified Story Header (Tap-to-Edit Editorial Display Serif Hook + Headline + Polish/Save) */}
       <div className="mb-2.5 sm:mb-3 min-w-0">
         {currentStory.remixedFrom && !isClassroom && (
           <div className="mb-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono-num bg-indigo-500/15 border border-indigo-400/30 text-indigo-300">
             <span>remixed from hucurve.com/s/{currentStory.remixedFrom}</span>
           </div>
         )}
-        <h2
-          className={
-            isClassroom
-              ? "font-editorial text-2xl sm:text-4xl font-semibold text-slate-50 leading-tight tracking-tight"
-              : "font-editorial text-[19px] sm:text-[25px] font-semibold text-slate-50 leading-snug tracking-tight"
-          }
-        >
-          {chartHook}
-        </h2>
-        <p className="text-xs sm:text-[13px] text-slate-300 mt-0.5 leading-snug">
-          {chartHeadline}
-        </p>
-        <p className="hidden sm:block text-[11px] text-slate-500 mt-0.5 leading-snug">
-          {chartFrameLine}
-        </p>
+
+        {editingHeader && !isClassroom && !isEmbed ? (
+          <div className="p-3 rounded-2xl bg-[#080E1E] border border-sky-400/40 space-y-2">
+            <input
+              type="text"
+              value={chartHook}
+              onChange={(e) => onChangeHook(e.target.value)}
+              placeholder="Write a punchy editorial hook..."
+              className="w-full px-3 py-1.5 rounded-xl bg-[#0F172A] border border-slate-700 font-editorial text-base sm:text-lg font-semibold text-slate-50 focus:outline-none focus:border-sky-400"
+              aria-label="Edit chart hook"
+            />
+            <input
+              type="text"
+              value={chartHeadline}
+              onChange={(e) => onChangeHeadline(e.target.value)}
+              placeholder="Write a concise subtitle..."
+              className="w-full px-3 py-1.5 rounded-xl bg-[#0F172A] border border-slate-800 text-xs text-slate-200 focus:outline-none focus:border-sky-400"
+              aria-label="Edit chart subtitle"
+            />
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+              <div className="flex flex-wrap items-center gap-1">
+                {(["shocking", "optimistic", "contrarian"] as const).map((style) => (
+                  <button
+                    key={style}
+                    type="button"
+                    onClick={() => onChangeHook(inlineHookVariants[style])}
+                    className="ui-btn px-2 py-0.5 rounded-lg text-[11px] font-medium bg-indigo-500/15 border border-indigo-400/30 text-indigo-200 hover:bg-indigo-500/25 capitalize cursor-pointer"
+                  >
+                    {style}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => {
+                    onApplyAutoFit("workspace");
+                    onChangeHook(inlineHookVariants.shocking);
+                    onChangeHeadline(null);
+                    showToast("Polished card layout & hook!");
+                  }}
+                  className="ui-btn px-2 py-0.5 rounded-lg text-[11px] font-semibold bg-sky-500/15 border border-sky-400/35 text-sky-300 hover:bg-sky-500/25 cursor-pointer"
+                >
+                  ✨ Polish Card
+                </button>
+              </div>
+              <div className="flex items-center gap-1.5">
+                {onSaveCard && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onSaveCard();
+                      showToast("Saved to My Cards");
+                    }}
+                    className="ui-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-emerald-500/15 border border-emerald-400/35 text-emerald-300 hover:bg-emerald-500/25 cursor-pointer"
+                  >
+                    Save Card
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setEditingHeader(false)}
+                  className="ui-btn px-2.5 py-1 rounded-lg text-[11px] font-bold bg-sky-400 text-slate-950 hover:bg-sky-300 cursor-pointer"
+                >
+                  Done
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div className="group flex items-start justify-between gap-2">
+            <div
+              className={!isClassroom && !isEmbed ? "min-w-0 flex-1 cursor-pointer" : "min-w-0 flex-1"}
+              onClick={() => {
+                if (!isClassroom && !isEmbed) setEditingHeader(true);
+              }}
+              title={!isClassroom && !isEmbed ? "Tap to edit hook & headline" : undefined}
+            >
+              <h2
+                className={
+                  isClassroom
+                    ? "font-editorial text-2xl sm:text-4xl font-semibold text-slate-50 leading-tight tracking-tight"
+                    : "font-editorial text-[19px] sm:text-[25px] font-semibold text-slate-50 leading-snug tracking-tight group-hover:text-sky-100 transition-colors"
+                }
+              >
+                {chartHook}
+              </h2>
+              <p className="text-xs sm:text-[13px] text-slate-300 mt-0.5 leading-snug">
+                {chartHeadline}
+              </p>
+              <p className="hidden sm:block text-[11px] text-slate-500 mt-0.5 leading-snug">
+                {chartFrameLine}
+              </p>
+            </div>
+            {!isClassroom && !isEmbed && activeTrends.length > 0 && (
+              <div className="flex items-center gap-1 shrink-0 pt-0.5">
+                <button
+                  type="button"
+                  onClick={() => setEditingHeader(true)}
+                  className="ui-btn px-2 py-1 rounded-lg text-[10px] font-medium bg-[#080E1E] border border-slate-800 text-slate-400 hover:text-sky-300 hover:border-sky-400/40 cursor-pointer"
+                  title="Edit card hook & subtitle"
+                >
+                  ✎ Edit
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onApplyAutoFit("workspace");
+                    showToast("Polished card layout!");
+                  }}
+                  className="ui-btn hidden sm:inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-semibold bg-indigo-500/15 border border-indigo-400/30 text-indigo-200 hover:bg-indigo-500/25 cursor-pointer"
+                  title="Auto-fit time window, scale, and callout spacing"
+                >
+                  ✨ Polish
+                </button>
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {statusToast && (
@@ -2585,6 +2707,11 @@ export function LogChartSVG({
         onClose={() => setMobileShareOpen(false)}
         onOpenCustomize={(fmt) => openShareStudio(fmt)}
         onChangeHook={onChangeHook}
+        onChangeTheme={onChangeTheme}
+        onChangeTimeWindow={onChangeTimeWindow}
+        onChangeYMode={onChangeYMode}
+        onApplyAutoFit={(fmt) => onApplyAutoFit(fmt)}
+        onSaveCard={onSaveCard}
         story={currentStory}
         trends={allTrends}
         activeTrends={activeTrends}

@@ -106,18 +106,50 @@ export default async function handler(
       existingTrends: existing.trends,
     });
 
-    if (result.status === 200 && result.body.addedTrend) {
-      const saved = await saveAiTrendToDb(supabaseCfg, result.body.addedTrend);
-      if (saved.duplicateOf) {
-        result.body.addedTrend = undefined;
-        result.body.existingTrend = saved.duplicateOf;
-        result.body.isDuplicate = true;
-        result.body.persistedToDb = false;
-        result.body.replyText = `A similar dataset (**${saved.duplicateOf.name}**, in \`${saved.duplicateOf.unit}\`) already exists in the library, so I plotted it on your chart instead of creating a duplicate.`;
-      } else {
-        result.body.savedTrend = saved.trend;
-        result.body.persistedToDb = saved.persisted;
-        if (saved.warning) result.body.dbWarning = saved.warning;
+    if (result.status === 200) {
+      const incomingRaw =
+        result.body.addedTrends && result.body.addedTrends.length > 0
+          ? result.body.addedTrends
+          : result.body.addedTrend
+            ? [result.body.addedTrend]
+            : [];
+
+      if (incomingRaw.length > 0) {
+        const savedTrends: typeof existing.trends = [];
+        const matchedExisting: typeof existing.trends = [
+          ...(result.body.existingTrends ?? []),
+          ...(result.body.existingTrend ? [result.body.existingTrend] : []),
+        ];
+        let anyPersisted = false;
+
+        for (const rawTrend of incomingRaw.slice(0, 2)) {
+          const saved = await saveAiTrendToDb(supabaseCfg, rawTrend);
+          if (saved.duplicateOf) {
+            if (!matchedExisting.some((t) => t.id === saved.duplicateOf!.id)) {
+              matchedExisting.push(saved.duplicateOf);
+            }
+          } else if (saved.trend) {
+            savedTrends.push(saved.trend);
+            if (saved.persisted) anyPersisted = true;
+            if (saved.warning) result.body.dbWarning = saved.warning;
+          }
+        }
+
+        if (savedTrends.length > 0) {
+          result.body.savedTrends = savedTrends;
+          result.body.savedTrend = savedTrends[0];
+          result.body.persistedToDb = anyPersisted;
+        }
+        if (matchedExisting.length > 0) {
+          result.body.existingTrends = matchedExisting;
+          if (!result.body.savedTrend) {
+            result.body.addedTrend = undefined;
+            result.body.existingTrend = matchedExisting[0];
+            result.body.isDuplicate = true;
+            result.body.persistedToDb = false;
+            result.body.replyText = `A similar dataset (**${matchedExisting[0].name}**, in \`${matchedExisting[0].unit}\`) already exists in the library, so I plotted it on your chart instead of creating a duplicate.`;
+          }
+        }
       }
     }
 

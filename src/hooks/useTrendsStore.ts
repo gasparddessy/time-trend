@@ -448,6 +448,101 @@ export function useTrendsStore() {
     return { ...existing, active: true };
   }, []);
 
+  const applyAiCard = useCallback(
+    (opts: {
+      newTrends: Array<Trend | RawTrendInput>;
+      existingTrends: Trend[];
+      replaceActive: boolean;
+      suggestedHook?: string;
+      suggestedHeadline?: string;
+    }): Trend[] => {
+      setHasUserNavigated(true);
+      let workingTrends = [...trends];
+      const plottedIds = new Set<string>();
+      const plottedList: Trend[] = [];
+
+      for (const item of opts.newTrends) {
+        const created: Trend =
+          "id" in item && typeof item.id === "string"
+            ? {
+                ...item,
+                color: resolveLuminousColor(item.color),
+                active: true,
+                isCustom: true,
+              }
+            : sanitizeTrendInput(item, workingTrends);
+
+        if (workingTrends.some((t) => t.id === created.id)) {
+          workingTrends = workingTrends.map((t) =>
+            t.id === created.id ? { ...created, active: true } : t
+          );
+        } else {
+          workingTrends = [...workingTrends, created];
+        }
+        plottedIds.add(created.id);
+        plottedList.push(created);
+      }
+
+      for (const ex of opts.existingTrends) {
+        const resolved: Trend = {
+          ...ex,
+          color: resolveLuminousColor(ex.color),
+          active: true,
+        };
+        if (workingTrends.some((t) => t.id === resolved.id)) {
+          workingTrends = workingTrends.map((t) =>
+            t.id === resolved.id ? { ...t, active: true } : t
+          );
+        } else {
+          workingTrends = [...workingTrends, resolved];
+        }
+        plottedIds.add(resolved.id);
+        if (!plottedList.some((p) => p.id === resolved.id)) {
+          plottedList.push(resolved);
+        }
+      }
+
+      if (opts.replaceActive && plottedIds.size > 0) {
+        workingTrends = workingTrends.map((t) => ({
+          ...t,
+          active: plottedIds.has(t.id),
+        }));
+      }
+
+      setTrends(workingTrends);
+      const nextActive = workingTrends.filter((t) => t.active);
+      if (nextActive.length > 0) {
+        const fit = autoFit(nextActive, "workspace");
+        setTimeWindow(fit.timeWindow);
+        setP(fit.p);
+        setYMode(fit.yMode);
+        setPinnedTrendIds(fit.pinnedTrendIds);
+        setYOffsets(fit.yOffsets);
+        setYRatio(1.0);
+        setIsAutoFit(true);
+      }
+
+      setCustomHook(opts.suggestedHook?.trim() || null);
+      setCustomHeadline(opts.suggestedHeadline?.trim() || null);
+      setRemixedFrom(undefined);
+      return plottedList;
+    },
+    [trends]
+  );
+
+  const polishCurrentCard = useCallback(() => {
+    if (activeTrends.length === 0) return;
+    setHasUserNavigated(true);
+    const fit = autoFit(activeTrends, "workspace");
+    setTimeWindow(fit.timeWindow);
+    setP(fit.p);
+    setYMode(fit.yMode);
+    setPinnedTrendIds(fit.pinnedTrendIds);
+    setYOffsets(fit.yOffsets);
+    setYRatio(1.0);
+    setIsAutoFit(true);
+  }, [activeTrends]);
+
   const applyStoryPreset = useCallback((story: StoryPreset | Story) => {
     setHasUserNavigated(true);
     const targetSet = new Set(story.trendIds);
@@ -621,6 +716,8 @@ export function useTrendsStore() {
     toggleTrend,
     removeCustomTrend,
     addAiTrend,
+    applyAiCard,
+    polishCurrentCard,
     activateExistingTrend,
     resetView,
   };

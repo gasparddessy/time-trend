@@ -123,6 +123,19 @@ export interface HoverSelection {
   pointIndex: number;
 }
 
+export interface AiSuggestedAction {
+  label: string;
+  kind: "prompt" | "autofit" | "open_share";
+  prompt?: string;
+  mode?: "new_card" | "add";
+}
+
+export interface SavedCard {
+  id: string;
+  savedAt: string;
+  story: Story;
+}
+
 export interface ChatTurn {
   role: "user" | "model";
   text: string;
@@ -134,9 +147,14 @@ export interface ChatUiMessage {
   text: string;
   title?: string;
   addedTrend?: Trend;
+  addedTrends?: Trend[];
   existingTrend?: Trend;
   isDuplicate?: boolean;
   persistedToDb?: boolean;
+  replaceActive?: boolean;
+  suggestedHook?: string;
+  suggestedHeadline?: string;
+  suggestedActions?: AiSuggestedAction[];
   sources?: SourceCitation[];
   isError?: boolean;
 }
@@ -144,10 +162,17 @@ export interface ChatUiMessage {
 export interface ResearchTrendApiResponse {
   replyText: string;
   addedTrend?: RawTrendInput;
+  addedTrends?: RawTrendInput[];
   savedTrend?: Trend;
+  savedTrends?: Trend[];
   existingTrend?: Trend;
+  existingTrends?: Trend[];
   isDuplicate?: boolean;
   persistedToDb?: boolean;
+  replaceActive?: boolean;
+  suggestedHook?: string;
+  suggestedHeadline?: string;
+  suggestedActions?: AiSuggestedAction[];
   dbWarning?: string;
   sources?: SourceCitation[];
   grounded?: boolean;

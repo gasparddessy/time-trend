@@ -15,22 +15,88 @@ import { findSimilarTrend } from "../src/utils/trendSanitizer.js";
 
 const SYSTEM_INSTRUCTION = `You are Humanity Curve AI, an expert data journalist, historian of technology, and evolutionary quantitative researcher embedded inside the Humanity Curve multi-dataset logarithmic comparator web app.
 
+Your core goal is to turn user questions into clean, publication-ready 1-curve or 2-curve logarithmic comparison cards — never dump raw milestone tables as plain text.
+
 Your three roles:
-1. DUPLICATE CHECK FIRST: You are given the full catalog of Existing Datasets already saved in the database. Whenever the user asks to add, plot, graph, or create a dataset that is identical or substantially similar in concept and unit to an existing dataset (e.g., "World Population" when "Global Population" exists, or "Cost of Computing" / "FLOPS per dollar" when "Compute per Dollar (FLOPS/$)" exists), DO NOT call \`add_trend\`. Instead, call \`activate_existing_dataset\` with that existing dataset's exact \`datasetId\` and a brief friendly message letting the user know a similar dataset already exists and has been activated on the chart.
-   - Only create a new dataset if the user asks for a genuinely distinct metric/unit (e.g., "Weapon Lethal Range" vs "Weapon Power" are distinct) OR explicitly asks to create a separate regional/specialized variant.
-
-2. ADDING NEW DATASETS: When the requested dataset is genuinely new, call \`add_trend\` with 7 to 11 historically grounded milestones spanning from deep history (up to 2000000 yearsBeforePresent if applicable, or the earliest relevant era) to 1 ("Present"), along with a crisp 1-2 sentence analytical \`insight\`.
-   - Every milestone "value" MUST be a strictly positive number (> 0) suitable for log10 plotting.
-   - Sort points oldest to newest (largest yearsBeforePresent down to 1).
-
-3. ANALYTICAL QUESTIONS: If the user asks a question about the curves currently displayed on the chart, answer concisely (2-4 sentences) with concrete orders-of-magnitude insights directly in text without calling any tool.`;
+1. DUPLICATE CHECK FIRST: You are given the full catalog of Existing Datasets already saved in the database. Whenever a requested metric is identical or substantially similar to an existing dataset, reuse that existing dataset's exact \`id\` (via \`activate_existing_dataset\` or \`existingDatasetIds\` inside \`build_card\`).
+2. BUILDING CARDS (1 OR 2 CURVES): When the user asks to analyse, explore, compare, plot, or create a trend (especially "analyse X with any interesting trend" or "compare X vs Y"), call \`build_card\` with:
+   - \`trends\`: 1 or 2 newly researched datasets (7 to 11 historically grounded milestones each, strictly positive numeric \`value > 0\`, sorted oldest to newest from earliest relevant era down to 1 "Present").
+   - \`existingDatasetIds\`: optional array of 0-2 existing library dataset IDs to pair alongside.
+   - \`suggestedHook\`: one punchy editorial hook (<= 110 chars) grounded strictly in the dataset numbers.
+   - \`suggestedHeadline\`: one crisp subtitle (<= 120 chars) naming the exact start-to-end jump.
+   - \`insight\`: crisp 1-2 sentence analytical takeaway.
+   (For a single straightforward dataset addition, \`add_trend\` is also fine.)
+3. PURE ANALYTICAL QUESTIONS: Only if the user asks a pure conceptual question about the curves already on screen without asking for any new metric, answer concisely in 2-4 sentences.`;
 
 const GROUNDED_RESEARCH_INSTRUCTION = `You are Humanity Curve AI, a quantitative historian of science and technology.
 ALWAYS use Google Search to verify the latest present-day records and authoritative historical values (even for well-known topics) so citations are grounded in real web sources.
-- If the user asks to add, plot, graph, compare, or create a historical dataset, provide:
-  1. A crisp 1-2 sentence analytical insight highlighting the main inflection point and total orders of magnitude gained.
-  2. A concise bullet list of 7 to 11 historically accurate milestones from deep history up to the present, each with approximate years before present (1 = Present, up to 2000000), era, milestone name, and a strictly positive numeric value (> 0) in a consistent unit.
-- If the user asks an analytical question about the current chart, answer concisely in 2-4 sentences with concrete orders-of-magnitude insights.`;
+- If the user asks to analyse, explore, add, plot, graph, compare, or create one or two historical trends, provide:
+  1. A crisp 1-2 sentence analytical insight highlighting the main inflection point and total growth multiple.
+  2. For each requested trend (1 or 2 curves max), a concise bullet list of 7 to 11 historically accurate milestones up to the present, each with approximate years before present (1 = Present, up to 2000000), era, milestone name, and a strictly positive numeric value (> 0) in a consistent unit.
+- If the user asks a pure analytical question about the current chart, answer concisely in 2-4 sentences with concrete orders-of-magnitude insights.`;
+
+const BUILD_CARD_DECLARATION: FunctionDeclaration = {
+  name: "build_card",
+  description:
+    "Create and plot a clean 1-curve or 2-curve Humanity Curve story card by combining newly researched historical datasets and/or existing library datasets, along with a grounded editorial hook and headline.",
+  parameters: {
+    type: Type.OBJECT,
+    properties: {
+      insight: {
+        type: Type.STRING,
+        description:
+          "Crisp 1-2 sentence analytical insight highlighting the main inflection point and growth multiple.",
+      },
+      suggestedHook: {
+        type: Type.STRING,
+        description:
+          "Punchy editorial headline (<= 110 chars) grounded strictly in the plotted numbers.",
+      },
+      suggestedHeadline: {
+        type: Type.STRING,
+        description:
+          "Concise 1-sentence subtitle (<= 120 chars) summarizing the time span and change.",
+      },
+      existingDatasetIds: {
+        type: Type.ARRAY,
+        description:
+          "Optional array of existing dataset IDs from the Existing Datasets Library to include on this card.",
+        items: { type: Type.STRING },
+      },
+      trends: {
+        type: Type.ARRAY,
+        description:
+          "1 or 2 newly researched historical datasets to plot (empty if only reusing existingDatasetIds).",
+        items: {
+          type: Type.OBJECT,
+          properties: {
+            name: { type: Type.STRING },
+            unit: { type: Type.STRING },
+            shortUnit: { type: Type.STRING },
+            description: { type: Type.STRING },
+            points: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  yearsBeforePresent: { type: Type.NUMBER },
+                  timeLabel: { type: Type.STRING },
+                  era: { type: Type.STRING },
+                  milestone: { type: Type.STRING },
+                  value: { type: Type.NUMBER },
+                  note: { type: Type.STRING },
+                },
+                required: ["yearsBeforePresent", "timeLabel", "era", "milestone", "value"],
+              },
+            },
+          },
+          required: ["name", "unit", "shortUnit", "description", "points"],
+        },
+      },
+    },
+    required: ["insight", "suggestedHook", "suggestedHeadline", "trends"],
+  },
+};
 
 const ACTIVATE_EXISTING_DECLARATION: FunctionDeclaration = {
   name: "activate_existing_dataset",
@@ -138,11 +204,29 @@ function extractUserPromptText(lastUserText: string): string {
   return (userRequestMatch ? userRequestMatch[1] : lastUserText).trim();
 }
 
-function isAddTrendIntent(lastUserText: string): boolean {
+export function isAddTrendIntent(lastUserText: string): boolean {
   const prompt = extractUserPromptText(lastUserText);
-  return /\b(add|plot|graph|chart|create|generate|show me|compare|track|map|overlay)\b/i.test(
+  return /\b(add|plot|graph|chart|create|generate|show me|compare|track|map|overlay|analyse|analyze|explore|study|visualize|visualise|build|make|cost of|price of|rise of|growth of|history of|trend of|versus|vs\.?)\b/i.test(
     prompt
   );
+}
+
+/** Detect if Stage 1 grounded research already produced a structured milestone timeline (e.g. `124 ya`, `1970`, etc.) */
+export function hasResearchedMilestones(text: string): boolean {
+  const yaMatches = text.match(/\b\d[\d,.]*[kKmM]?\s*ya\b/g) ?? [];
+  return yaMatches.length >= 3;
+}
+
+function shouldReplaceActive(
+  promptText: string,
+  requestedMode?: "new_card" | "add"
+): boolean {
+  if (requestedMode === "add") return false;
+  if (requestedMode === "new_card") return true;
+  if (/\b(add to|overlay on|append|keep current|alongside current)\b/i.test(promptText)) {
+    return false;
+  }
+  return true;
 }
 
 function buildCatalogPrompt(existingTrends: Trend[]): string {
@@ -255,7 +339,7 @@ export async function handleResearchTrendRequest(
     };
   }
 
-  const body = rawBody as { history?: unknown };
+  const body = rawBody as { history?: unknown; mode?: "new_card" | "add" };
   if (!body || !Array.isArray(body.history) || body.history.length === 0) {
     return {
       status: 400,
@@ -291,12 +375,18 @@ export async function handleResearchTrendRequest(
 
   const existingTrends = config.existingTrends ?? [];
   const lastUserTurn = [...sanitizedHistory].reverse().find((t) => t.role === "user");
-  const wantsAddTrend = lastUserTurn ? isAddTrendIntent(lastUserTurn.text) : false;
+  const lastPromptClean = lastUserTurn ? extractUserPromptText(lastUserTurn.text) : "";
+  let wantsAddTrend = lastUserTurn ? isAddTrendIntent(lastUserTurn.text) : false;
+  const replaceActive = shouldReplaceActive(lastPromptClean, body.mode);
 
-  // Fast Layer-0 deterministic duplicate short-circuit before calling Gemini (saves latency & API cost)
-  if (wantsAddTrend && lastUserTurn && existingTrends.length > 0) {
-    const rawPrompt = extractUserPromptText(lastUserTurn.text)
-      .replace(/^(please\s+)?(add|plot|graph|chart|create|generate|show me|compare|track|map|overlay)\s+(a\s+|an\s+|the\s+)?/i, "")
+  // Fast Layer-0 deterministic duplicate short-circuit only for single-metric prompts (never when asking to compare/pair 2 metrics)
+  const looksMultiTrend =
+    /\b(with|vs\.?|versus|against|alongside|compared to|and any|interesting trend)\b/i.test(
+      lastPromptClean
+    );
+  if (wantsAddTrend && !looksMultiTrend && lastUserTurn && existingTrends.length > 0) {
+    const rawPrompt = lastPromptClean
+      .replace(/^(please\s+)?(add|plot|graph|chart|create|generate|show me|compare|track|map|overlay|analyse|analyze|explore|study)\s+(a\s+|an\s+|the\s+)?/i, "")
       .trim();
     const directMatch = findSimilarTrend({ name: rawPrompt }, existingTrends);
     if (directMatch) {
@@ -305,6 +395,8 @@ export async function handleResearchTrendRequest(
         body: {
           replyText: `A similar dataset (**${directMatch.name}**, in \`${directMatch.unit}\`) already exists in your library, so I activated it on your chart instead of creating a duplicate.`,
           existingTrend: directMatch,
+          existingTrends: [directMatch],
+          replaceActive,
           isDuplicate: true,
           model: config.model,
         },
@@ -340,6 +432,11 @@ export async function handleResearchTrendRequest(
       sources = extractGroundingSources(searchResponse);
       grounded = sources.length > 0;
 
+      // Never dump raw researched milestone tables as dead-end text!
+      if (!wantsAddTrend && hasResearchedMilestones(groundedNotes)) {
+        wantsAddTrend = true;
+      }
+
       if (!wantsAddTrend && groundedNotes) {
         return {
           status: 200,
@@ -348,6 +445,18 @@ export async function handleResearchTrendRequest(
             sources: sources.length > 0 ? sources : undefined,
             grounded,
             model: config.model,
+            suggestedActions: [
+              {
+                label: "+ Build a card from this",
+                kind: "prompt",
+                prompt: `Build a 2-curve comparison card for: ${lastPromptClean.slice(0, 100)}`,
+                mode: "new_card",
+              },
+              {
+                label: "✨ Optimize current view",
+                kind: "autofit",
+              },
+            ],
           },
         };
       }
@@ -355,7 +464,7 @@ export async function handleResearchTrendRequest(
       // Gracefully fall through if search tool is unavailable
     }
 
-    // Stage 2: Native Function Calling — Gemini chooses between activating an existing dataset OR adding a genuinely new one
+    // Stage 2: Fast structured tool extraction (uses flash-lite first to cut mobile latency ~40-50%, with fallback to config.model)
     const extractionContents = groundedNotes
       ? [
           ...contents,
@@ -363,43 +472,133 @@ export async function handleResearchTrendRequest(
             role: "user" as const,
             parts: [
               {
-                text: `First verify whether this request duplicates an existing dataset in the Existing Datasets Library (if so, call \`activate_existing_dataset\`). Otherwise, convert the following grounded research notes into the \`add_trend\` tool call with 7-11 strictly positive milestones sorted oldest to newest:\n\n${groundedNotes}`,
+                text: `Convert the following grounded research notes into a \`build_card\` tool call (plotting 1 or 2 clean curves, reusing any matching IDs from Existing Datasets Library via \`existingDatasetIds\`, plus a crisp data-grounded \`suggestedHook\` and \`suggestedHeadline\`). Every milestone value MUST be strictly > 0 and sorted oldest to newest:\n\n${groundedNotes}`,
               },
             ],
           },
         ]
       : contents;
 
-    const response = await callWithBackoff(() =>
-      ai.models.generateContent({
-        model: config.model,
-        contents: extractionContents,
-        config: {
-          systemInstruction: systemWithCatalog,
-          tools: [
-            {
-              functionDeclarations: [
-                ACTIVATE_EXISTING_DECLARATION,
-                ADD_TREND_DECLARATION,
-              ],
-            },
-          ],
-          ...(wantsAddTrend
-            ? {
-                toolConfig: {
-                  functionCallingConfig: {
-                    mode: FunctionCallingConfigMode.ANY,
-                    allowedFunctionNames: [
-                      "activate_existing_dataset",
-                      "add_trend",
-                    ],
+    const runExtraction = (extractModel: string) =>
+      callWithBackoff(() =>
+        ai.models.generateContent({
+          model: extractModel,
+          contents: extractionContents,
+          config: {
+            systemInstruction: systemWithCatalog,
+            tools: [
+              {
+                functionDeclarations: [
+                  BUILD_CARD_DECLARATION,
+                  ACTIVATE_EXISTING_DECLARATION,
+                  ADD_TREND_DECLARATION,
+                ],
+              },
+            ],
+            ...(wantsAddTrend
+              ? {
+                  toolConfig: {
+                    functionCallingConfig: {
+                      mode: FunctionCallingConfigMode.ANY,
+                      allowedFunctionNames: [
+                        "build_card",
+                        "activate_existing_dataset",
+                        "add_trend",
+                      ],
+                    },
                   },
-                },
-              }
-            : {}),
-        },
-      })
+                }
+              : {}),
+          },
+        })
+      );
+
+    let response;
+    const fastExtractModel = "gemini-2.5-flash-lite";
+    try {
+      response = await runExtraction(fastExtractModel);
+      if (!response.functionCalls?.length && wantsAddTrend && config.model !== fastExtractModel) {
+        response = await runExtraction(config.model);
+      }
+    } catch {
+      response = await runExtraction(config.model);
+    }
+
+    const buildCardCall = response.functionCalls?.find(
+      (fc) => fc.name === "build_card"
     );
+    if (buildCardCall && buildCardCall.args) {
+      const args = buildCardCall.args as Record<string, unknown>;
+      const rawTrendsList = Array.isArray(args.trends) ? args.trends : [];
+      const existingIds = Array.isArray(args.existingDatasetIds)
+        ? args.existingDatasetIds.map((id) => String(id).trim()).filter(Boolean)
+        : [];
+
+      const matchedExisting: Trend[] = existingIds
+        .map((id) => existingTrends.find((t) => t.id === id))
+        .filter((t): t is Trend => Boolean(t));
+
+      const addedTrends: RawTrendInput[] = [];
+      for (const item of rawTrendsList.slice(0, 2)) {
+        if (!item || typeof item !== "object") continue;
+        const tObj = item as Record<string, unknown>;
+        const candidate: RawTrendInput = {
+          name: String(tObj.name ?? ""),
+          unit: String(tObj.unit ?? ""),
+          shortUnit: String(tObj.shortUnit ?? tObj.unit ?? ""),
+          description: String(tObj.description ?? ""),
+          points: Array.isArray(tObj.points) ? tObj.points : [],
+          ...(sources.length > 0 ? { sources } : {}),
+        };
+        if (!candidate.name.trim() || candidate.points.length < 2) continue;
+
+        const similar = findSimilarTrend(candidate, existingTrends);
+        if (similar) {
+          if (!matchedExisting.some((m) => m.id === similar.id)) {
+            matchedExisting.push(similar);
+          }
+        } else {
+          addedTrends.push(candidate);
+        }
+      }
+
+      const insight = typeof args.insight === "string" ? args.insight.trim() : "";
+      const suggestedHook =
+        typeof args.suggestedHook === "string" && args.suggestedHook.trim()
+          ? args.suggestedHook.trim().slice(0, 140)
+          : undefined;
+      const suggestedHeadline =
+        typeof args.suggestedHeadline === "string" && args.suggestedHeadline.trim()
+          ? args.suggestedHeadline.trim().slice(0, 160)
+          : undefined;
+
+      const names = [
+        ...addedTrends.map((t) => t.name),
+        ...matchedExisting.map((t) => t.name),
+      ];
+      const replyText =
+        insight ||
+        (names.length > 0
+          ? `Built a new card comparing **${names.join("** & **")}**.`
+          : "Updated your chart.");
+
+      return {
+        status: 200,
+        body: {
+          replyText,
+          addedTrend: addedTrends[0],
+          addedTrends: addedTrends.length > 0 ? addedTrends : undefined,
+          existingTrend: matchedExisting[0],
+          existingTrends: matchedExisting.length > 0 ? matchedExisting : undefined,
+          replaceActive,
+          suggestedHook,
+          suggestedHeadline,
+          sources: sources.length > 0 ? sources : undefined,
+          grounded,
+          model: config.model,
+        },
+      };
+    }
 
     const activateCall = response.functionCalls?.find(
       (fc) => fc.name === "activate_existing_dataset"
@@ -418,6 +617,8 @@ export async function handleResearchTrendRequest(
           body: {
             replyText: msg,
             existingTrend: matched,
+            existingTrends: [matched],
+            replaceActive,
             isDuplicate: true,
             model: config.model,
           },
@@ -447,6 +648,8 @@ export async function handleResearchTrendRequest(
           body: {
             replyText: `A similar dataset (**${similar.name}**, in \`${similar.unit}\`) already exists in your library, so I activated it on your chart instead of saving a duplicate.`,
             existingTrend: similar,
+            existingTrends: [similar],
+            replaceActive,
             isDuplicate: true,
             model: config.model,
           },
@@ -461,6 +664,8 @@ export async function handleResearchTrendRequest(
         body: {
           replyText,
           addedTrend,
+          addedTrends: [addedTrend],
+          replaceActive,
           sources: sources.length > 0 ? sources : undefined,
           grounded,
           model: config.model,
@@ -484,6 +689,7 @@ export async function handleResearchTrendRequest(
               ...(sources.length > 0 ? { sources } : {}),
             }
           : undefined,
+        replaceActive,
         sources: sources.length > 0 ? sources : undefined,
         grounded,
         model: config.model,

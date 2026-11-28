@@ -6,6 +6,16 @@ import {
 } from "../data/builtinTrends";
 import { verifyAdminToken } from "../../server/adminAuth";
 import {
+  hasResearchedMilestones,
+  isAddTrendIntent,
+} from "../../server/geminiResearcher";
+import {
+  formatResearchClientError,
+  isTransientNetworkError,
+} from "../hooks/useGeminiResearcher";
+import { deleteSavedCard, saveCardDraft } from "./savedCards";
+import { chooseBestTimeWindow } from "./autoFit";
+import {
   formatRateLimitMessage,
   SlidingWindowRateLimiter,
 } from "../../server/rateLimiter";
@@ -821,5 +831,49 @@ describe("Formatters, sanitization, export & rate limiting", () => {
     expect(poll.pollText).toContain("Which grew faster since 1900?".toLowerCase().slice(1));
     expect(poll.pollText).toContain("A personal project by Gaspard Dessy, CEO of Portcities");
     expect(poll.replyText).toContain("https://www.hucurve.com/s/weapons");
+  });
+
+  it("handles AI Card Builder intent, milestone detection, mobile Load failed errors, auto-fit window, and saved cards", () => {
+    expect(
+      isAddTrendIntent(
+        "User request: I want to analyse the rising cost of higher education with any interesting trend"
+      )
+    ).toBe(true);
+    expect(
+      hasResearchedMilestones(
+        "* 188 ya (1838): $9,500\n* 124 ya (1902): $5,800\n* 1 ya (2025): $41,000"
+      )
+    ).toBe(true);
+
+    expect(isTransientNetworkError(new Error("Load failed"))).toBe(true);
+    const prodMsg = formatResearchClientError(
+      new Error("Load failed"),
+      "www.hucurve.com"
+    );
+    expect(prodMsg).not.toContain("GEMINI_API_KEY");
+    expect(prodMsg).not.toContain(".env");
+
+    const tuitionTrend = {
+      id: "us_tuition",
+      name: "US Private College Tuition",
+      unit: "2024 USD",
+      shortUnit: "$",
+      description: "Tuition",
+      color: "#38BDF8",
+      marker: "circle" as const,
+      isCustom: true,
+      active: true,
+      points: [
+        { yearsBeforePresent: 188, timeLabel: "1838", era: "Early", milestone: "Harvard", value: 9500, note: "" },
+        { yearsBeforePresent: 54, timeLabel: "1972", era: "Modern", milestone: "1972", value: 15100, note: "" },
+        { yearsBeforePresent: 1, timeLabel: "Present", era: "Now", milestone: "2025", value: 43000, note: "" },
+      ],
+    };
+    expect(chooseBestTimeWindow([tuitionTrend])).toBe("modern");
+
+    const weapons = getStoryPresetById("weapons")!;
+    const saved = saveCardDraft(weapons, []);
+    expect(saved.length).toBe(1);
+    expect(deleteSavedCard(saved[0].id, saved).length).toBe(0);
   });
 });

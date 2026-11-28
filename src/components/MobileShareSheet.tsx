@@ -1,5 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { ShareFormat, Story, Trend } from "../types/trend";
+import { TIME_WINDOWS } from "../data/builtinTrends";
+import type {
+  AxisMode,
+  ShareFormat,
+  Story,
+  StoryTheme,
+  TimeWindowId,
+  Trend,
+} from "../types/trend";
 import { trackEvent } from "../utils/analytics";
 import { recordComboClientEvent } from "../utils/comboTracker";
 import { triggerDownload } from "../utils/exporters";
@@ -27,6 +35,11 @@ interface MobileShareSheetProps {
   onClose: () => void;
   onOpenCustomize: (format: ShareFormat) => void;
   onChangeHook?: (hook: string | null) => void;
+  onChangeTheme?: (theme: StoryTheme) => void;
+  onChangeTimeWindow?: (win: TimeWindowId) => void;
+  onChangeYMode?: (mode: AxisMode) => void;
+  onApplyAutoFit?: (format: ShareFormat) => void;
+  onSaveCard?: () => void;
   story: Story;
   trends: Trend[];
   activeTrends?: Trend[];
@@ -42,6 +55,11 @@ export function MobileShareSheet({
   onClose,
   onOpenCustomize,
   onChangeHook,
+  onChangeTheme,
+  onChangeTimeWindow,
+  onChangeYMode,
+  onApplyAutoFit,
+  onSaveCard,
   story,
   trends,
   activeTrends = [],
@@ -50,6 +68,7 @@ export function MobileShareSheet({
 }: MobileShareSheetProps) {
   const [format, setFormat] = useState<ShareFormat>("portrait");
   const [hookStyle, setHookStyle] = useState<HookStyle>("shocking");
+  const [editTab, setEditTab] = useState<"none" | "style" | "fit">("none");
   const hookVariants = useMemo(
     () => buildHookStyleVariants(story, activeTrends),
     [story, activeTrends]
@@ -126,7 +145,16 @@ export function MobileShareSheet({
       }
       return {};
     });
-  }, [story.id, story.hook, story.headline, story.theme, story.showCredit]);
+  }, [
+    story.id,
+    story.hook,
+    story.headline,
+    story.theme,
+    story.showCredit,
+    story.timeWindow,
+    story.yMode,
+    story.p,
+  ]);
 
   // Escape to close
   useEffect(() => {
@@ -409,8 +437,159 @@ export function MobileShareSheet({
                 )}
               </div>
             )}
+            <button
+              type="button"
+              onClick={() =>
+                setEditTab((t) => (t === "none" ? "style" : "none"))
+              }
+              className={
+                editTab !== "none"
+                  ? "px-2 py-0.5 rounded-md text-[10px] font-semibold bg-sky-400/20 text-sky-300 border border-sky-400/40 cursor-pointer"
+                  : "px-2 py-0.5 rounded-md text-[10px] font-medium bg-[#0B1221] text-slate-300 border border-slate-800 cursor-pointer"
+              }
+            >
+              {editTab === "none" ? "✎ Quick edit" : "Done editing"}
+            </button>
           </div>
         </div>
+
+        {/* Compact Live-Preview 2-Tab Editor (Style | Fit) */}
+        {editTab !== "none" && (
+          <div className="rounded-2xl bg-[#080E1E] border border-slate-800 p-3 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="inline-flex p-0.5 rounded-lg bg-[#0F172A] border border-slate-800 gap-0.5">
+                <button
+                  type="button"
+                  onClick={() => setEditTab("style")}
+                  className={
+                    editTab === "style"
+                      ? "px-2.5 py-1 rounded-md text-[11px] font-semibold bg-sky-400 text-slate-950 cursor-pointer"
+                      : "px-2.5 py-1 rounded-md text-[11px] text-slate-400 cursor-pointer"
+                  }
+                >
+                  Copy &amp; Style
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEditTab("fit")}
+                  className={
+                    editTab === "fit"
+                      ? "px-2.5 py-1 rounded-md text-[11px] font-semibold bg-sky-400 text-slate-950 cursor-pointer"
+                      : "px-2.5 py-1 rounded-md text-[11px] text-slate-400 cursor-pointer"
+                  }
+                >
+                  Chart Fit
+                </button>
+              </div>
+              {onSaveCard && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onSaveCard();
+                    showStatus("Saved to My Cards!");
+                  }}
+                  className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-emerald-500/15 border border-emerald-400/35 text-emerald-300 cursor-pointer"
+                >
+                  Save Card
+                </button>
+              )}
+            </div>
+
+            {editTab === "style" ? (
+              <div className="space-y-2">
+                {onChangeHook && (
+                  <input
+                    type="text"
+                    value={story.hook}
+                    onChange={(e) => onChangeHook(e.target.value)}
+                    placeholder="Edit card hook..."
+                    className="w-full px-2.5 py-1.5 rounded-xl bg-[#0F172A] border border-slate-700 text-xs text-slate-100 focus:outline-none focus:border-sky-400"
+                    aria-label="Edit card hook text"
+                  />
+                )}
+                {onChangeTheme && (
+                  <div className="flex items-center justify-between gap-2 text-[11px]">
+                    <span className="text-slate-400">Card Theme</span>
+                    <div className="inline-flex p-0.5 rounded-lg bg-[#0F172A] border border-slate-800 gap-0.5">
+                      {(["dark", "light"] as const).map((th) => (
+                        <button
+                          key={th}
+                          type="button"
+                          onClick={() => onChangeTheme(th)}
+                          className={
+                            story.theme === th
+                              ? "px-2.5 py-0.5 rounded-md font-semibold bg-slate-100 text-slate-950 capitalize cursor-pointer"
+                              : "px-2.5 py-0.5 rounded-md text-slate-400 capitalize cursor-pointer"
+                          }
+                        >
+                          {th}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {onChangeTimeWindow && (
+                  <div className="flex flex-wrap items-center gap-1">
+                    {TIME_WINDOWS.map((w) => (
+                      <button
+                        key={w.id}
+                        type="button"
+                        onClick={() => onChangeTimeWindow(w.id)}
+                        className={
+                          story.timeWindow === w.id
+                            ? "px-2 py-1 rounded-lg text-[11px] font-semibold bg-sky-400/20 text-sky-300 border border-sky-400/40 cursor-pointer"
+                            : "px-2 py-1 rounded-lg text-[11px] bg-[#0F172A] text-slate-400 border border-slate-800 cursor-pointer"
+                        }
+                      >
+                        {w.shortLabel}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <div className="flex items-center justify-between gap-2">
+                  {onChangeYMode && (
+                    <div className="inline-flex p-0.5 rounded-lg bg-[#0F172A] border border-slate-800 gap-0.5">
+                      {(
+                        [
+                          { id: "multi", label: "Real values" },
+                          { id: "relative", label: "Growth" },
+                        ] as const
+                      ).map((m) => (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => onChangeYMode(m.id)}
+                          className={
+                            story.yMode === m.id
+                              ? "px-2 py-0.5 rounded-md text-[11px] font-semibold bg-sky-400 text-slate-950 cursor-pointer"
+                              : "px-2 py-0.5 rounded-md text-[11px] text-slate-400 cursor-pointer"
+                          }
+                        >
+                          {m.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {onApplyAutoFit && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onApplyAutoFit(format);
+                        showStatus("Auto-fitted card layout!");
+                      }}
+                      className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-indigo-500/20 border border-indigo-400/40 text-indigo-200 cursor-pointer"
+                    >
+                      ✨ Auto-fit
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* In-App Browser Guidance (Instagram / Facebook / LinkedIn / X webview) */}
         {inAppBrowser && (
