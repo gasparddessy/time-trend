@@ -482,7 +482,7 @@ $$;
 CREATE TABLE IF NOT EXISTS public.takes (
   id text PRIMARY KEY,
   card_key text NOT NULL,
-  text text NOT NULL CHECK (char_length(text) BETWEEN 8 AND 140),
+  text text NOT NULL CHECK (char_length(text) BETWEEN 8 AND 280),
   author_name text NOT NULL,
   author_handle text,
   stance text NOT NULL DEFAULT 'neutral',

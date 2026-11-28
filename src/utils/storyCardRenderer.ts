@@ -169,30 +169,116 @@ function drawRoundedRect(
   ctx.closePath();
 }
 
+function wrapAllWords(
+  text: string,
+  maxWidth: number,
+  measureWidth: (s: string) => number
+): string[] {
+  const words = text.trim().split(/\s+/).filter(Boolean);
+  const lines: string[] = [];
+  let current = "";
+
+  for (const word of words) {
+    const candidate = current ? `${current} ${word}` : word;
+    if (measureWidth(candidate) <= maxWidth) {
+      current = candidate;
+    } else {
+      if (current) lines.push(current);
+      current = word;
+    }
+  }
+  if (current) lines.push(current);
+  return lines;
+}
+
+/**
+ * WP1a: Fits a full take quote (up to 280 chars) without EVER truncating.
+ * Steps font size down smoothly to a format-specific floor and returns all wrapped lines.
+ */
+export function fitTakeQuoteLayout(params: {
+  text: string;
+  format: ShareFormat;
+  contentW: number;
+  measureAtSize: (s: string, fontSize: number) => number;
+}): { fontSize: number; lines: string[] } {
+  const { text, format, contentW, measureAtSize } = params;
+  const isWide = format === "landscape" || format === "og";
+  const startSize = isWide ? 40 : format === "story" ? 60 : format === "square" ? 50 : 56;
+  const floorSize = isWide ? 26 : format === "story" ? 34 : format === "square" ? 28 : 30;
+  const maxLines = isWide ? 4 : format === "story" ? 8 : 6;
+
+  let size = startSize;
+  let lines = wrapAllWords(text, contentW, (s) => measureAtSize(s, size));
+  while (lines.length > maxLines && size > floorSize) {
+    size = Math.max(floorSize, size - 3);
+    lines = wrapAllWords(text, contentW, (s) => measureAtSize(s, size));
+  }
+  return { fontSize: size, lines };
+}
+
+/**
+ * WP1b: Builds an accurate time-span footnote from the plotted curves' real time span
+ * instead of always printing "2 million years".
+ */
+export function buildCardTimeSpanFootnote(
+  activeTrends: Trend[],
+  maxYbp: number
+): string {
+  const oldestPoint = activeTrends.reduce((max, t) => {
+    const firstYbp = t.points[0]?.yearsBeforePresent ?? 0;
+    return Math.max(max, firstYbp);
+  }, 0);
+  const effectiveSpan = oldestPoint > 0 ? Math.min(maxYbp, oldestPoint) : maxYbp;
+  if (effectiveSpan >= 1_900_000) {
+    return "2 million years of human history on one fair log scale";
+  }
+  const rounded =
+    effectiveSpan >= 10_000
+      ? Math.round(effectiveSpan / 100) * 100
+      : Math.max(10, Math.round(effectiveSpan));
+  return `${rounded.toLocaleString("en-US")} years on one fair log scale`;
+}
+
+/**
+ * WP1b: Strict footer attribution policy:
+ * - Take cards -> "hucurve.com · Take by <author>" + "Takes are their authors' own."
+ * - Visitor / AI custom cards -> "hucurve.com" only (never Gaspard's name or handle)
+ * - Curated preset cards -> Gaspard credit when showCredit is true
+ */
+export function resolveCardFooterCredit(params: {
+  story: Story;
+  platform: SharePlatform;
+  takeOverlay?: TakeCardOverlay | null;
+}): { creditText: string; disclaimer: string | null } {
+  const { story, platform, takeOverlay } = params;
+  if (takeOverlay) {
+    const author = takeOverlay.authorName.trim() || "Reader";
+    return {
+      creditText: `${APP_DISPLAY_DOMAIN} · Take by ${author}`,
+      disclaimer: "Takes are their authors' own.",
+    };
+  }
+  if (!story.presetId) {
+    return {
+      creditText: APP_DISPLAY_DOMAIN,
+      disclaimer: null,
+    };
+  }
+  const creditText = story.showCredit
+    ? platform === "x" || platform === "threads"
+      ? `${APP_DISPLAY_DOMAIN} · by @GaspardBelgium`
+      : `${APP_DISPLAY_DOMAIN} · by Gaspard Dessy`
+    : APP_DISPLAY_DOMAIN;
+  return { creditText, disclaimer: null };
+}
+
 function wrapTextLines(
   ctx: CanvasRenderingContext2D,
   text: string,
   maxWidth: number,
   maxLines: number
 ): string[] {
-  const words = text.trim().split(/\s+/);
-  const lines: string[] = [];
-  let current = "";
-
-  for (const word of words) {
-    const candidate = current ? `${current} ${word}` : word;
-    if (ctx.measureText(candidate).width <= maxWidth) {
-      current = candidate;
-    } else {
-      if (current) lines.push(current);
-      current = word;
-      if (lines.length === maxLines - 1) {
-        // Put remaining words on the last line and break after loop
-      }
-    }
-  }
-  if (current) lines.push(current);
-
+  const lines = wrapAllWords(text, maxWidth, (s) => ctx.measureText(s).width);
   if (lines.length <= maxLines) return lines;
   return lines.slice(0, maxLines);
 }
@@ -253,6 +339,8 @@ export interface TakeCardOverlay {
   dataChecked: boolean;
   factLine: string;
   sourceLine?: string;
+  /** True ONLY for takes explicitly signed by the site owner (admin flag) */
+  isOwner?: boolean;
 }
 
 export interface SplitTakeCardOverlay {
@@ -412,19 +500,36 @@ export function drawStoryCardOnCanvas(
 
   cursorY += logoSize + (isWide ? 22 : 36);
 
-  // 3. Editorial Serif Hook OR Signed Take Quote (matching v2-take-card.png)
+  // 3. Editorial Serif Hook OR Signed Take Quote (WP1a: never truncate takes!)
   const displayHookText = takeOverlay ? `“${takeOverlay.quote}”` : story.hook;
   const hookFontStyle = takeOverlay ? "italic 500" : "500";
   let hookFontSize = isWide ? 40 : format === "story" ? 64 : format === "square" ? 54 : 62;
-  ctx.font = `${hookFontStyle} ${hookFontSize}px ${SERIF}`;
-  let hookLines = wrapTextLines(ctx, displayHookText, contentW, 4);
-  if (hookLines.length > (isWide ? 2 : 3)) {
-    hookFontSize = Math.round(hookFontSize * 0.84);
+  let hookLines: string[];
+
+  if (takeOverlay) {
+    const fitted = fitTakeQuoteLayout({
+      text: displayHookText,
+      format,
+      contentW,
+      measureAtSize: (s, sz) => {
+        ctx.font = `${hookFontStyle} ${sz}px ${SERIF}`;
+        return ctx.measureText(s).width;
+      },
+    });
+    hookFontSize = fitted.fontSize;
+    hookLines = fitted.lines;
     ctx.font = `${hookFontStyle} ${hookFontSize}px ${SERIF}`;
-    hookLines = wrapTextLines(ctx, displayHookText, contentW, isWide ? 2 : 3);
+  } else {
+    ctx.font = `${hookFontStyle} ${hookFontSize}px ${SERIF}`;
+    hookLines = wrapTextLines(ctx, displayHookText, contentW, 4);
+    if (hookLines.length > (isWide ? 2 : 3)) {
+      hookFontSize = Math.round(hookFontSize * 0.84);
+      ctx.font = `${hookFontStyle} ${hookFontSize}px ${SERIF}`;
+      hookLines = wrapTextLines(ctx, displayHookText, contentW, isWide ? 2 : 3);
+    }
   }
 
-  const hookLineH = Math.round(hookFontSize * 1.15);
+  const hookLineH = Math.round(hookFontSize * 1.16);
   if (typeof hookElapsedMs === "number") {
     // Word-by-word fade + 4px rise + multiplier count-up + accent underline in 9:16 video
     const motion = computeHookMotionFrame(story.hook, hookElapsedMs, false);
@@ -465,7 +570,18 @@ export function drawStoryCardOnCanvas(
     }
   }
 
-  if (!isOg && story.headline) {
+  // Signed take author attribution line directly under quote (matching v2-take-card.png)
+  if (takeOverlay) {
+    cursorY += isWide ? 10 : 14;
+    const authorSize = isWide ? 18 : format === "story" ? 28 : 24;
+    ctx.font = `600 ${authorSize}px ${SANS}`;
+    ctx.fillStyle = palette.textPrimary;
+    const handlePart = takeOverlay.authorHandle
+      ? ` @${takeOverlay.authorHandle.replace(/^@+/, "")}`
+      : "";
+    cursorY += authorSize;
+    ctx.fillText(`— ${takeOverlay.authorName}${handlePart}`, contentX, cursorY);
+  } else if (!isOg && story.headline) {
     cursorY += isWide ? 10 : 16;
     const hlFontSize = isWide ? 18 : format === "story" ? 30 : 26;
     ctx.font = `500 ${hlFontSize}px ${SANS}`;
@@ -1018,46 +1134,56 @@ export function drawStoryCardOnCanvas(
       lx += totalW + 28;
     });
 
-    // Credit line (X & Threads -> @GaspardBelgium; elsewhere -> Gaspard Dessy; never Portcities on card)
-    const creditText = story.showCredit
-      ? platform === "x" || platform === "threads"
-        ? `${APP_DISPLAY_DOMAIN} · by @GaspardBelgium`
-        : `${APP_DISPLAY_DOMAIN} · by Gaspard Dessy`
-      : APP_DISPLAY_DOMAIN;
+    // WP1b: Strict footer attribution + real time-span footnote
+    const { creditText, disclaimer } = resolveCardFooterCredit({
+      story,
+      platform,
+      takeOverlay,
+    });
+    const dynamicSpanLine = buildCardTimeSpanFootnote(activeTrends, maxYbp);
 
     if (isWide) {
       ctx.textAlign = "right";
       ctx.fillStyle = palette.textMuted;
       ctx.font = `600 15px ${MONO}`;
       ctx.fillText(creditText, contentX + contentW, ly);
+      if (disclaimer) {
+        ctx.font = `400 12px ${SANS}`;
+        ctx.fillText(disclaimer, contentX + contentW, ly + 17);
+      }
     } else {
-      // Frame line + optional Remix credit + author credit stacked cleanly on Portrait / Square / Story
       const shiftedNote = Object.values(story.yOffsets).some((v) => v !== 0)
         ? " (curves vertically aligned)"
         : "";
       const remixNote = story.remixedFrom
         ? `remixed from ${APP_DISPLAY_DOMAIN}/s/${story.remixedFrom}`
         : "";
+      const factFooterText = takeOverlay
+        ? `Fact. ${takeOverlay.factLine}`
+        : remixNote
+          ? `${remixNote} · ${dynamicSpanLine}${shiftedNote}`
+          : `${dynamicSpanLine}${shiftedNote}`;
+
       ctx.textAlign = "left";
-      ctx.fillStyle = palette.textMuted;
+      ctx.fillStyle = takeOverlay ? palette.textPrimary : palette.textMuted;
       ctx.font = `500 ${isStory916 ? 21 : 18}px ${SANS}`;
-      const frameLines = wrapTextLines(
-        ctx,
-        remixNote
-          ? `${remixNote} · ${story.frameLine}${shiftedNote}`
-          : `${story.frameLine}${shiftedNote}`,
-        contentW,
-        2
-      );
+      const frameLines = wrapTextLines(ctx, factFooterText, contentW, 2);
       let fy = ly + (legRows > 1 ? 26 : isStory916 ? 38 : 34);
       for (const fl of frameLines) {
         ctx.fillText(fl, contentX, fy);
         fy += isStory916 ? 26 : 22;
       }
 
+      if (disclaimer) {
+        ctx.textAlign = "left";
+        ctx.fillStyle = palette.textMuted;
+        ctx.font = `400 ${isStory916 ? 17 : 15}px ${SANS}`;
+        ctx.fillText(disclaimer, contentX, cardY + cardH - 22);
+      }
+
       ctx.textAlign = "right";
-      ctx.fillStyle = palette.accent;
-      ctx.font = `600 ${isStory916 ? 22 : 19}px ${MONO}`;
+      ctx.fillStyle = takeOverlay ? palette.textSecondary : palette.accent;
+      ctx.font = `600 ${isStory916 ? 21 : 18}px ${MONO}`;
       ctx.fillText(creditText, contentX + contentW, cardY + cardH - 22);
     }
   }

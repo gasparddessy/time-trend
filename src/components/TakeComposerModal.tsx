@@ -58,6 +58,46 @@ export function TakeComposerModal({
   const [cardUrl, setCardUrl] = useState<string | null>(null);
   const [cardBlob, setCardBlob] = useState<Blob | null>(null);
   const [cardFormat, setCardFormat] = useState<ShareFormat>("portrait");
+  const [draftPreviewUrl, setDraftPreviewUrl] = useState<string | null>(null);
+
+  // WP1a: Live 4:5 card preview as the user types (debounced 220ms)
+  useEffect(() => {
+    if (!open || mode !== "take" || publishedTake || text.trim().length < 8) {
+      setDraftPreviewUrl(null);
+      return;
+    }
+    let cancelled = false;
+    let url: string | null = null;
+    const timer = window.setTimeout(() => {
+      const sourceLine = activeTrends[0]?.sources?.[0]?.title || "Curated historical records";
+      renderStoryCardBlob({
+        story,
+        trends,
+        format: "portrait",
+        platform: "x",
+        takeOverlay: {
+          quote: text.trim().slice(0, 280),
+          authorName: authorName.trim() || "Your name",
+          authorHandle: authorHandle.trim() || undefined,
+          dataChecked: false,
+          factLine: story.headline,
+          sourceLine,
+        },
+      })
+        .then((blob) => {
+          if (cancelled) return;
+          url = URL.createObjectURL(blob);
+          setDraftPreviewUrl(url);
+        })
+        .catch(() => {});
+    }, 220);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [open, mode, publishedTake, text, authorName, authorHandle, story, trends, activeTrends]);
 
   // Improvement form state
   const [impKind, setImpKind] = useState<"hook" | "data_correction" | "pairing" | "title_callout">("hook");
@@ -396,25 +436,35 @@ export function TakeComposerModal({
               <div>
                 <div className="flex items-center justify-between mb-1">
                   <label className="text-xs font-medium text-[var(--hc-text)]">
-                    Your take (max 140 chars)
+                    Your take (max 280 chars)
                   </label>
                   <span
                     className={`text-[11px] font-mono-num ${
-                      text.length > 140 ? "text-rose-600 font-semibold" : "text-[var(--hc-text-secondary)]"
+                      text.length > 280 ? "text-rose-600 font-semibold" : "text-[var(--hc-text-secondary)]"
                     }`}
                   >
-                    {text.length}/140
+                    {text.length}/280
                   </span>
                 </div>
                 <textarea
                   value={text}
                   onChange={(e) => setText(e.target.value)}
-                  maxLength={160}
+                  maxLength={280}
                   rows={3}
                   placeholder="What does this curve make you think?"
                   className="w-full px-3 py-2 rounded-xl border border-[var(--hc-rule)] bg-[var(--hc-surface)] text-sm text-[var(--hc-text)] focus:outline-none focus:border-[var(--hc-accent)] resize-none"
                 />
               </div>
+
+              {draftPreviewUrl && (
+                <div className="rounded-xl border border-[var(--hc-rule)] bg-[var(--hc-subtle)] p-2 flex justify-center">
+                  <img
+                    src={draftPreviewUrl}
+                    alt="Live take card preview"
+                    className="max-h-[190px] w-auto rounded-lg border border-[var(--hc-rule)]"
+                  />
+                </div>
+              )}
 
               <div className="grid grid-cols-2 gap-2">
                 <input
@@ -479,7 +529,7 @@ export function TakeComposerModal({
                 </button>
                 <button
                   type="button"
-                  disabled={submitting || text.trim().length < 8 || text.trim().length > 140 || !authorName.trim()}
+                  disabled={submitting || text.trim().length < 8 || text.trim().length > 280 || !authorName.trim()}
                   onClick={() => void handlePublishTake()}
                   className="ui-btn flex-1 py-2.5 rounded-xl text-sm font-semibold bg-[var(--hc-accent)] text-white disabled:opacity-40 cursor-pointer"
                 >

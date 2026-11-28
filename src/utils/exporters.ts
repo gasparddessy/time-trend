@@ -234,6 +234,7 @@ export function buildStoryPostDraft(params: {
   shareUrl?: string;
   linkInFirstComment?: boolean;
   includeViaCredit?: boolean;
+  isTake?: boolean;
 }): string {
   const {
     platform,
@@ -241,11 +242,16 @@ export function buildStoryPostDraft(params: {
     shareUrl = buildStoryShareUrl(story, { platform }),
     linkInFirstComment = false,
     includeViaCredit = false,
+    isTake = false,
   } = params;
 
+  const isVisitorOrTake = isTake || !story.presetId;
+
   if (platform === "x" || platform === "threads") {
-    const shortFrame = "2 million years of human history on one fair log scale.";
-    const viaLine = includeViaCredit ? "\nvia @GaspardBelgium" : "";
+    const shortFrame = isVisitorOrTake
+      ? "One fair log scale, where every era gets room."
+      : "2 million years of human history on one fair log scale.";
+    const viaLine = !isVisitorOrTake && includeViaCredit ? "\nvia @GaspardBelgium" : "";
     const full = `${story.hook}\n\n${shortFrame}${viaLine}\n\n${shareUrl}`;
     if (full.length <= 278) return full;
     return `${story.hook}${viaLine}\n\n${shareUrl}`;
@@ -255,7 +261,10 @@ export function buildStoryPostDraft(params: {
     const linkLine = linkInFirstComment
       ? "(Interactive chart link in the first comment 👇)"
       : `Explore the interactive curve: ${shareUrl}`;
-    return `${story.hook}\n\n${story.headline}\n\nWhy this chart is different: normal charts squash 99.99% of human history into a flat line. On a fair log scale, every era gets room.\n\nWhat curve should I plot next?\n\n${linkLine}\nA personal project by Gaspard Dessy, CEO of Portcities`;
+    const creditFooter = isVisitorOrTake
+      ? ""
+      : "\nA personal project by Gaspard Dessy, CEO of Portcities";
+    return `${story.hook}\n\n${story.headline}\n\nWhy this chart is different: normal charts squash 99.99% of human history into a flat line. On a fair log scale, every era gets room.\n\nWhat curve should I plot next?\n\n${linkLine}${creditFooter}`;
   }
 
   // Instagram
