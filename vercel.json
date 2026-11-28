@@ -1,0 +1,9 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "vite",
+  "functions": {
+    "api/research-trend.ts": {
+      "maxDuration": 60
+    }
+  }
+}
