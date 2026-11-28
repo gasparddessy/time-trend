@@ -13,6 +13,7 @@ interface StoryCarouselBarProps {
   externalPaused: boolean;
   onSelectIndex: (idx: number, source: "auto" | "manual") => void;
   onPauseToggle?: (paused: boolean) => void;
+  onResumeCarousel?: () => void;
 }
 
 const SLIDE_DURATION_MS = 9000;
@@ -24,6 +25,7 @@ export function StoryCarouselBar({
   externalPaused,
   onSelectIndex,
   onPauseToggle,
+  onResumeCarousel,
 }: StoryCarouselBarProps) {
   const [userPaused, setUserPaused] = useState(false);
   const [tabHidden, setTabHidden] = useState(
@@ -144,17 +146,25 @@ export function StoryCarouselBar({
         <span className="text-xs font-mono-num text-[var(--hc-text-secondary)]">
           {activeIndex + 1} of {slides.length}
         </span>
-        {!stoppedPermanently && !prefersReduced && (
+        {!prefersReduced && (
           <button
             type="button"
-            onClick={() => {
-              const next = !userPaused;
-              setUserPaused(next);
-              onPauseToggle?.(next);
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              if (stoppedPermanently) {
+                setUserPaused(false);
+                onResumeCarousel?.();
+                onPauseToggle?.(false);
+              } else {
+                const next = !userPaused;
+                setUserPaused(next);
+                onPauseToggle?.(next);
+              }
             }}
             className="ui-btn w-7 h-7 rounded-full text-[var(--hc-text-secondary)] hover:text-[var(--hc-text)] flex items-center justify-center text-[11px] cursor-pointer"
             aria-label={isPausedVisual ? "Resume story carousel" : "Pause story carousel"}
-            aria-pressed={userPaused}
+            aria-pressed={isPausedVisual}
             title={isPausedVisual ? "Resume auto-advance" : "Pause auto-advance"}
           >
             {isPausedVisual ? (

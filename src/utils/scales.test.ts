@@ -444,14 +444,15 @@ describe("Formatters, sanitization, export & rate limiting", () => {
   });
 
   it("validates first-set story presets, plain-language headlines, and linear-to-log before/after projections", () => {
-    // Phase 7 visible first set: Speed, Farm animals, Weapons, Reach, Light, Great Acceleration (Compute hidden pending verification)
+    // Phase 10 Part B starting editorial order: Weapons, Information, Reach, Light, Great Acceleration, Farm animals, Speed (Compute hidden pending verification)
     expect(STORY_PRESETS.map((s) => s.id)).toEqual([
-      "speed",
-      "livestock_people",
       "weapons",
+      "information",
       "reach",
       "energy",
       "great_acceleration",
+      "livestock_people",
+      "speed",
     ]);
     expect(getStoryPresetById("compute")?.hidden).toBe(true);
     const ids = new Set(BUILTIN_TRENDS.map((t) => t.id));

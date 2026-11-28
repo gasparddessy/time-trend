@@ -892,9 +892,16 @@ export function LogChartSVG({
     "HUMANITY CURVE"
   ).toUpperCase();
 
+  const hasPendingUnverified = useMemo(
+    () => activeTrends.some((t) => t.status === "pending"),
+    [activeTrends]
+  );
+
   return (
     <div
       className="bg-transparent"
+      onPointerDown={() => markFirstInteraction("story_touch")}
+      onTouchStart={() => markFirstInteraction("story_touch")}
       onMouseEnter={() => setCarouselHoverPaused(true)}
       onMouseLeave={() => setCarouselHoverPaused(false)}
     >
@@ -914,19 +921,30 @@ export function LogChartSVG({
             guessOpen
           }
           onSelectIndex={handleSelectCarouselIndex}
+          onResumeCarousel={() => setCarouselStopped(false)}
           onPauseToggle={(paused) =>
             trackEvent("carousel_paused", { paused, storyId: currentStory.id })
           }
         />
       )}
 
-      {/* Calm Story Header: Category Label + Animated Editorial Serif Hook + Subtitle */}
+      {/* Calm Story Header: Category Label + Unverified Ribbon (Issue #2) + Animated Editorial Serif Hook + Subtitle */}
       <div className="mb-3 min-w-0">
         {!isClassroom && (
-          <div className="mb-1 flex items-center justify-between gap-2">
-            <span className="text-[11px] font-bold uppercase tracking-[0.08em] text-[var(--hc-accent)]">
-              {storyCategoryLabel}
-            </span>
+          <div className="mb-1 flex items-center justify-between gap-2 flex-wrap">
+            <div className="flex items-center gap-2">
+              <span className="text-[11px] font-bold uppercase tracking-[0.08em] text-[var(--hc-accent)]">
+                {storyCategoryLabel}
+              </span>
+              {hasPendingUnverified && (
+                <span
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 border border-amber-300 text-amber-800"
+                  title="This AI-researched dataset is awaiting verification"
+                >
+                  Unverified data
+                </span>
+              )}
+            </div>
             {currentStory.remixedFrom && (
               <span className="text-[10px] font-mono-num text-[var(--hc-text-secondary)]">
                 remixed from hucurve.com/s/{currentStory.remixedFrom}
