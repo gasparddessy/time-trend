@@ -1,0 +1,221 @@
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { verifyAdminToken } from "../server/adminAuth.js";
+import {
+  buildTakeCoachResponse,
+  createCommunityTake,
+  createImprovementSuggestion,
+  getCardReactions,
+  likeCommunityTake,
+  listImprovementSuggestions,
+  listTakesForCard,
+  moderateCommunityTake,
+  recordCardReaction,
+  reportCommunityTake,
+  type ImprovementKind,
+  type ReactionKind,
+  type TakeStatus,
+} from "../server/takesEngine.js";
+
+type ServerlessRequest = IncomingMessage & { body?: unknown };
+
+async function readBody(req: ServerlessRequest): Promise<Record<string, unknown>> {
+  if (req.body !== undefined) {
+    if (typeof req.body === "string") {
+      return req.body.trim() ? (JSON.parse(req.body) as Record<string, unknown>) : {};
+    }
+    return (req.body as Record<string, unknown>) ?? {};
+  }
+  return new Promise((resolve, reject) => {
+    let raw = "";
+    req.on("data", (chunk: Buffer) => {
+      raw += chunk.toString("utf8");
+      if (raw.length > 32_000) reject(new Error("Payload too large"));
+    });
+    req.on("end", () => {
+      try {
+        resolve(raw.trim() ? (JSON.parse(raw) as Record<string, unknown>) : {});
+      } catch {
+        reject(new Error("Invalid JSON"));
+      }
+    });
+    req.on("error", reject);
+  });
+}
+
+function getClientIp(req: IncomingMessage): string {
+  const fwd = req.headers["x-forwarded-for"];
+  if (typeof fwd === "string" && fwd.trim()) {
+    return fwd.split(",")[0].trim();
+  }
+  return req.socket?.remoteAddress || "unknown";
+}
+
+/**
+ * Phase 11 Takes, Hope/Worry Reactions, AI Coach & Improvement Queue API.
+ * GET   /api/takes?cardKey=...(&admin=1)
+ * POST  /api/takes { action: "create" | "coach" | "react" | "like" | "report" | "improve", ... }
+ * PATCH /api/takes (admin moderation: { takeId, status })
+ */
+export default async function handler(
+  req: ServerlessRequest,
+  res: ServerResponse
+) {
+  res.setHeader("Content-Type", "application/json; charset=utf-8");
+
+  const supabase = {
+    url: process.env.SUPABASE_PROJECT_URL || process.env.SUPABASE_URL || "",
+    apiKey:
+      process.env.SUPABASE_PROJECT_API_KEY ||
+      process.env.SUPABASE_SERVICE_ROLE_KEY ||
+      "",
+  };
+  const isAdmin = verifyAdminToken(
+    req.headers.authorization,
+    process.env.ADMIN_TOKEN
+  );
+
+  if (req.method === "GET") {
+    const url = new URL(req.url || "/api/takes", "http://localhost");
+    const cardKey = (url.searchParams.get("cardKey") || "").trim();
+    const wantAdmin = url.searchParams.get("admin") === "1" && isAdmin;
+
+    const takes = listTakesForCard(cardKey, wantAdmin);
+    const reactions = cardKey ? getCardReactions(cardKey) : null;
+    const improvements = wantAdmin ? listImprovementSuggestions() : undefined;
+
+    res.statusCode = 200;
+    res.end(JSON.stringify({ takes, reactions, improvements }));
+    return;
+  }
+
+  if (req.method === "POST") {
+    try {
+      const body = await readBody(req);
+      const action = typeof body.action === "string" ? body.action : "create";
+      const cardKey = typeof body.cardKey === "string" ? body.cardKey.trim() : "";
+
+      if (action === "coach") {
+        const result = buildTakeCoachResponse({
+          cardTitle: String(body.cardTitle ?? "this curve"),
+          factLine: String(body.factLine ?? ""),
+          computedRatios: Array.isArray(body.computedRatios)
+            ? body.computedRatios.filter((n): n is number => typeof n === "number")
+            : [],
+          draftText: typeof body.draftText === "string" ? body.draftText : undefined,
+        });
+        res.statusCode = 200;
+        res.end(JSON.stringify(result));
+        return;
+      }
+
+      if (action === "react") {
+        const reaction: ReactionKind = body.reaction === "worry" ? "worry" : "hope";
+        if (!cardKey) {
+          res.statusCode = 400;
+          res.end(JSON.stringify({ ok: false, error: "Missing cardKey" }));
+          return;
+        }
+        const summary = await recordCardReaction(supabase, cardKey, reaction);
+        res.statusCode = 200;
+        res.end(JSON.stringify({ ok: true, reactions: summary }));
+        return;
+      }
+
+      if (action === "like") {
+        const takeId = typeof body.takeId === "string" ? body.takeId : "";
+        const result = likeCommunityTake(takeId);
+        res.statusCode = result.ok ? 200 : 404;
+        res.end(JSON.stringify(result));
+        return;
+      }
+
+      if (action === "report") {
+        const takeId = typeof body.takeId === "string" ? body.takeId : "";
+        const reason = typeof body.reason === "string" ? body.reason : undefined;
+        const result = reportCommunityTake(takeId, reason);
+        res.statusCode = result.ok ? 200 : 404;
+        res.end(JSON.stringify(result));
+        return;
+      }
+
+      if (action === "improve") {
+        const kind = (body.kind as ImprovementKind) || "hook";
+        const result = createImprovementSuggestion({
+          cardKey,
+          kind,
+          suggestion: String(body.suggestion ?? ""),
+          sourceUrl: typeof body.sourceUrl === "string" ? body.sourceUrl : undefined,
+          contributorName: String(body.contributorName ?? "Reader"),
+        });
+        res.statusCode = result.ok ? 200 : 400;
+        res.end(JSON.stringify(result));
+        return;
+      }
+
+      // Default: create a new take
+      const result = await createCommunityTake({
+        supabase,
+        ip: getClientIp(req),
+        cardKey,
+        text: String(body.text ?? ""),
+        authorName: String(body.authorName ?? ""),
+        authorHandle: typeof body.authorHandle === "string" ? body.authorHandle : undefined,
+        stance:
+          body.stance === "optimistic" ||
+          body.stance === "worried" ||
+          body.stance === "contrarian"
+            ? body.stance
+            : "neutral",
+        computedRatios: Array.isArray(body.computedRatios)
+          ? body.computedRatios.filter((n): n is number => typeof n === "number")
+          : [],
+        hasPendingDataset: Boolean(body.hasPendingDataset),
+      });
+
+      res.statusCode = result.ok ? 200 : 400;
+      res.end(JSON.stringify(result));
+    } catch (err) {
+      res.statusCode = 400;
+      res.end(
+        JSON.stringify({
+          ok: false,
+          error: err instanceof Error ? err.message : "Invalid request",
+        })
+      );
+    }
+    return;
+  }
+
+  if (req.method === "PATCH") {
+    if (!isAdmin) {
+      res.statusCode = 401;
+      res.end(JSON.stringify({ ok: false, error: "Admin authentication required." }));
+      return;
+    }
+    try {
+      const body = await readBody(req);
+      const takeId = typeof body.takeId === "string" ? body.takeId : "";
+      const status = body.status as TakeStatus;
+      if (status !== "published" && status !== "held" && status !== "rejected") {
+        res.statusCode = 400;
+        res.end(JSON.stringify({ ok: false, error: "Invalid take status." }));
+        return;
+      }
+      const result = moderateCommunityTake(takeId, status);
+      res.statusCode = result.ok ? 200 : 404;
+      res.end(JSON.stringify(result));
+    } catch (err) {
+      res.statusCode = 400;
+      res.end(
+        JSON.stringify({
+          ok: false,
+          error: err instanceof Error ? err.message : "Invalid request",
+        })
+      );
+    }
+    return;
+  }
+
+  res.statusCode = 405;
+  res.end(JSON.stringify({ ok: false, error: "Method not allowed" }));
+}

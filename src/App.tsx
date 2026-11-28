@@ -24,6 +24,12 @@ const ScrollHistoryPage = lazy(() =>
 const StoryGallery = lazy(() =>
   import("./components/StoryGallery").then((m) => ({ default: m.StoryGallery }))
 );
+const WhyPage = lazy(() =>
+  import("./components/StaticPages").then((m) => ({ default: m.WhyPage }))
+);
+const TermsPage = lazy(() =>
+  import("./components/StaticPages").then((m) => ({ default: m.TermsPage }))
+);
 import type { RawTrendInput, SavedCard, Story, Trend } from "./types/trend";
 import { trackEvent } from "./utils/analytics";
 import {
@@ -50,6 +56,16 @@ function checkIsScrollRoute(): boolean {
   return window.location.pathname.startsWith("/scroll");
 }
 
+function checkIsWhyRoute(): boolean {
+  if (typeof window === "undefined") return false;
+  return window.location.pathname.startsWith("/why");
+}
+
+function checkIsTermsRoute(): boolean {
+  if (typeof window === "undefined") return false;
+  return window.location.pathname.startsWith("/terms");
+}
+
 function checkIsEmbedMode(): boolean {
   if (typeof window === "undefined") return false;
   const params = new URLSearchParams(window.location.search);
@@ -70,6 +86,8 @@ export default function App() {
   const [isScrollRoute, setIsScrollRoute] = useState<boolean>(
     checkIsScrollRoute
   );
+  const [isWhyRoute, setIsWhyRoute] = useState<boolean>(checkIsWhyRoute);
+  const [isTermsRoute, setIsTermsRoute] = useState<boolean>(checkIsTermsRoute);
   const [isEmbed] = useState<boolean>(checkIsEmbedMode);
   const [isClassroom, setIsClassroom] = useState<boolean>(checkIsClassroomMode);
   // Part D: Datasets panel closed by default on both mobile & desktop; opens from "Make your own"
@@ -135,6 +153,8 @@ export default function App() {
     const onPopState = () => {
       setIsStoriesRoute(checkIsStoriesRoute());
       setIsScrollRoute(checkIsScrollRoute());
+      setIsWhyRoute(checkIsWhyRoute());
+      setIsTermsRoute(checkIsTermsRoute());
       setIsClassroom(checkIsClassroomMode());
     };
     window.addEventListener("popstate", onPopState);
@@ -171,17 +191,41 @@ export default function App() {
     setIsScrollRoute(true);
   };
 
+  const navigateToWhy = () => {
+    if (typeof window !== "undefined") {
+      window.history.pushState(null, "", "/why");
+    }
+    setIsStoriesRoute(false);
+    setIsScrollRoute(false);
+    setIsTermsRoute(false);
+    setIsWhyRoute(true);
+  };
+
+  const navigateToTerms = () => {
+    if (typeof window !== "undefined") {
+      window.history.pushState(null, "", "/terms");
+    }
+    setIsStoriesRoute(false);
+    setIsScrollRoute(false);
+    setIsWhyRoute(false);
+    setIsTermsRoute(true);
+  };
+
   const navigateToExplorer = () => {
     if (
       typeof window !== "undefined" &&
       (window.location.pathname.startsWith("/stories") ||
-        window.location.pathname.startsWith("/scroll"))
+        window.location.pathname.startsWith("/scroll") ||
+        window.location.pathname.startsWith("/why") ||
+        window.location.pathname.startsWith("/terms"))
     ) {
       const qs = encodeStoryQuery(store.currentStory);
       window.history.pushState(null, "", `/${qs}`);
     }
     setIsStoriesRoute(false);
     setIsScrollRoute(false);
+    setIsWhyRoute(false);
+    setIsTermsRoute(false);
   };
 
   const handleOpenGalleryStory = (story: StoryPreset | Story) => {
@@ -454,11 +498,31 @@ export default function App() {
                 type="button"
                 onClick={() => {
                   setMenuOpen(false);
+                  navigateToWhy();
+                }}
+                className="w-full text-left px-4 py-2.5 text-[var(--hc-text)] hover:bg-[var(--hc-subtle)] cursor-pointer"
+              >
+                Why Humanity Curve
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
                   setHelpOpen(true);
                 }}
                 className="w-full text-left px-4 py-2.5 text-[var(--hc-text)] hover:bg-[var(--hc-subtle)] cursor-pointer"
               >
                 How it works
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  navigateToTerms();
+                }}
+                className="w-full text-left px-4 py-2.5 text-[var(--hc-text-secondary)] hover:bg-[var(--hc-subtle)] cursor-pointer"
+              >
+                Terms &amp; Privacy
               </button>
               <button
                 type="button"
@@ -500,8 +564,16 @@ export default function App() {
         </div>
       </header>
 
-      {/* Story Gallery (/stories), Scroll Through History (/scroll), OR Interactive Workspace (/) */}
-      {isScrollRoute ? (
+      {/* Story Gallery (/stories), Scroll (/scroll), /why, /terms, OR Interactive Workspace (/) */}
+      {isWhyRoute ? (
+        <Suspense fallback={null}>
+          <WhyPage onBack={navigateToExplorer} />
+        </Suspense>
+      ) : isTermsRoute ? (
+        <Suspense fallback={null}>
+          <TermsPage onBack={navigateToExplorer} />
+        </Suspense>
+      ) : isScrollRoute ? (
         <Suspense fallback={<div className="py-12 text-center text-xs text-[var(--hc-text-secondary)]">Loading history scroll…</div>}>
           <ScrollHistoryPage
             trends={store.trends}
@@ -585,6 +657,7 @@ export default function App() {
               }}
               onSurpriseMe={store.surpriseMe}
               onOpenScrollHistory={() => navigateToScroll()}
+              onOpenTerms={navigateToTerms}
             />
           </div>
         </section>

@@ -1,0 +1,540 @@
+import { useEffect, useMemo, useState } from "react";
+import type { ShareFormat, Story, Trend } from "../types/trend";
+import { triggerDownload } from "../utils/exporters";
+import { renderStoryCardBlob } from "../utils/storyCardRenderer";
+
+export interface UiCommunityTake {
+  id: string;
+  cardKey: string;
+  text: string;
+  authorName: string;
+  authorHandle?: string;
+  stance?: "optimistic" | "worried" | "contrarian" | "neutral";
+  dataChecked: boolean;
+  likes: number;
+  status: "published" | "held" | "rejected";
+  holdReason?: string;
+  createdAt: string;
+}
+
+interface TakeComposerModalProps {
+  open: boolean;
+  initialMode?: "take" | "improve";
+  onClose: () => void;
+  story: Story;
+  trends: Trend[];
+  activeTrends: Trend[];
+  hasPendingDataset: boolean;
+  onTakePublished: (take: UiCommunityTake) => void;
+  onOpenTerms: () => void;
+}
+
+export function TakeComposerModal({
+  open,
+  initialMode = "take",
+  onClose,
+  story,
+  trends,
+  activeTrends,
+  hasPendingDataset,
+  onTakePublished,
+  onOpenTerms,
+}: TakeComposerModalProps) {
+  const [mode, setMode] = useState<"take" | "improve">(initialMode);
+  const [text, setText] = useState("");
+  const [authorName, setAuthorName] = useState("");
+  const [authorHandle, setAuthorHandle] = useState("");
+  const [stance, setStance] = useState<"optimistic" | "worried" | "contrarian" | "neutral">("neutral");
+  const [angles, setAngles] = useState<
+    Array<{ stance: "optimistic" | "worried" | "contrarian"; label: string; suggestion: string }>
+  >([]);
+  const [coachWarnings, setCoachWarnings] = useState<string[]>([]);
+  const [sharpened, setSharpened] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [feedback, setFeedback] = useState<string | null>(null);
+  const [publishedTake, setPublishedTake] = useState<UiCommunityTake | null>(null);
+  const [cardUrl, setCardUrl] = useState<string | null>(null);
+  const [cardBlob, setCardBlob] = useState<Blob | null>(null);
+  const [cardFormat, setCardFormat] = useState<ShareFormat>("portrait");
+
+  // Improvement form state
+  const [impKind, setImpKind] = useState<"hook" | "data_correction" | "pairing" | "title_callout">("hook");
+  const [impText, setImpText] = useState("");
+  const [impSource, setImpSource] = useState("");
+  const [impAuthor, setImpAuthor] = useState("");
+
+  const computedRatios = useMemo(() => {
+    const ratios: number[] = [];
+    for (const tr of activeTrends) {
+      if (tr.points.length < 2) continue;
+      const first = Math.max(1e-12, tr.points[0].value);
+      const last = Math.max(1e-12, tr.points[tr.points.length - 1].value);
+      ratios.push(last / first);
+      for (let i = 1; i < tr.points.length; i++) {
+        const a = Math.max(1e-12, tr.points[i - 1].value);
+        const b = Math.max(1e-12, tr.points[i].value);
+        if (b > a) ratios.push(b / a);
+      }
+    }
+    return ratios;
+  }, [activeTrends]);
+
+  useEffect(() => {
+    if (!open) return;
+    setMode(initialMode);
+    setFeedback(null);
+    setCoachWarnings([]);
+    setSharpened(null);
+    setPublishedTake(null);
+
+    void fetch("/api/takes", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "coach",
+        cardKey: story.id,
+        cardTitle: story.label,
+        factLine: story.headline,
+        computedRatios,
+      }),
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (Array.isArray(data?.angles)) setAngles(data.angles);
+      })
+      .catch(() => {});
+  }, [open, initialMode, story.id, story.label, story.headline, computedRatios]);
+
+  useEffect(() => {
+    if (!publishedTake) return;
+    let cancelled = false;
+    let url: string | null = null;
+    const sourceLine = activeTrends[0]?.sources?.[0]?.title || "Curated historical records";
+
+    renderStoryCardBlob({
+      story,
+      trends,
+      format: cardFormat,
+      platform: "x",
+      takeOverlay: {
+        quote: publishedTake.text,
+        authorName: publishedTake.authorName,
+        authorHandle: publishedTake.authorHandle,
+        dataChecked: publishedTake.dataChecked,
+        factLine: story.headline,
+        sourceLine,
+      },
+    })
+      .then((blob) => {
+        if (cancelled) return;
+        url = URL.createObjectURL(blob);
+        setCardBlob(blob);
+        setCardUrl(url);
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [publishedTake, cardFormat, story, trends, activeTrends]);
+
+  if (!open) return null;
+
+  const handleCoachCheck = async () => {
+    const res = await fetch("/api/takes", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "coach",
+        cardKey: story.id,
+        cardTitle: story.label,
+        factLine: story.headline,
+        computedRatios,
+        draftText: text,
+      }),
+    });
+    if (!res.ok) return;
+    const data = (await res.json()) as { sharpened?: string; warnings?: string[] };
+    setCoachWarnings(Array.isArray(data.warnings) ? data.warnings : []);
+    if (data.sharpened && data.sharpened !== text.trim()) {
+      setSharpened(data.sharpened);
+    } else {
+      setSharpened(null);
+    }
+  };
+
+  const handlePublishTake = async () => {
+    setSubmitting(true);
+    setFeedback(null);
+    try {
+      const res = await fetch("/api/takes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "create",
+          cardKey: story.id,
+          text,
+          authorName,
+          authorHandle,
+          stance,
+          computedRatios,
+          hasPendingDataset,
+        }),
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        take?: UiCommunityTake;
+        moderation?: { status: string; reasons: string[] };
+      };
+      if (!data.ok || !data.take) {
+        setFeedback(
+          data.moderation?.reasons?.[0] || "Could not publish take. Please check wording."
+        );
+        return;
+      }
+      if (data.take.status === "held") {
+        setFeedback(
+          `Held for review: ${data.moderation?.reasons?.[0] || "Flagged by automated screening."}`
+        );
+        return;
+      }
+      setPublishedTake(data.take);
+      onTakePublished(data.take);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleSubmitImprovement = async () => {
+    setSubmitting(true);
+    setFeedback(null);
+    try {
+      const res = await fetch("/api/takes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "improve",
+          cardKey: story.id,
+          kind: impKind,
+          suggestion: impText,
+          sourceUrl: impSource,
+          contributorName: impAuthor || "Reader",
+        }),
+      });
+      const data = (await res.json()) as { ok?: boolean; error?: string };
+      if (!data.ok) {
+        setFeedback(data.error || "Please check your suggestion.");
+        return;
+      }
+      setFeedback("Submitted for Gaspard's review — approved improvements credit you.");
+      setImpText("");
+      setImpSource("");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-black/45 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Add your take"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="w-full max-w-lg bg-[var(--hc-surface)] text-[var(--hc-text)] rounded-t-3xl sm:rounded-2xl border border-[var(--hc-rule)] shadow-2xl p-5 space-y-4 max-h-[92vh] overflow-y-auto">
+        <div className="flex items-center justify-between gap-2">
+          <div className="inline-flex p-0.5 rounded-lg bg-[var(--hc-subtle)] border border-[var(--hc-rule)]">
+            <button
+              type="button"
+              onClick={() => setMode("take")}
+              className={
+                mode === "take"
+                  ? "px-3 py-1 rounded-md text-xs font-semibold bg-[var(--hc-surface)] text-[var(--hc-text)] shadow-xs cursor-pointer"
+                  : "px-3 py-1 rounded-md text-xs text-[var(--hc-text-secondary)] cursor-pointer"
+              }
+            >
+              Add your take
+            </button>
+            <button
+              type="button"
+              onClick={() => setMode("improve")}
+              className={
+                mode === "improve"
+                  ? "px-3 py-1 rounded-md text-xs font-semibold bg-[var(--hc-surface)] text-[var(--hc-text)] shadow-xs cursor-pointer"
+                  : "px-3 py-1 rounded-md text-xs text-[var(--hc-text-secondary)] cursor-pointer"
+              }
+            >
+              Suggest improvement
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="ui-btn w-9 h-9 rounded-xl text-[var(--hc-text-secondary)] hover:bg-[var(--hc-subtle)] flex items-center justify-center cursor-pointer"
+            aria-label="Close"
+          >
+            ✕
+          </button>
+        </div>
+
+        {/* Locked Fact Banner */}
+        <div className="p-3 rounded-xl bg-[var(--hc-subtle)] border border-[var(--hc-rule)] space-y-1">
+          <div className="flex items-center gap-1.5 text-[11px] font-semibold">
+            {!hasPendingDataset ? (
+              <span className="text-[#1F7A4D]">✓ Data-checked</span>
+            ) : (
+              <span className="text-amber-700">Unverified data</span>
+            )}
+            <span className="text-[var(--hc-text-secondary)]">· Locked fact</span>
+          </div>
+          <p className="text-xs text-[var(--hc-text)] leading-snug">{story.headline}</p>
+        </div>
+
+        {mode === "take" ? (
+          publishedTake ? (
+            <div className="space-y-3">
+              <div className="text-xs font-semibold text-[#1F7A4D]">
+                Your take is live! Share your signed take card:
+              </div>
+              {cardUrl && (
+                <img
+                  src={cardUrl}
+                  alt="Your signed take card"
+                  className="max-h-[260px] mx-auto rounded-xl border border-[var(--hc-rule)]"
+                />
+              )}
+              <div className="flex items-center justify-center gap-2">
+                {(["portrait", "story", "landscape"] as const).map((fmt) => (
+                  <button
+                    key={fmt}
+                    type="button"
+                    onClick={() => setCardFormat(fmt)}
+                    className={
+                      cardFormat === fmt
+                        ? "px-2.5 py-1 rounded-lg text-xs font-semibold bg-[var(--hc-text)] text-[var(--hc-bg)] cursor-pointer"
+                        : "px-2.5 py-1 rounded-lg text-xs border border-[var(--hc-rule)] text-[var(--hc-text-secondary)] cursor-pointer"
+                    }
+                  >
+                    {fmt === "portrait" ? "4:5" : fmt === "story" ? "9:16" : "16:9"}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                disabled={!cardBlob}
+                onClick={() => {
+                  if (cardBlob) {
+                    triggerDownload(cardBlob, `hucurve-take-${story.id}-${cardFormat}.png`, "image/png");
+                  }
+                }}
+                className="ui-btn w-full py-3 rounded-xl text-sm font-semibold bg-[var(--hc-accent)] text-white cursor-pointer"
+              >
+                Save take card
+              </button>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {/* 3 AI Coach Starting Angles */}
+              {angles.length > 0 && (
+                <div className="space-y-1.5">
+                  <div className="text-[11px] font-medium text-[var(--hc-text-secondary)]">
+                    Need a starting angle? Tap to try:
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {angles.map((a) => (
+                      <button
+                        key={a.stance}
+                        type="button"
+                        onClick={() => {
+                          setText(a.suggestion);
+                          setStance(a.stance);
+                        }}
+                        className="ui-btn px-2.5 py-1.5 rounded-lg border border-[var(--hc-rule)] hover:border-[var(--hc-accent)] text-xs font-medium text-[var(--hc-text)] cursor-pointer"
+                      >
+                        {a.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-xs font-medium text-[var(--hc-text)]">
+                    Your take (max 140 chars)
+                  </label>
+                  <span
+                    className={`text-[11px] font-mono-num ${
+                      text.length > 140 ? "text-rose-600 font-semibold" : "text-[var(--hc-text-secondary)]"
+                    }`}
+                  >
+                    {text.length}/140
+                  </span>
+                </div>
+                <textarea
+                  value={text}
+                  onChange={(e) => setText(e.target.value)}
+                  maxLength={160}
+                  rows={3}
+                  placeholder="What does this curve make you think?"
+                  className="w-full px-3 py-2 rounded-xl border border-[var(--hc-rule)] bg-[var(--hc-surface)] text-sm text-[var(--hc-text)] focus:outline-none focus:border-[var(--hc-accent)] resize-none"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="text"
+                  value={authorName}
+                  onChange={(e) => setAuthorName(e.target.value)}
+                  maxLength={50}
+                  placeholder="Your name (required)"
+                  className="px-3 py-2 rounded-xl border border-[var(--hc-rule)] bg-[var(--hc-surface)] text-xs text-[var(--hc-text)] focus:outline-none focus:border-[var(--hc-accent)]"
+                />
+                <input
+                  type="text"
+                  value={authorHandle}
+                  onChange={(e) => setAuthorHandle(e.target.value)}
+                  maxLength={32}
+                  placeholder="@handle (optional)"
+                  className="px-3 py-2 rounded-xl border border-[var(--hc-rule)] bg-[var(--hc-surface)] text-xs text-[var(--hc-text)] focus:outline-none focus:border-[var(--hc-accent)]"
+                />
+              </div>
+
+              {coachWarnings.length > 0 && (
+                <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-xs space-y-1">
+                  {coachWarnings.map((w, i) => (
+                    <div key={i}>{w}</div>
+                  ))}
+                </div>
+              )}
+
+              {sharpened && (
+                <div className="p-2.5 rounded-xl bg-[var(--hc-subtle)] border border-[var(--hc-rule)] text-xs space-y-1.5">
+                  <div className="text-[11px] text-[var(--hc-text-secondary)]">Sharper option:</div>
+                  <div className="font-editorial italic text-sm text-[var(--hc-text)]">
+                    &ldquo;{sharpened}&rdquo;
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setText(sharpened);
+                      setSharpened(null);
+                    }}
+                    className="text-xs font-semibold text-[var(--hc-accent)] hover:underline cursor-pointer"
+                  >
+                    Use this wording
+                  </button>
+                </div>
+              )}
+
+              {feedback && (
+                <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs">
+                  {feedback}
+                </div>
+              )}
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={text.trim().length < 8}
+                  onClick={() => void handleCoachCheck()}
+                  className="ui-btn px-3.5 py-2.5 rounded-xl border border-[var(--hc-rule)] text-xs font-semibold text-[var(--hc-text)] disabled:opacity-40 cursor-pointer"
+                >
+                  Check &amp; sharpen
+                </button>
+                <button
+                  type="button"
+                  disabled={submitting || text.trim().length < 8 || text.trim().length > 140 || !authorName.trim()}
+                  onClick={() => void handlePublishTake()}
+                  className="ui-btn flex-1 py-2.5 rounded-xl text-sm font-semibold bg-[var(--hc-accent)] text-white disabled:opacity-40 cursor-pointer"
+                >
+                  {submitting ? "Checking…" : "Publish take"}
+                </button>
+              </div>
+
+              <div className="text-[11px] text-[var(--hc-text-secondary)] flex items-center justify-between pt-1">
+                <span>Takes are their authors&apos; own. No account or email required.</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenTerms();
+                  }}
+                  className="underline hover:text-[var(--hc-text)] cursor-pointer shrink-0 ml-2"
+                >
+                  Terms &amp; Privacy
+                </button>
+              </div>
+            </div>
+          )
+        ) : (
+          <div className="space-y-3">
+            <div className="grid grid-cols-2 gap-1.5">
+              {(
+                [
+                  { id: "hook", label: "Better hook" },
+                  { id: "data_correction", label: "Data correction" },
+                  { id: "pairing", label: "Better pairing" },
+                  { id: "title_callout", label: "Title / callout" },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setImpKind(opt.id)}
+                  className={
+                    impKind === opt.id
+                      ? "px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-[var(--hc-text)] text-[var(--hc-bg)] cursor-pointer"
+                      : "px-2.5 py-1.5 rounded-lg text-xs border border-[var(--hc-rule)] text-[var(--hc-text-secondary)] cursor-pointer"
+                  }
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+            <textarea
+              value={impText}
+              onChange={(e) => setImpText(e.target.value)}
+              rows={3}
+              placeholder="Describe the improvement…"
+              className="w-full px-3 py-2 rounded-xl border border-[var(--hc-rule)] bg-[var(--hc-surface)] text-xs text-[var(--hc-text)]"
+            />
+            {impKind === "data_correction" && (
+              <input
+                type="url"
+                value={impSource}
+                onChange={(e) => setImpSource(e.target.value)}
+                placeholder="Authoritative source URL (https://… required)"
+                className="w-full px-3 py-2 rounded-xl border border-[var(--hc-rule)] bg-[var(--hc-surface)] text-xs text-[var(--hc-text)]"
+              />
+            )}
+            <input
+              type="text"
+              value={impAuthor}
+              onChange={(e) => setImpAuthor(e.target.value)}
+              placeholder="Your name (for 'Improved by' credit)"
+              className="w-full px-3 py-2 rounded-xl border border-[var(--hc-rule)] bg-[var(--hc-surface)] text-xs text-[var(--hc-text)]"
+            />
+            {feedback && (
+              <div className="p-2.5 rounded-xl bg-[var(--hc-subtle)] border border-[var(--hc-rule)] text-xs text-[var(--hc-text)]">
+                {feedback}
+              </div>
+            )}
+            <button
+              type="button"
+              disabled={submitting || impText.trim().length < 10}
+              onClick={() => void handleSubmitImprovement()}
+              className="ui-btn w-full py-2.5 rounded-xl text-sm font-semibold bg-[var(--hc-accent)] text-white disabled:opacity-40 cursor-pointer"
+            >
+              Submit for review
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

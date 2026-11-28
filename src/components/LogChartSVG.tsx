@@ -65,6 +65,10 @@ const ShareModal = lazy(() =>
 const StoryCardPreview = lazy(() =>
   import("./StoryCardPreview").then((m) => ({ default: m.StoryCardPreview }))
 );
+const TakeComposerModal = lazy(() =>
+  import("./TakeComposerModal").then((m) => ({ default: m.TakeComposerModal }))
+);
+import type { UiCommunityTake } from "./TakeComposerModal";
 
 const INTRO_SEEN_STORAGE_KEY = "hucurve_intro_seen_v1";
 
@@ -101,6 +105,7 @@ interface LogChartSVGProps {
   onStartRemix?: (sourceId: string) => void;
   onSurpriseMe?: () => void;
   onOpenScrollHistory?: () => void;
+  onOpenTerms?: () => void;
   onSaveCard?: () => void;
   externalShareTrigger?: number;
 }
@@ -155,6 +160,7 @@ export function LogChartSVG({
   onStartRemix,
   onSurpriseMe,
   onOpenScrollHistory,
+  onOpenTerms,
   onSaveCard,
   externalShareTrigger = 0,
 }: LogChartSVGProps) {
@@ -908,6 +914,95 @@ export function LogChartSVG({
     [activeTrends]
   );
 
+  // Phase 11: Community takes + one-tap Hope/Worry reaction split per card
+  const [cardTakes, setCardTakes] = useState<UiCommunityTake[]>([]);
+  const [reactionSummary, setReactionSummary] = useState<{
+    hope: number;
+    worry: number;
+    total: number;
+    hopePct: number;
+    worryPct: number;
+  }>({ hope: 0, worry: 0, total: 0, hopePct: 50, worryPct: 50 });
+  const [userReaction, setUserReaction] = useState<"hope" | "worry" | null>(null);
+  const [takeModalOpen, setTakeModalOpen] = useState(false);
+  const [takeModalMode, setTakeModalMode] = useState<"take" | "improve">("take");
+  const [likedTakeIds, setLikedTakeIds] = useState<Set<string>>(new Set());
+
+  useEffect(() => {
+    if (isEmbed || isClassroom) return;
+    let cancelled = false;
+    try {
+      const saved = window.localStorage.getItem(`hc_react_${currentStory.id}`);
+      setUserReaction(saved === "hope" || saved === "worry" ? saved : null);
+    } catch {
+      setUserReaction(null);
+    }
+    fetch(`/api/takes?cardKey=${encodeURIComponent(currentStory.id)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (cancelled || !data) return;
+        setCardTakes(Array.isArray(data.takes) ? data.takes : []);
+        if (data.reactions) setReactionSummary(data.reactions);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [currentStory.id, isEmbed, isClassroom]);
+
+  const handleVoteReaction = async (kind: "hope" | "worry") => {
+    if (userReaction) return;
+    markFirstInteraction("reaction");
+    setUserReaction(kind);
+    try {
+      window.localStorage.setItem(`hc_react_${currentStory.id}`, kind);
+    } catch {
+      // Ignore storage error
+    }
+    try {
+      const res = await fetch("/api/takes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "react",
+          cardKey: currentStory.id,
+          reaction: kind,
+        }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as {
+          reactions?: typeof reactionSummary;
+        };
+        if (data.reactions) setReactionSummary(data.reactions);
+      }
+    } catch {
+      // Non-blocking
+    }
+  };
+
+  const handleLikeTake = async (takeId: string) => {
+    if (likedTakeIds.has(takeId)) return;
+    setLikedTakeIds((prev) => new Set(prev).add(takeId));
+    setCardTakes((prev) =>
+      prev.map((t) => (t.id === takeId ? { ...t, likes: t.likes + 1 } : t))
+    );
+    await fetch("/api/takes", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "like", takeId }),
+    }).catch(() => {});
+  };
+
+  const handleReportTake = async (takeId: string) => {
+    await fetch("/api/takes", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "report", takeId }),
+    }).catch(() => {});
+    setCardTakes((prev) => prev.filter((t) => t.id !== takeId));
+    showToast("Take reported and held for review.");
+  };
+
   return (
     <div
       className="bg-transparent"
@@ -1051,8 +1146,13 @@ export function LogChartSVG({
                 accentColor={palette.accent}
               />
             </h2>
-            <p className="text-[14px] sm:text-[15px] text-[var(--hc-text-secondary)] mt-2 leading-snug">
-              {chartHeadline}
+            <p className="text-[14px] sm:text-[15px] text-[var(--hc-text-secondary)] mt-2 leading-snug flex items-start gap-1.5">
+              {!hasPendingUnverified && (
+                <span className="inline-flex items-center gap-1 text-[#1F7A4D] font-semibold shrink-0">
+                  <span aria-hidden="true">✓</span> Data-checked.
+                </span>
+              )}
+              <span>{chartHeadline}</span>
             </p>
           </div>
         )}
@@ -1840,38 +1940,153 @@ export function LogChartSVG({
         })}
       </div>
 
-      {/* Primary Action + Plain Text Navigation Row (matching docs/design/v1-story.png) */}
+      {/* Phase 11 v2: One-Tap Hope/Worry Reaction Split + Primary "What's your take?" & "Share" CTA (matching docs/design/v2-story.png) */}
       {!isEmbed && !isClassroom && activeTrends.length > 0 && (
-        <div className="mt-5 pt-4 border-t border-[var(--hc-rule)] space-y-2">
-          <button
-            type="button"
-            onClick={() => {
-              markFirstInteraction("share");
-              if (typeof window !== "undefined" && window.innerWidth < 768) {
-                openMobileShareSheet();
-              } else {
-                openShareStudio();
-              }
-            }}
-            className="ui-btn w-full min-h-[48px] px-4 py-3 rounded-xl bg-[var(--hc-accent)] hover:opacity-95 text-white text-[15px] font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
-          >
-            <svg
-              width="17"
-              height="17"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.1"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
+        <div className="mt-4 pt-3.5 border-t border-[var(--hc-rule)] space-y-3.5">
+          {/* Does this curve give you hope or worry? */}
+          <div className="space-y-2">
+            <div className="text-[13px] font-medium text-[var(--hc-text)]">
+              Does this curve give you hope or worry?
+            </div>
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                disabled={Boolean(userReaction)}
+                onClick={() => void handleVoteReaction("hope")}
+                className={`ui-btn min-h-[44px] px-4 py-2 rounded-full border text-sm font-medium cursor-pointer transition-colors ${
+                  userReaction === "hope"
+                    ? "border-[#1F7A4D] bg-[#1F7A4D]/10 text-[#1F7A4D] font-semibold"
+                    : "border-[var(--hc-rule)] bg-[var(--hc-surface)] text-[var(--hc-text)] hover:border-[var(--hc-text)]"
+                }`}
+              >
+                {userReaction ? `Hope · ${reactionSummary.hopePct}%` : "Hope"}
+              </button>
+              <button
+                type="button"
+                disabled={Boolean(userReaction)}
+                onClick={() => void handleVoteReaction("worry")}
+                className={`ui-btn min-h-[44px] px-4 py-2 rounded-full border text-sm font-medium cursor-pointer transition-colors ${
+                  userReaction === "worry"
+                    ? "border-[var(--hc-accent)] bg-[var(--hc-accent)]/10 text-[var(--hc-accent)] font-semibold"
+                    : "border-[var(--hc-rule)] bg-[var(--hc-surface)] text-[var(--hc-text)] hover:border-[var(--hc-text)]"
+                }`}
+              >
+                {userReaction ? `Worry · ${reactionSummary.worryPct}%` : "Worry"}
+              </button>
+            </div>
+            <div className="text-xs text-[var(--hc-text-secondary)]">
+              {userReaction
+                ? `${reactionSummary.hopePct}% hope · ${reactionSummary.worryPct}% worry (${reactionSummary.total} votes) · ${cardTakes.length} takes on this curve`
+                : `Answer to see what others think · ${cardTakes.length} takes on this curve`}
+            </div>
+          </div>
+
+          {/* Primary CTA row matching v2-story.png: "What's your take?" + "Share" */}
+          <div className="grid grid-cols-[1.55fr_1fr] gap-2.5">
+            <button
+              type="button"
+              onClick={() => {
+                markFirstInteraction("take_open");
+                setTakeModalMode("take");
+                setTakeModalOpen(true);
+              }}
+              className="ui-btn min-h-[48px] px-4 py-3 rounded-xl bg-[var(--hc-accent)] hover:opacity-95 text-white text-[15px] font-semibold inline-flex items-center justify-center cursor-pointer"
             >
-              <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8" />
-              <polyline points="16 6 12 2 8 6" />
-              <line x1="12" y1="2" x2="12" y2="15" />
-            </svg>
-            <span>Share this chart</span>
-          </button>
+              What&apos;s your take?
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                markFirstInteraction("share");
+                if (typeof window !== "undefined" && window.innerWidth < 768) {
+                  openMobileShareSheet();
+                } else {
+                  openShareStudio();
+                }
+              }}
+              className="ui-btn min-h-[48px] px-4 py-3 rounded-xl border border-[var(--hc-text)] bg-[var(--hc-surface)] text-[var(--hc-text)] hover:bg-[var(--hc-subtle)] text-[15px] font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.1"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8" />
+                <polyline points="16 6 12 2 8 6" />
+                <line x1="12" y1="2" x2="12" y2="15" />
+              </svg>
+              <span>Share</span>
+            </button>
+          </div>
+
+          {/* Community Takes List + Suggest Improvement */}
+          {cardTakes.length > 0 && (
+            <div className="pt-2 space-y-2">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-semibold text-[var(--hc-text)]">
+                  {cardTakes.length} {cardTakes.length === 1 ? "take" : "takes"} on this curve
+                </span>
+                <span className="text-[11px] text-[var(--hc-text-secondary)]">
+                  Takes are their authors&apos; own.
+                </span>
+              </div>
+              {cardTakes.slice(0, 4).map((tk) => (
+                <div
+                  key={tk.id}
+                  className="p-3 rounded-xl bg-[var(--hc-subtle)] border border-[var(--hc-rule)] space-y-1.5"
+                >
+                  <p className="font-editorial italic text-[15px] text-[var(--hc-text)] leading-snug">
+                    &ldquo;{tk.text}&rdquo;
+                  </p>
+                  <div className="flex items-center justify-between text-[11px] text-[var(--hc-text-secondary)]">
+                    <span>
+                      — {tk.authorName}
+                      {tk.authorHandle ? ` @${tk.authorHandle}` : ""}
+                      {tk.dataChecked && (
+                        <span className="ml-1.5 text-[#1F7A4D] font-semibold">✓ Data-checked</span>
+                      )}
+                    </span>
+                    <div className="flex items-center gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() => void handleLikeTake(tk.id)}
+                        className="hover:text-[var(--hc-text)] cursor-pointer font-mono-num"
+                      >
+                        ▲ {tk.likes}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleReportTake(tk.id)}
+                        className="hover:text-rose-600 cursor-pointer"
+                      >
+                        Report
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <div className="flex items-center justify-center pt-0.5">
+            <button
+              type="button"
+              onClick={() => {
+                markFirstInteraction("suggest_improvement");
+                setTakeModalMode("improve");
+                setTakeModalOpen(true);
+              }}
+              className="text-xs text-[var(--hc-text-secondary)] hover:text-[var(--hc-text)] underline underline-offset-2 cursor-pointer"
+            >
+              Suggest an improvement or data correction
+            </button>
+          </div>
 
           <div className="grid grid-cols-3 gap-2 pt-1">
             <button
@@ -2419,6 +2634,22 @@ export function LogChartSVG({
             onShiftTrendOffset={onShiftTrendOffset}
             onChangeTheme={onChangeTheme}
             onChangeShowCredit={onChangeShowCredit}
+          />
+        )}
+
+        {takeModalOpen && (
+          <TakeComposerModal
+            open={takeModalOpen}
+            initialMode={takeModalMode}
+            onClose={() => setTakeModalOpen(false)}
+            story={currentStory}
+            trends={allTrends}
+            activeTrends={activeTrends}
+            hasPendingDataset={hasPendingUnverified}
+            onTakePublished={(take) =>
+              setCardTakes((prev) => [take, ...prev])
+            }
+            onOpenTerms={() => onOpenTerms?.()}
           />
         )}
       </Suspense>
