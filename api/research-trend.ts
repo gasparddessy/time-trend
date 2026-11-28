@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { handleResearchTrendRequest } from "../server/geminiResearcher";
 import { defaultResearchLimiter } from "../server/rateLimiter";
+import { saveAiTrendToDb } from "../server/supabaseTrends";
 
 type ServerlessRequest = IncomingMessage & { body?: unknown };
 
@@ -44,7 +45,7 @@ function getClientIp(req: IncomingMessage): string {
 }
 
 /**
- * Production serverless proxy for Gemini AI trend research (Vercel / Node HTTP compatible).
+ * Production serverless proxy for Gemini AI trend research + Supabase persistence.
  */
 export default async function handler(
   req: ServerlessRequest,
@@ -77,6 +78,23 @@ export default async function handler(
       apiKey: process.env.GEMINI_API_KEY || "",
       model: process.env.GEMINI_MODEL || "gemini-3-flash-preview",
     });
+
+    if (result.status === 200 && result.body.addedTrend) {
+      const saved = await saveAiTrendToDb(
+        {
+          url: process.env.SUPABASE_PROJECT_URL || process.env.SUPABASE_URL || "",
+          apiKey:
+            process.env.SUPABASE_PROJECT_API_KEY ||
+            process.env.SUPABASE_SERVICE_ROLE_KEY ||
+            "",
+        },
+        result.body.addedTrend
+      );
+      result.body.savedTrend = saved.trend;
+      result.body.persistedToDb = saved.persisted;
+      if (saved.warning) result.body.dbWarning = saved.warning;
+    }
+
     res.statusCode = result.status;
     res.end(JSON.stringify(result.body));
   } catch (err) {

@@ -7,9 +7,12 @@ interface AiSidebarProps {
   messages: ChatUiMessage[];
   isLoading: boolean;
   geminiConfigured: boolean | null;
+  dbSource: "loading" | "supabase" | "fallback";
+  dbWarning: string | null;
   modelName: string;
   activeCount: number;
   yMode: AxisMode;
+  focusTrigger: number;
   onSendMessage: (text: string) => void;
   onClearChat: () => void;
   onSwitchToRelative: () => void;
@@ -74,14 +77,18 @@ export function AiSidebar({
   messages,
   isLoading,
   geminiConfigured,
+  dbSource,
+  dbWarning,
   modelName,
   activeCount,
   yMode,
+  focusTrigger,
   onSendMessage,
   onClearChat,
   onSwitchToRelative,
 }: AiSidebarProps) {
   const [input, setInput] = useState("");
+  const [highlightInput, setHighlightInput] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
@@ -90,6 +97,14 @@ export function AiSidebar({
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     }
   }, [messages, isLoading]);
+
+  useEffect(() => {
+    if (focusTrigger === 0) return;
+    textareaRef.current?.focus();
+    setHighlightInput(true);
+    const t = setTimeout(() => setHighlightInput(false), 1200);
+    return () => clearTimeout(t);
+  }, [focusTrigger]);
 
   const submitCurrent = () => {
     const trimmed = input.trim();
@@ -100,6 +115,10 @@ export function AiSidebar({
     }
     onSendMessage(trimmed);
   };
+
+  const needsSchema =
+    dbSource === "fallback" &&
+    Boolean(dbWarning && /trends|schema cache|relation/i.test(dbWarning));
 
   return (
     <aside className="w-full lg:w-[34%] xl:w-[32%] shrink-0 bg-white rounded-2xl border border-slate-200/80 shadow-xs flex flex-col overflow-hidden lg:sticky lg:top-4 h-[560px] lg:h-[calc(100vh-108px)] lg:min-h-[620px]">
@@ -122,7 +141,7 @@ export function AiSidebar({
           </div>
           <div className="min-w-0">
             <h2 className="text-sm font-semibold text-slate-900 leading-tight">
-              AI Trend Researcher
+              AI Concept Researcher
             </h2>
             <p className="text-[11px] text-slate-500 truncate">
               Gemini Search Grounding · {modelName}
@@ -148,6 +167,17 @@ export function AiSidebar({
           </code>{" "}
           to <code className="font-mono-num bg-amber-100 px-1 rounded">.env</code>{" "}
           to enable live AI research.
+        </div>
+      )}
+
+      {/* Supabase schema setup hint when table isn't created yet */}
+      {needsSchema && (
+        <div className="px-3.5 py-2 bg-blue-50 border-b border-blue-200/80 text-[11px] text-blue-800 leading-snug">
+          <strong className="font-semibold">Supabase table pending:</strong> Run{" "}
+          <code className="font-mono-num bg-blue-100 px-1 rounded">
+            supabase/schema.sql
+          </code>{" "}
+          once in your Supabase SQL Editor to enable shared persistence.
         </div>
       )}
 
@@ -210,7 +240,7 @@ export function AiSidebar({
                       </span>
                     </div>
                     <span className="text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 shrink-0">
-                      Added to Chart
+                      {msg.persistedToDb ? "Saved to DB" : "Added to Chart"}
                     </span>
                   </div>
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500 font-mono-num">
@@ -226,7 +256,7 @@ export function AiSidebar({
 
                   {msgSources.length > 0 && <SourceList sources={msgSources} />}
 
-                  {activeCount > 2 && yMode === "dual" && (
+                  {activeCount > 3 && yMode === "multi" && (
                     <button
                       type="button"
                       onClick={onSwitchToRelative}
@@ -258,7 +288,7 @@ export function AiSidebar({
       {/* Starter Prompt Chips */}
       <div className="px-4 pt-2 pb-2 border-t border-slate-100 bg-slate-50/40">
         <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
-          Quick-Add Trends
+          Research a Concept
         </div>
         <div className="flex flex-wrap gap-1.5">
           {STARTER_PROMPTS.map((chip) => (
@@ -298,8 +328,12 @@ export function AiSidebar({
               submitCurrent();
             }
           }}
-          placeholder="Ask a question or add a trend..."
-          className="flex-1 resize-none rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs sm:text-sm leading-snug text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:bg-white focus:border-blue-400 min-h-[38px] max-h-28"
+          placeholder="Name a concept to research & plot..."
+          className={`flex-1 resize-none rounded-xl border px-3 py-2 text-xs sm:text-sm leading-snug text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:bg-white focus:border-blue-400 min-h-[38px] max-h-28 transition-colors ${
+            highlightInput
+              ? "border-blue-500 bg-blue-50/40 ring-2 ring-blue-500/25"
+              : "border-slate-200 bg-slate-50"
+          }`}
         />
         <button
           type="submit"

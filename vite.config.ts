@@ -4,6 +4,12 @@ import tailwindcss from "@tailwindcss/vite";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { handleResearchTrendRequest } from "./server/geminiResearcher";
 import { defaultResearchLimiter } from "./server/rateLimiter";
+import {
+  deleteCustomTrendFromDb,
+  isSupabaseConfigured,
+  listTrendsFromDb,
+  saveAiTrendToDb,
+} from "./server/supabaseTrends";
 
 function readJsonBody(req: IncomingMessage): Promise<unknown> {
   return new Promise((resolve, reject) => {
@@ -43,25 +49,57 @@ function getClientIp(req: IncomingMessage): string {
   return req.socket.remoteAddress || "local";
 }
 
-function geminiApiPlugin(mode: string): Plugin {
+function logscaleApiPlugin(mode: string): Plugin {
   const attachMiddleware = (middlewares: Connect.Server) => {
     const getConfig = () => {
       const env = loadEnv(mode, process.cwd(), "");
       return {
-        apiKey: env.GEMINI_API_KEY || process.env.GEMINI_API_KEY || "",
-        model:
+        geminiApiKey: env.GEMINI_API_KEY || process.env.GEMINI_API_KEY || "",
+        geminiModel:
           env.GEMINI_MODEL || process.env.GEMINI_MODEL || "gemini-3-flash-preview",
+        supabase: {
+          url:
+            env.SUPABASE_PROJECT_URL ||
+            env.SUPABASE_URL ||
+            process.env.SUPABASE_PROJECT_URL ||
+            process.env.SUPABASE_URL ||
+            "",
+          apiKey:
+            env.SUPABASE_PROJECT_API_KEY ||
+            env.SUPABASE_SERVICE_ROLE_KEY ||
+            process.env.SUPABASE_PROJECT_API_KEY ||
+            process.env.SUPABASE_SERVICE_ROLE_KEY ||
+            "",
+        },
       };
     };
 
     middlewares.use("/api/health", (req, res, next) => {
       if (req.method !== "GET") return next();
-      const { apiKey, model } = getConfig();
+      const cfg = getConfig();
       sendJson(res, 200, {
         ok: true,
-        geminiConfigured: Boolean(apiKey.trim()),
-        model,
+        geminiConfigured: Boolean(cfg.geminiApiKey.trim()),
+        supabaseConfigured: isSupabaseConfigured(cfg.supabase),
+        model: cfg.geminiModel,
       });
+    });
+
+    middlewares.use("/api/trends", async (req, res, next) => {
+      const cfg = getConfig();
+      if (req.method === "GET") {
+        const result = await listTrendsFromDb(cfg.supabase);
+        sendJson(res, 200, result);
+        return;
+      }
+      if (req.method === "DELETE") {
+        const url = new URL(req.url || "/", "http://localhost");
+        const id = url.searchParams.get("id") || "";
+        const result = await deleteCustomTrendFromDb(cfg.supabase, id);
+        sendJson(res, result.ok ? 200 : 400, result);
+        return;
+      }
+      return next();
     });
 
     middlewares.use("/api/research-trend", async (req, res, next) => {
@@ -78,8 +116,22 @@ function geminiApiPlugin(mode: string): Plugin {
 
       try {
         const body = await readJsonBody(req);
-        const { apiKey, model } = getConfig();
-        const result = await handleResearchTrendRequest(body, { apiKey, model });
+        const cfg = getConfig();
+        const result = await handleResearchTrendRequest(body, {
+          apiKey: cfg.geminiApiKey,
+          model: cfg.geminiModel,
+        });
+
+        if (result.status === 200 && result.body.addedTrend) {
+          const saved = await saveAiTrendToDb(
+            cfg.supabase,
+            result.body.addedTrend
+          );
+          result.body.savedTrend = saved.trend;
+          result.body.persistedToDb = saved.persisted;
+          if (saved.warning) result.body.dbWarning = saved.warning;
+        }
+
         sendJson(res, result.status, result.body);
       } catch (err) {
         const message =
@@ -90,7 +142,7 @@ function geminiApiPlugin(mode: string): Plugin {
   };
 
   return {
-    name: "logscale-gemini-api",
+    name: "logscale-api",
     configureServer(server) {
       attachMiddleware(server.middlewares);
     },
@@ -101,7 +153,7 @@ function geminiApiPlugin(mode: string): Plugin {
 }
 
 export default defineConfig(({ mode }) => ({
-  plugins: [react(), tailwindcss(), geminiApiPlugin(mode)],
+  plugins: [react(), tailwindcss(), logscaleApiPlugin(mode)],
   server: {
     port: 5173,
     host: "127.0.0.1",

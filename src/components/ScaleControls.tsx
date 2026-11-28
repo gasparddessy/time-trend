@@ -1,14 +1,14 @@
 import { TIME_WINDOWS } from "../data/builtinTrends";
 import type { AxisMode, TimeWindowId, Trend } from "../types/trend";
+import { MAX_PINNED_RAILS } from "../utils/scales";
+import { MarkerIcon } from "./MarkerIcon";
 
 interface ScaleControlsProps {
   activeTrends: Trend[];
   yMode: AxisMode;
   onChangeYMode: (mode: AxisMode) => void;
-  leftTrendId: string | null;
-  rightTrendId: string | null;
-  onSelectLeftAxis: (id: string) => void;
-  onSelectRightAxis: (id: string) => void;
+  pinnedTrendIds: string[];
+  onTogglePinScale: (id: string) => void;
   yRatio: number;
   onChangeYRatio: (ratio: number) => void;
   p: number;
@@ -18,7 +18,7 @@ interface ScaleControlsProps {
 }
 
 const Y_MODES: ReadonlyArray<{ id: AxisMode; label: string }> = [
-  { id: "dual", label: "Dual Axis (Absolute)" },
+  { id: "multi", label: "Multi-Scale (Absolute)" },
   { id: "relative", label: "Relative (+OoM)" },
   { id: "normalized", label: "Normalized (0–100%)" },
 ];
@@ -39,10 +39,8 @@ export function ScaleControls({
   activeTrends,
   yMode,
   onChangeYMode,
-  leftTrendId,
-  rightTrendId,
-  onSelectLeftAxis,
-  onSelectRightAxis,
+  pinnedTrendIds,
+  onTogglePinScale,
   yRatio,
   onChangeYRatio,
   p,
@@ -50,10 +48,12 @@ export function ScaleControls({
   timeWindow,
   onChangeTimeWindow,
 }: ScaleControlsProps) {
+  const pinnedSet = new Set(pinnedTrendIds);
+
   const ratioBadge =
     Math.abs(yRatio - 1.0) < 0.02
       ? "1:1 Locked (1.00×)"
-      : `Right Stretched ${yRatio.toFixed(2)}×`;
+      : `Secondary Scales ${yRatio.toFixed(2)}×`;
 
   const compLabel =
     p >= 0.92
@@ -64,7 +64,7 @@ export function ScaleControls({
 
   return (
     <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
-      {/* Y-Axis Comparison Mode & Ratio Panel (7 cols) */}
+      {/* Y-Axis Comparison Mode & Multi-Rail Selector (7 cols) */}
       <div className="xl:col-span-7 bg-white rounded-2xl border border-slate-200/80 shadow-xs p-4 flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
@@ -94,56 +94,79 @@ export function ScaleControls({
           </div>
         </div>
 
-        {/* Dual-Axis Specific Controls */}
-        {yMode === "dual" ? (
+        {/* Multi-Scale Absolute Controls: Selectable Left Rails (1–3) + OoM Ratio */}
+        {yMode === "multi" ? (
           <div className="flex flex-col gap-3 pt-1">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <label className="flex flex-col gap-1">
-                <span className="text-[11px] font-medium text-slate-500">
-                  Left Y-Axis Trend
+            <div className="flex flex-col gap-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-medium text-slate-600">
+                  Pinned Left Y-Axis Scales (select 1–{MAX_PINNED_RAILS}; all curves show right-edge badges)
                 </span>
-                <select
-                  value={leftTrendId ?? ""}
-                  disabled={activeTrends.length === 0}
-                  onChange={(e) => onSelectLeftAxis(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-2.5 py-1.5 text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:bg-white disabled:opacity-50"
-                >
-                  {activeTrends.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.name} ({t.shortUnit})
-                    </option>
-                  ))}
-                </select>
-              </label>
+                <span className="text-[11px] font-mono-num text-slate-500">
+                  {pinnedTrendIds.length}/{MAX_PINNED_RAILS} pinned
+                </span>
+              </div>
 
-              <label className="flex flex-col gap-1">
-                <span className="text-[11px] font-medium text-slate-500">
-                  Right Y-Axis Trend
-                </span>
-                <select
-                  value={rightTrendId ?? ""}
-                  disabled={activeTrends.length < 2}
-                  onChange={(e) => onSelectRightAxis(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-2.5 py-1.5 text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:bg-white disabled:opacity-50"
+              {activeTrends.length === 0 ? (
+                <p className="text-xs text-slate-400">
+                  Activate one or more concepts above to pin their scales.
+                </p>
+              ) : (
+                <div
+                  className="flex flex-wrap gap-1.5"
+                  role="group"
+                  aria-label="Pin left Y-axis scales"
                 >
-                  {activeTrends.length < 2 ? (
-                    <option value="">Activate a 2nd trend</option>
-                  ) : (
-                    activeTrends.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.name} ({t.shortUnit})
-                      </option>
-                    ))
-                  )}
-                </select>
-              </label>
+                  {activeTrends.map((t) => {
+                    const isPinned = pinnedSet.has(t.id);
+                    const railIdx = pinnedTrendIds.indexOf(t.id);
+                    return (
+                      <button
+                        key={t.id}
+                        type="button"
+                        aria-pressed={isPinned}
+                        onClick={() => onTogglePinScale(t.id)}
+                        className={
+                          isPinned
+                            ? "ui-btn inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium border shadow-xs cursor-pointer"
+                            : "ui-btn inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium border border-slate-200 bg-slate-50 text-slate-500 hover:bg-slate-100 hover:text-slate-800 cursor-pointer"
+                        }
+                        style={
+                          isPinned
+                            ? {
+                                borderColor: t.color,
+                                backgroundColor: `${t.color}14`,
+                                color: "#0f172a",
+                              }
+                            : undefined
+                        }
+                      >
+                        <MarkerIcon
+                          shape={t.marker}
+                          color={isPinned ? t.color : "#94a3b8"}
+                          size={10}
+                        />
+                        <span>{t.name}</span>
+                        <span className="text-[10px] font-mono-num opacity-70">
+                          ({t.shortUnit})
+                        </span>
+                        {isPinned && (
+                          <span className="text-[10px] font-mono-num font-semibold text-slate-500">
+                            #{railIdx + 1}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             {/* Y-Axis Scale Ratio Subpanel */}
             <div className="bg-slate-50 rounded-xl p-3 border border-slate-200/70 flex flex-col gap-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-[11px] font-semibold text-slate-600">
-                  Right vs. Left Y-Axis Scale Ratio
+                  Orders-of-Magnitude Scale Lock
                 </span>
                 <span className="text-[11px] font-mono-num font-medium px-2 py-0.5 rounded-full bg-emerald-100/80 text-emerald-800">
                   {ratioBadge}
@@ -172,7 +195,7 @@ export function ScaleControls({
 
               <div className="flex items-center gap-2.5">
                 <span className="text-[11px] text-slate-500 whitespace-nowrap">
-                  Stretch Right Y:
+                  Stretch Secondary:
                 </span>
                 <input
                   type="range"
@@ -182,7 +205,7 @@ export function ScaleControls({
                   value={yRatio}
                   onChange={(e) => onChangeYRatio(parseFloat(e.target.value))}
                   className="w-full h-1.5 bg-slate-200 rounded-lg cursor-pointer"
-                  aria-label="Right Y-axis stretch ratio"
+                  aria-label="Secondary Y-axis stretch ratio"
                 />
                 <span className="text-xs font-mono-num font-semibold text-slate-700 w-11 text-right">
                   {yRatio.toFixed(2)}×

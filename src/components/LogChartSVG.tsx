@@ -2,7 +2,6 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type {
   AxisMode,
   HoverSelection,
-  RawTrendInput,
   RenderedPoint,
   Trend,
 } from "../types/trend";
@@ -11,11 +10,11 @@ import {
   buildTrendsJson,
   exportChartAsPng,
   exportChartAsSvg,
-  parseImportedTrendsJson,
   triggerDownload,
 } from "../utils/exporters";
 import { formatValueHuman, formatValueSci } from "../utils/formatters";
 import {
+  computeEndpointBadges,
   computeLayout,
   computeXAxisTicks,
   computeYScales,
@@ -28,31 +27,26 @@ interface LogChartSVGProps {
   activeTrends: Trend[];
   allTrends: Trend[];
   yMode: AxisMode;
-  leftTrendId: string | null;
-  rightTrendId: string | null;
+  pinnedTrendIds: string[];
   yRatio: number;
   p: number;
   maxYbp: number;
   windowLabel: string;
-  onImportTrends: (rawTrends: RawTrendInput[]) => Trend[];
 }
 
 export function LogChartSVG({
   activeTrends,
   allTrends,
   yMode,
-  leftTrendId,
-  rightTrendId,
+  pinnedTrendIds,
   yRatio,
   p,
   maxYbp,
   windowLabel,
-  onImportTrends,
 }: LogChartSVGProps) {
   const wrapperRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const tooltipRef = useRef<HTMLDivElement>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const exportMenuRef = useRef<HTMLDivElement>(null);
 
   const [containerWidth, setContainerWidth] = useState<number>(820);
@@ -82,7 +76,6 @@ export function LogChartSVG({
     return () => observer.disconnect();
   }, []);
 
-  // Close export dropdown on outside click
   useEffect(() => {
     if (!exportOpen) return;
     const handleClickOutside = (e: MouseEvent) => {
@@ -104,13 +97,14 @@ export function LogChartSVG({
     }, 3000);
   };
 
-  const hasRightAxis =
-    yMode === "dual" && activeTrends.length >= 2 && Boolean(rightTrendId);
+  const pinnedRailCount =
+    yMode === "multi" ? Math.max(1, pinnedTrendIds.length) : 1;
+
   const layout = useMemo(
-    () => computeLayout(containerWidth, hasRightAxis),
-    [containerWidth, hasRightAxis]
+    () => computeLayout(containerWidth, pinnedRailCount, activeTrends.length > 0),
+    [containerWidth, pinnedRailCount, activeTrends.length]
   );
-  const isMobile = layout.width < 540;
+  const isMobile = layout.width < 560;
 
   const plotLeft = layout.padLeft;
   const plotRight = layout.width - layout.padRight;
@@ -124,12 +118,17 @@ export function LogChartSVG({
       computeYScales({
         activeTrends,
         yMode,
-        leftTrendId,
-        rightTrendId,
+        pinnedTrendIds,
         yRatio,
         layout,
       }),
-    [activeTrends, yMode, leftTrendId, rightTrendId, yRatio, layout]
+    [activeTrends, yMode, pinnedTrendIds, yRatio, layout]
+  );
+
+  const endpointBadges = useMemo(
+    () =>
+      computeEndpointBadges(activeTrends, scales.yMapByTrend, layout, yMode),
+    [activeTrends, scales.yMapByTrend, layout, yMode]
   );
 
   const xTicks = useMemo(
@@ -229,9 +228,9 @@ export function LogChartSVG({
   const xPres = xScale(1, p, layout, maxYbp);
   const bandW = Math.max(12, xPres - x100);
 
-  let chartHeading = "Select a Trend to Explore";
+  let chartHeading = "Select a Concept to Explore";
   let chartSubheading =
-    "Toggle any trend pill above or ask the AI Researcher to generate a new dataset";
+    "Toggle any concept pill above or ask the AI Researcher to research and plot a new dataset";
 
   if (activeTrends.length > 0) {
     chartHeading =
@@ -239,12 +238,16 @@ export function LogChartSVG({
         ? activeTrends.map((t) => t.name).join(" vs. ")
         : `Comparing ${activeTrends.length} Logarithmic Trends`;
 
-    if (yMode === "dual") {
+    if (yMode === "multi") {
+      const railSummary =
+        scales.leftRails.length === 1
+          ? "1 pinned left Y-scale"
+          : `${scales.leftRails.length} pinned left Y-scales`;
       const ratioDesc =
         Math.abs(yRatio - 1.0) < 0.02
           ? "1:1 Locked True OoM"
-          : `Right Y stretched ${yRatio.toFixed(2)}×`;
-      chartSubheading = `Dual logarithmic Y-axes (${ratioDesc}) · ${windowLabel} (p = ${p.toFixed(2)})`;
+          : `Secondary stretched ${yRatio.toFixed(2)}×`;
+      chartSubheading = `Multi-scale absolute (${railSummary}, ${ratioDesc}) · ${windowLabel} (p = ${p.toFixed(2)})`;
     } else if (yMode === "relative") {
       chartSubheading = `Shared +Orders of Magnitude Y-axis (anchored at 0) · ${windowLabel} (p = ${p.toFixed(2)})`;
     } else {
@@ -252,7 +255,6 @@ export function LogChartSVG({
     }
   }
 
-  // Compute floating tooltip position after DOM commit
   useLayoutEffect(() => {
     if (!hoveredPoint || !wrapperRef.current || !svgRef.current) return;
 
@@ -341,20 +343,6 @@ export function LogChartSVG({
     showToast(`Exported ${target.length} trend(s) to JSON`);
   };
 
-  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = "";
-    if (!file) return;
-    try {
-      const text = await file.text();
-      const parsed = parseImportedTrendsJson(text);
-      const added = onImportTrends(parsed);
-      showToast(`Imported ${added.length} trend(s) from JSON`);
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : "Import failed");
-    }
-  };
-
   return (
     <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-4 sm:p-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-4">
@@ -370,7 +358,7 @@ export function LogChartSVG({
             Shaded: Last 100 Years
           </span>
 
-          {/* Export / Import Menu */}
+          {/* Export Menu */}
           <div ref={exportMenuRef} className="relative">
             <button
               type="button"
@@ -392,7 +380,7 @@ export function LogChartSVG({
                 <polyline points="7 10 12 15 17 10" />
                 <line x1="12" y1="15" x2="12" y2="3" />
               </svg>
-              <span>Export / Import</span>
+              <span>Export</span>
             </button>
 
             {exportOpen && (
@@ -428,27 +416,8 @@ export function LogChartSVG({
                 >
                   Export Active as JSON
                 </button>
-                <div className="my-1 border-t border-slate-100" />
-                <button
-                  type="button"
-                  onClick={() => {
-                    setExportOpen(false);
-                    fileInputRef.current?.click();
-                  }}
-                  className="w-full text-left px-3 py-1.5 hover:bg-blue-50 text-blue-700 font-medium cursor-pointer"
-                >
-                  Import Trends JSON…
-                </button>
               </div>
             )}
-
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="application/json,.json"
-              onChange={handleImportFile}
-              className="hidden"
-            />
           </div>
         </div>
       </div>
@@ -462,7 +431,7 @@ export function LogChartSVG({
       {/* Chart SVG Wrapper */}
       <div
         ref={wrapperRef}
-        className="relative w-full outline-none rounded-xl focus:ring-2 focus:ring-blue-500/30 min-h-[390px] sm:min-h-[450px]"
+        className="relative w-full outline-none rounded-xl focus:ring-2 focus:ring-blue-500/30 min-h-[400px] sm:min-h-[460px]"
         tabIndex={0}
         aria-label="Interactive logarithmic trend chart. Hover or use Left and Right arrow keys to inspect milestones."
         onMouseLeave={() => setHover(null)}
@@ -506,7 +475,7 @@ export function LogChartSVG({
 
             {/* Horizontal Grid Lines */}
             <g className="grid-group">
-              {scales.leftTicks.map((tk, idx) => (
+              {scales.gridLines.map((tk, idx) => (
                 <line
                   key={`grid-${idx}`}
                   x1={plotLeft}
@@ -520,74 +489,98 @@ export function LogChartSVG({
               ))}
             </g>
 
-            {/* Left Y-Axis */}
-            <g className="left-axis">
-              {scales.leftTicks.map((tk, idx) => (
-                <text
-                  key={`ly-${idx}`}
-                  x={plotLeft - 9}
-                  y={tk.y + 4}
-                  textAnchor="end"
-                  fill={tk.labelColor}
-                  fontSize={isMobile ? "9.5" : "11"}
-                  fontWeight={tk.bold ? "600" : "400"}
-                  className="font-mono-num"
-                >
-                  {tk.label}
-                </text>
-              ))}
-              {scales.leftTitle.text && (
-                <text
-                  x={-(plotTop + plotH / 2)}
-                  y={isMobile ? 13 : 16}
-                  transform="rotate(-90)"
-                  textAnchor="middle"
-                  fill={scales.leftTitle.color}
-                  fontSize={isMobile ? "10" : "11.5"}
-                  fontWeight="600"
-                >
-                  {scales.leftTitle.text}
-                </text>
-              )}
-            </g>
+            {/* Multi-Rail Stacked Left Y-Axes (Multi-Scale Absolute Mode) */}
+            {yMode === "multi" && (
+              <g className="left-rails">
+                {scales.leftRails.map((rail) => {
+                  const isHoveredTrend = hoveredPoint?.trendId === rail.trendId;
+                  return (
+                    <g key={rail.trendId} data-rail-id={rail.trendId}>
+                      {/* Vertical Colored Rail Line */}
+                      <line
+                        x1={rail.axisX}
+                        y1={plotTop}
+                        x2={rail.axisX}
+                        y2={plotBottom}
+                        stroke={rail.color}
+                        strokeWidth={isHoveredTrend ? "2" : "1.2"}
+                        opacity={isHoveredTrend ? "0.9" : "0.45"}
+                      />
 
-            {/* Right Y-Axis */}
-            {scales.rightTitle && (
-              <g className="right-axis">
-                {scales.rightTicks.map((tk, idx) => (
-                  <g key={`ry-${idx}`}>
-                    <line
-                      x1={plotRight}
-                      y1={tk.y}
-                      x2={plotRight + 5}
-                      y2={tk.y}
-                      stroke={scales.rightTitle!.color}
-                      strokeWidth="1"
-                      opacity="0.7"
-                    />
-                    <text
-                      x={plotRight + 9}
-                      y={tk.y + 4}
-                      textAnchor="start"
-                      fill={scales.rightTitle!.color}
-                      fontSize={isMobile ? "9.5" : "11"}
-                      className="font-mono-num"
-                    >
-                      {tk.label}
-                    </text>
-                  </g>
+                      {/* Compact Unit Header above Rail */}
+                      <text
+                        x={rail.axisX - 5}
+                        y={plotTop - 13}
+                        textAnchor="end"
+                        fill={rail.color}
+                        fontSize={isMobile ? "9.5" : "10.5"}
+                        fontWeight="700"
+                        className="font-mono-num"
+                      >
+                        {rail.shortUnit}
+                      </text>
+
+                      {/* Colored Ticks & Labels */}
+                      {rail.ticks.map((tk, idx) => (
+                        <g key={`rail-tk-${idx}`}>
+                          <line
+                            x1={rail.axisX - 4}
+                            y1={tk.y}
+                            x2={rail.axisX}
+                            y2={tk.y}
+                            stroke={rail.color}
+                            strokeWidth="1"
+                            opacity="0.7"
+                          />
+                          <text
+                            x={rail.axisX - 7}
+                            y={tk.y + 3.5}
+                            textAnchor="end"
+                            fill={rail.color}
+                            fontSize={isMobile ? "8.8" : "10.2"}
+                            fontWeight={isHoveredTrend ? "600" : "500"}
+                            className="font-mono-num"
+                          >
+                            {tk.label}
+                          </text>
+                        </g>
+                      ))}
+                    </g>
+                  );
+                })}
+              </g>
+            )}
+
+            {/* Single Shared Left Axis (Relative +OoM / Normalized 0-100%) */}
+            {yMode !== "multi" && (
+              <g className="left-axis">
+                {scales.sharedAxisTicks.map((tk, idx) => (
+                  <text
+                    key={`sy-${idx}`}
+                    x={plotLeft - 9}
+                    y={tk.y + 4}
+                    textAnchor="end"
+                    fill={tk.labelColor}
+                    fontSize={isMobile ? "9.5" : "11"}
+                    fontWeight={tk.bold ? "600" : "400"}
+                    className="font-mono-num"
+                  >
+                    {tk.label}
+                  </text>
                 ))}
-                <text
-                  x={plotTop + plotH / 2}
-                  y={-(layout.width - (isMobile ? 13 : 16))}
-                  transform="rotate(90)"
-                  textAnchor="middle"
-                  fill={scales.rightTitle.color}
-                  fontSize={isMobile ? "10" : "11.5"}
-                  fontWeight="600"
-                >
-                  {scales.rightTitle.text}
-                </text>
+                {scales.sharedAxisTitle && (
+                  <text
+                    x={-(plotTop + plotH / 2)}
+                    y={isMobile ? 13 : 16}
+                    transform="rotate(-90)"
+                    textAnchor="middle"
+                    fill={scales.sharedAxisTitle.color}
+                    fontSize={isMobile ? "10" : "11.5"}
+                    fontWeight="600"
+                  >
+                    {scales.sharedAxisTitle.text}
+                  </text>
+                )}
               </g>
             )}
 
@@ -614,7 +607,7 @@ export function LogChartSVG({
               )}
               <text
                 x={bandW < 140 ? plotRight : x100 + bandW / 2}
-                y={plotTop - 11}
+                y={plotTop - 13}
                 textAnchor={bandW < 140 ? "end" : "middle"}
                 fill="#dc2626"
                 fontSize={isMobile ? "9.5" : "10.5"}
@@ -684,34 +677,93 @@ export function LogChartSVG({
 
             {/* Clipped Curves & Markers Layer */}
             <g clipPath="url(#plot-clip)">
-              {seriesPaths.map(({ trend, d, pts }) => (
-                <g key={trend.id} data-trend-id={trend.id}>
-                  <path
-                    d={d}
-                    fill="none"
-                    stroke={trend.color}
-                    strokeWidth="2.4"
-                    strokeLinejoin="round"
-                    strokeLinecap="round"
-                  />
-                  {pts.map((pt) => {
-                    if (pt.pt.yearsBeforePresent > maxYbp * 1.001) return null;
-                    const isActive =
-                      hover?.trendId === trend.id &&
-                      hover?.pointIndex === pt.pointIndex;
-                    return (
-                      <PlotSvgMarker
-                        key={`${trend.id}::${pt.pointIndex}`}
-                        shape={trend.marker}
-                        cx={pt.x}
-                        cy={pt.y}
-                        color={trend.color}
-                        isActive={isActive}
-                      />
-                    );
-                  })}
-                </g>
-              ))}
+              {seriesPaths.map(({ trend, d, pts }) => {
+                const isDimmed =
+                  hoveredPoint !== null && hoveredPoint.trendId !== trend.id;
+                return (
+                  <g
+                    key={trend.id}
+                    data-trend-id={trend.id}
+                    opacity={isDimmed ? 0.42 : 1}
+                  >
+                    <path
+                      d={d}
+                      fill="none"
+                      stroke={trend.color}
+                      strokeWidth={
+                        hoveredPoint?.trendId === trend.id ? "3" : "2.4"
+                      }
+                      strokeLinejoin="round"
+                      strokeLinecap="round"
+                    />
+                    {pts.map((pt) => {
+                      if (pt.pt.yearsBeforePresent > maxYbp * 1.001) return null;
+                      const isActive =
+                        hover?.trendId === trend.id &&
+                        hover?.pointIndex === pt.pointIndex;
+                      return (
+                        <PlotSvgMarker
+                          key={`${trend.id}::${pt.pointIndex}`}
+                          shape={trend.marker}
+                          cx={pt.x}
+                          cy={pt.y}
+                          color={trend.color}
+                          isActive={isActive}
+                        />
+                      );
+                    })}
+                  </g>
+                );
+              })}
+            </g>
+
+            {/* Direct Right-Edge Endpoint Value Badges (Anti-Collision) */}
+            <g className="endpoint-badges">
+              {endpointBadges.map((badge) => {
+                const isHovered = hoveredPoint?.trendId === badge.trend.id;
+                const badgeX = plotRight + 12;
+                const maxBadgeW = layout.padRight - 16;
+                return (
+                  <g
+                    key={`badge-${badge.trend.id}`}
+                    opacity={
+                      hoveredPoint && !isHovered ? 0.45 : 1
+                    }
+                  >
+                    <line
+                      x1={plotRight + 2}
+                      y1={badge.rawY}
+                      x2={badgeX - 2}
+                      y2={badge.labelY}
+                      stroke={badge.color}
+                      strokeWidth="1.1"
+                      opacity="0.55"
+                    />
+                    <rect
+                      x={badgeX}
+                      y={badge.labelY - 9.5}
+                      width={Math.max(46, maxBadgeW)}
+                      height={19}
+                      rx={6}
+                      fill="#ffffff"
+                      stroke={badge.color}
+                      strokeWidth={isHovered ? "1.6" : "1"}
+                    />
+                    <text
+                      x={badgeX + 6}
+                      y={badge.labelY + 3.5}
+                      fill={badge.color}
+                      fontSize={isMobile ? "8.5" : "9.8"}
+                      fontWeight="600"
+                      className="font-mono-num"
+                    >
+                      {badge.text.length > (isMobile ? 11 : 15)
+                        ? `${badge.text.slice(0, isMobile ? 10 : 14)}…`
+                        : badge.text}
+                    </text>
+                  </g>
+                );
+              })}
             </g>
 
             {/* Transparent Interaction Overlay */}
@@ -748,11 +800,11 @@ export function LogChartSVG({
         {activeTrends.length === 0 && (
           <div className="absolute inset-0 flex flex-col items-center justify-center bg-white/90 rounded-xl p-6 text-center">
             <p className="text-sm font-semibold text-slate-700">
-              No trends selected
+              No concepts selected
             </p>
             <p className="text-xs text-slate-500 mt-1">
-              Click any trend pill above or ask the AI Researcher to plot a new
-              curve.
+              Click any concept pill above or ask the AI Researcher to plot a
+              new curve.
             </p>
           </div>
         )}
@@ -856,10 +908,9 @@ export function LogChartSVG({
       <div className="mt-4 pt-3.5 border-t border-slate-100 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-xs text-slate-700">
         {activeTrends.map((t) => {
           let axisTag = "";
-          if (yMode === "dual") {
-            if (t.id === leftTrendId) axisTag = " · Left Y";
-            else if (t.id === rightTrendId) axisTag = " · Right Y";
-            else axisTag = " · Auto-fit Log";
+          if (yMode === "multi") {
+            const idx = pinnedTrendIds.indexOf(t.id);
+            axisTag = idx >= 0 ? ` · Left Rail #${idx + 1}` : " · Endpoint Badge";
           } else if (yMode === "relative") {
             const firstV = t.points[0].value;
             const lastV = t.points[t.points.length - 1].value;

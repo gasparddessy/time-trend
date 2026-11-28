@@ -13,7 +13,7 @@ const WELCOME_MESSAGE: ChatUiMessage = {
   id: "welcome",
   role: "model",
   title: "Welcome to LogScale AI",
-  text: "Ask me to research and plot any historical logarithmic trend directly onto your chart, or ask analytical questions about the curves currently on screen. Responses are grounded with Google Search sources.",
+  text: "Name any historical or technological concept (e.g., \"Add Battery Energy Density (Wh/kg)\") and I will research milestones with Google Search, save them to your Supabase library, and plot the curve.",
 };
 
 interface UseGeminiResearcherOptions {
@@ -21,7 +21,7 @@ interface UseGeminiResearcherOptions {
   yMode: AxisMode;
   p: number;
   windowLabel: string;
-  onAddTrend: (raw: RawTrendInput) => Trend;
+  onAddAiTrend: (trend: Trend | RawTrendInput) => Trend;
 }
 
 export function useGeminiResearcher({
@@ -29,11 +29,14 @@ export function useGeminiResearcher({
   yMode,
   p,
   windowLabel,
-  onAddTrend,
+  onAddAiTrend,
 }: UseGeminiResearcherOptions) {
   const [messages, setMessages] = useState<ChatUiMessage[]>([WELCOME_MESSAGE]);
   const [isLoading, setIsLoading] = useState(false);
   const [geminiConfigured, setGeminiConfigured] = useState<boolean | null>(null);
+  const [supabaseConfigured, setSupabaseConfigured] = useState<boolean | null>(
+    null
+  );
   const [modelName, setModelName] = useState<string>("gemini-3-flash-preview");
   const historyRef = useRef<ChatTurn[]>([]);
 
@@ -44,10 +47,14 @@ export function useGeminiResearcher({
       .then((data) => {
         if (cancelled || !data) return;
         setGeminiConfigured(Boolean(data.geminiConfigured));
+        setSupabaseConfigured(Boolean(data.supabaseConfigured));
         if (typeof data.model === "string") setModelName(data.model);
       })
       .catch(() => {
-        if (!cancelled) setGeminiConfigured(null);
+        if (!cancelled) {
+          setGeminiConfigured(null);
+          setSupabaseConfigured(null);
+        }
       });
     return () => {
       cancelled = true;
@@ -96,12 +103,18 @@ export function useGeminiResearcher({
         let isError = false;
         let replyText = data.replyText || "";
 
-        if (data.addedTrend) {
+        if (data.savedTrend || data.addedTrend) {
           try {
-            addedTrend = onAddTrend({
-              ...data.addedTrend,
-              sources: data.addedTrend.sources ?? data.sources,
-            });
+            const payload = data.savedTrend
+              ? {
+                  ...data.savedTrend,
+                  sources: data.savedTrend.sources ?? data.sources,
+                }
+              : {
+                  ...data.addedTrend!,
+                  sources: data.addedTrend!.sources ?? data.sources,
+                };
+            addedTrend = onAddAiTrend(payload);
           } catch {
             isError = true;
             replyText =
@@ -126,6 +139,7 @@ export function useGeminiResearcher({
             role: "model",
             text: replyText,
             addedTrend,
+            persistedToDb: data.persistedToDb,
             sources: data.sources,
             isError,
           },
@@ -137,7 +151,7 @@ export function useGeminiResearcher({
           {
             id: `e_${Date.now()}`,
             role: "model",
-            text: `Could not reach Gemini right now (${msg}). Check \`GEMINI_API_KEY\` in \`.env\`, or use "+ Manual Trend" to add custom data directly.`,
+            text: `Could not reach Gemini right now (${msg}). Check \`GEMINI_API_KEY\` in \`.env\` and try again.`,
             isError: true,
           },
         ]);
@@ -145,7 +159,7 @@ export function useGeminiResearcher({
         setIsLoading(false);
       }
     },
-    [activeTrends, isLoading, onAddTrend, p, windowLabel, yMode]
+    [activeTrends, isLoading, onAddAiTrend, p, windowLabel, yMode]
   );
 
   const clearChat = useCallback(() => {
@@ -155,7 +169,7 @@ export function useGeminiResearcher({
         id: `cleared_${Date.now()}`,
         role: "model",
         title: "Chat Cleared",
-        text: "Click a quick-add chip below or ask me to research any new historical logarithmic trend.",
+        text: "Click a quick-add chip below or name any concept to research and plot it automatically.",
       },
     ]);
   }, []);
@@ -164,6 +178,7 @@ export function useGeminiResearcher({
     messages,
     isLoading,
     geminiConfigured,
+    supabaseConfigured,
     modelName,
     sendMessage,
     clearChat,

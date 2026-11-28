@@ -1,24 +1,19 @@
 import { describe, expect, it } from "vitest";
 import { BUILTIN_TRENDS, yearsSinceYear } from "../data/builtinTrends";
 import { SlidingWindowRateLimiter } from "../../server/rateLimiter";
+import { buildTrendsCsv, buildTrendsJson } from "./exporters";
 import {
-  buildTrendsCsv,
-  buildTrendsJson,
-  parseImportedTrendsJson,
-} from "./exporters";
-import {
-  computeDualRightBounds,
+  computeEndpointBadges,
   computeLayout,
-  computeLogBounds,
   computeXAxisTicks,
   computeYScales,
   xScale,
 } from "./scales";
 import { formatTickPower, formatValueHuman } from "./formatters";
-import { sanitizeTrendInput, sanitizeTrendUpdate } from "./trendSanitizer";
+import { sanitizeTrendInput } from "./trendSanitizer";
 
 describe("LogScale mathematical specifications", () => {
-  const layout = computeLayout(820, true);
+  const layout = computeLayout(960, 2, true);
 
   it("maps 2M ya to plotLeft and 1 ya (Present) to plotRight for any compression exponent", () => {
     for (const p of [0.25, 0.35, 0.55, 1.0]) {
@@ -34,8 +29,6 @@ describe("LogScale mathematical specifications", () => {
     const holoceneRight = xScale(1, 0.55, layout, 10_000);
     expect(holoceneLeft).toBeCloseTo(layout.padLeft, 5);
     expect(holoceneRight).toBeCloseTo(layout.width - layout.padRight, 5);
-
-    // Ancient points older than window project smoothly left of plotLeft
     expect(xScale(2_000_000, 0.55, layout, 10_000)).toBeLessThan(layout.padLeft);
 
     const y1800 = yearsSinceYear(1800);
@@ -51,32 +44,55 @@ describe("LogScale mathematical specifications", () => {
     expect(widthCompact).toBeGreaterThan(widthStandard * 1.5);
   });
 
-  it("keeps 1:1 Locked True OoM identical pixel height per decade and aligns earliest baselines", () => {
-    const weapon = BUILTIN_TRENDS[0];
-    const pop = BUILTIN_TRENDS[1];
-    const leftBounds = computeLogBounds(weapon);
-    const rightBounds = computeLogBounds(pop);
-    const dual = computeDualRightBounds(leftBounds, rightBounds, 1.0);
-
-    expect(dual.rightSpan).toBeCloseTo(leftBounds.span, 6);
-
+  it("keeps 1:1 Locked True OoM identical pixel height per decade across 3+ pinned left rails and aligns baselines", () => {
+    const active = [BUILTIN_TRENDS[0], BUILTIN_TRENDS[1], BUILTIN_TRENDS[2]];
+    const layout3 = computeLayout(1000, 3, true);
     const scales = computeYScales({
-      activeTrends: [weapon, pop],
-      yMode: "dual",
-      leftTrendId: weapon.id,
-      rightTrendId: pop.id,
+      activeTrends: active,
+      yMode: "multi",
+      pinnedTrendIds: active.map((t) => t.id),
+      yRatio: 1.0,
+      layout: layout3,
+    });
+
+    expect(scales.leftRails).toHaveLength(3);
+    // Rails step outward to the left
+    expect(scales.leftRails[0].axisX).toBe(layout3.padLeft);
+    expect(scales.leftRails[1].axisX).toBe(layout3.padLeft - layout3.railWidth);
+    expect(scales.leftRails[2].axisX).toBe(layout3.padLeft - 2 * layout3.railWidth);
+
+    const y0 = scales.yMapByTrend.get(active[0].id)!;
+    const y1 = scales.yMapByTrend.get(active[1].id)!;
+    const y2 = scales.yMapByTrend.get(active[2].id)!;
+
+    // Earliest baselines sit at identical pixel height
+    expect(y0(active[0].points[0].value)).toBeCloseTo(y1(active[1].points[0].value), 5);
+    expect(y0(active[0].points[0].value)).toBeCloseTo(y2(active[2].points[0].value), 5);
+
+    // 1 decade === identical pixel height across all 3 curves
+    const d0 = y0(100) - y0(1000);
+    const d1 = y1(100_000) - y1(1_000_000);
+    const d2 = y2(10) - y2(100);
+    expect(d0).toBeCloseTo(d1, 5);
+    expect(d0).toBeCloseTo(d2, 5);
+  });
+
+  it("computes anti-collision right-edge endpoint badges with >= 22px separation", () => {
+    const active = [...BUILTIN_TRENDS];
+    const scales = computeYScales({
+      activeTrends: active,
+      yMode: "normalized",
+      pinnedTrendIds: [active[0].id],
       yRatio: 1.0,
       layout,
     });
 
-    const leftY = scales.yMapByTrend.get(weapon.id)!;
-    const rightY = scales.yMapByTrend.get(pop.id)!;
-
-    expect(leftY(weapon.points[0].value)).toBeCloseTo(rightY(pop.points[0].value), 5);
-
-    const leftDecadePx = leftY(100) - leftY(1000);
-    const rightDecadePx = rightY(100_000) - rightY(1_000_000);
-    expect(leftDecadePx).toBeCloseTo(rightDecadePx, 5);
+    // In normalized mode all 4 curves end at 100% (identical rawY) -> badges must separate cleanly!
+    const badges = computeEndpointBadges(active, scales.yMapByTrend, layout, "normalized");
+    expect(badges).toHaveLength(4);
+    for (let i = 1; i < badges.length; i++) {
+      expect(badges[i].labelY - badges[i - 1].labelY).toBeGreaterThanOrEqual(21.9);
+    }
   });
 
   it("anchors all trends to the exact same 0 baseline in Relative (+OoM) mode", () => {
@@ -84,8 +100,7 @@ describe("LogScale mathematical specifications", () => {
     const scales = computeYScales({
       activeTrends: active,
       yMode: "relative",
-      leftTrendId: active[0].id,
-      rightTrendId: active[1].id,
+      pinnedTrendIds: [active[0].id],
       yRatio: 1.0,
       layout,
     });
@@ -101,8 +116,7 @@ describe("LogScale mathematical specifications", () => {
     const scales = computeYScales({
       activeTrends: [weapon],
       yMode: "normalized",
-      leftTrendId: weapon.id,
-      rightTrendId: null,
+      pinnedTrendIds: [weapon.id],
       yRatio: 1.0,
       layout,
     });
@@ -112,7 +126,7 @@ describe("LogScale mathematical specifications", () => {
   });
 });
 
-describe("Formatters, sanitization, export/import & rate limiting", () => {
+describe("Formatters, sanitization, export & rate limiting", () => {
   it("formats human-readable values and tick powers cleanly", () => {
     expect(formatValueHuman(8_200_000_000, "people")).toBe("8.20B people");
     expect(formatValueHuman(2.1e17, "J")).toBe("2.1×10¹⁷ J");
@@ -145,32 +159,14 @@ describe("Formatters, sanitization, export/import & rate limiting", () => {
     expect(trend.sources).toEqual([{ title: "TOP500", url: "https://top500.org/" }]);
   });
 
-  it("updates an existing trend cleanly via sanitizeTrendUpdate", () => {
-    const updated = sanitizeTrendUpdate(BUILTIN_TRENDS[0], {
-      name: "Weapon Yield",
-      unit: "Joules",
-      shortUnit: "J",
-      description: "Edited",
-      points: [
-        { yearsBeforePresent: 1, timeLabel: "Present", milestone: "Peak", value: 1e17 },
-        { yearsBeforePresent: 1000, timeLabel: "1k ya", milestone: "Start", value: 500 },
-      ],
-    });
-    expect(updated.id).toBe(BUILTIN_TRENDS[0].id);
-    expect(updated.name).toBe("Weapon Yield");
-    expect(updated.points[0].yearsBeforePresent).toBe(1000);
-  });
-
-  it("exports CSV & JSON and imports JSON cleanly", () => {
+  it("exports CSV & JSON cleanly", () => {
     const csv = buildTrendsCsv([BUILTIN_TRENDS[0]]);
     expect(csv.split("\n").length).toBe(BUILTIN_TRENDS[0].points.length + 1);
     expect(csv).toContain("Weapon Power");
 
     const json = buildTrendsJson([BUILTIN_TRENDS[0]]);
-    const imported = parseImportedTrendsJson(json);
-    expect(imported).toHaveLength(1);
-    expect(imported[0].name).toBe("Weapon Power");
-    expect(imported[0].points).toHaveLength(BUILTIN_TRENDS[0].points.length);
+    expect(json).toContain("logscale_trends_v1");
+    expect(json).toContain("Weapon Power");
   });
 
   it("enforces sliding-window rate limits per key", () => {

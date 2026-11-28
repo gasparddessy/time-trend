@@ -1,6 +1,6 @@
 export type MarkerShape = "circle" | "diamond" | "triangle" | "square";
 
-export type AxisMode = "dual" | "relative" | "normalized";
+export type AxisMode = "multi" | "relative" | "normalized";
 
 export type TimeWindowId = "full" | "holocene" | "modern" | "century";
 
@@ -64,6 +64,7 @@ export interface ChartLayout {
   padRight: number;
   padTop: number;
   padBottom: number;
+  railWidth: number;
 }
 
 export interface RenderedPoint {
@@ -91,6 +92,7 @@ export interface ChatUiMessage {
   text: string;
   title?: string;
   addedTrend?: Trend;
+  persistedToDb?: boolean;
   sources?: SourceCitation[];
   isError?: boolean;
 }
@@ -98,6 +100,9 @@ export interface ChatUiMessage {
 export interface ResearchTrendApiResponse {
   replyText: string;
   addedTrend?: RawTrendInput;
+  savedTrend?: Trend;
+  persistedToDb?: boolean;
+  dbWarning?: string;
   sources?: SourceCitation[];
   grounded?: boolean;
   model?: string;
