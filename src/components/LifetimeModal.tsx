@@ -131,7 +131,7 @@ export function LifetimeModal({
     ) {
       nav
         .share(buildNativeImageSharePayload(lifetimeStory, file))
-        .then(() => setStatus("Shared! Follow @GaspardBelgium for new curves"))
+        .then(() => setStatus("Lifetime card shared."))
         .catch((err: unknown) => {
           if (classifyShareError(err) === "abort") return;
           triggerDownload(cardBlob, filename, "image/png");
@@ -146,7 +146,7 @@ export function LifetimeModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/80 backdrop-blur-[3px]"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/45 backdrop-blur-[2px]"
       role="dialog"
       aria-modal="true"
       aria-label="Your lifetime on the curve"
@@ -154,20 +154,20 @@ export function LifetimeModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-4xl bg-[#0F172A] rounded-2xl border border-slate-800 shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
-        <div className="px-4 sm:px-5 py-3.5 border-b border-slate-800 flex items-center justify-between bg-[#0B1221]">
+      <div className="w-full max-w-4xl bg-[var(--hc-surface)] text-[var(--hc-text)] rounded-2xl border border-[var(--hc-rule)] shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
+        <div className="px-4 sm:px-5 py-3.5 border-b border-[var(--hc-rule)] flex items-center justify-between bg-[var(--hc-subtle)]">
           <div>
-            <h3 className="text-base font-bold text-slate-50">
+            <h3 className="text-base font-bold text-[var(--hc-text)]">
               Your Lifetime on the Curve
             </h3>
-            <p className="text-xs text-slate-400">
+            <p className="text-xs text-[var(--hc-text-secondary)]">
               Enter your birth year to see how much of human history happened while you were alive.
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="ui-btn px-2.5 py-1 rounded-lg text-xs font-medium text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
+            className="ui-btn px-2.5 py-1 rounded-lg text-xs font-medium text-[var(--hc-text-secondary)] hover:text-[var(--hc-text)] hover:bg-[var(--hc-surface)] cursor-pointer"
           >
             Close
           </button>
@@ -176,10 +176,10 @@ export function LifetimeModal({
         <div className="p-4 sm:p-5 overflow-y-auto custom-scroll grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           {/* Left: Birth Year Controls & Exact Breakdown */}
           <div className="lg:col-span-5 space-y-4">
-            <div className="p-3.5 rounded-xl bg-[#080E1E] border border-slate-800 space-y-2.5">
+            <div className="p-3.5 rounded-xl bg-[var(--hc-subtle)] border border-[var(--hc-rule)] space-y-2.5">
               <label
                 htmlFor="lifetime-birth-year"
-                className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400"
+                className="block text-[11px] font-semibold uppercase tracking-wider text-[var(--hc-text-secondary)]"
               >
                 Birth Year (1900–{currentYear - 1})
               </label>
@@ -191,7 +191,7 @@ export function LifetimeModal({
                   max={currentYear - 1}
                   value={inputYear}
                   onChange={(e) => setInputYear(e.target.value)}
-                  className="w-28 rounded-xl border border-slate-700 bg-[#0B1221] px-3 py-2 text-base font-mono-num font-bold text-sky-300 focus:border-sky-400 outline-none"
+                  className="w-28 rounded-xl border border-[var(--hc-rule)] bg-[var(--hc-surface)] px-3 py-2 text-base font-mono-num font-bold text-[var(--hc-accent)] focus:border-[var(--hc-accent)] outline-none"
                 />
                 <button
                   type="button"
@@ -199,7 +199,7 @@ export function LifetimeModal({
                     onApplyBirthYear(parsedYear);
                     onClose();
                   }}
-                  className="ui-btn flex-1 px-3 py-2 rounded-xl text-xs font-semibold bg-sky-500/15 border border-sky-400/35 text-sky-300 hover:bg-sky-500/25 cursor-pointer"
+                  className="ui-btn flex-1 px-3 py-2 rounded-xl text-xs font-semibold bg-[var(--hc-surface)] border border-[var(--hc-text)] text-[var(--hc-text)] hover:bg-[var(--hc-subtle)] cursor-pointer"
                 >
                   Shade on live chart
                 </button>
@@ -207,7 +207,7 @@ export function LifetimeModal({
                   <button
                     type="button"
                     onClick={() => onApplyBirthYear(null)}
-                    className="ui-btn px-2.5 py-2 rounded-xl text-xs text-slate-400 hover:text-white bg-slate-800 cursor-pointer"
+                    className="ui-btn px-2.5 py-2 rounded-xl text-xs text-[var(--hc-text-secondary)] hover:text-[var(--hc-text)] bg-[var(--hc-surface)] border border-[var(--hc-rule)] cursor-pointer"
                   >
                     Clear
                   </button>
@@ -221,8 +221,8 @@ export function LifetimeModal({
                     onClick={() => setInputYear(String(yr))}
                     className={
                       parsedYear === yr
-                        ? "px-2 py-0.5 rounded-full text-[11px] font-mono-num font-bold bg-sky-400 text-slate-950 cursor-pointer"
-                        : "px-2 py-0.5 rounded-full text-[11px] font-mono-num bg-slate-900 border border-slate-800 text-slate-400 hover:text-white cursor-pointer"
+                        ? "px-2.5 py-0.5 rounded-full text-[11px] font-mono-num font-semibold bg-[var(--hc-text)] text-[var(--hc-bg)] cursor-pointer"
+                        : "px-2.5 py-0.5 rounded-full text-[11px] font-mono-num bg-[var(--hc-surface)] border border-[var(--hc-rule)] text-[var(--hc-text-secondary)] hover:text-[var(--hc-text)] cursor-pointer"
                     }
                   >
                     {yr}
@@ -236,21 +236,21 @@ export function LifetimeModal({
               {summary.breakdowns.map((b) => (
                 <div
                   key={b.trendId}
-                  className="p-3 rounded-xl bg-[#080E1E] border border-slate-800 space-y-1"
+                  className="p-3 rounded-xl bg-[var(--hc-subtle)] border border-[var(--hc-rule)] space-y-1"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-100">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--hc-text)]">
                       <span
                         className="w-2 h-2 rounded-full"
                         style={{ backgroundColor: b.color }}
                       />
                       {b.trendName}
                     </span>
-                    <span className="text-sm font-mono-num font-bold text-sky-400">
+                    <span className="text-sm font-mono-num font-bold text-[var(--hc-accent)]">
                       {b.linearGrowthSharePct}% in your lifetime
                     </span>
                   </div>
-                  <div className="text-[11px] text-slate-400 font-mono-num">
+                  <div className="text-[11px] text-[var(--hc-text-secondary)] font-mono-num">
                     {parsedYear}: {formatValueHuman(b.valueAtBirth, b.shortUnit)} → Today:{" "}
                     {formatValueHuman(b.currentValue, b.shortUnit)}
                   </div>
@@ -261,7 +261,7 @@ export function LifetimeModal({
             {status && (
               <div
                 role="status"
-                className="px-3 py-2 rounded-xl bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 text-xs font-medium"
+                className="px-3 py-2 rounded-xl bg-[#1F7A4D]/10 border border-[#1F7A4D]/30 text-[#1F7A4D] text-xs font-medium"
               >
                 {status}
               </div>
@@ -271,7 +271,7 @@ export function LifetimeModal({
           {/* Right: Shareable 4:5 / 9:16 Personal Lifetime Card */}
           <div className="lg:col-span-7 space-y-3">
             <div className="flex items-center justify-between">
-              <div className="inline-flex p-0.5 rounded-lg bg-[#070C18] border border-slate-800 gap-0.5">
+              <div className="inline-flex p-0.5 rounded-lg bg-[var(--hc-subtle)] border border-[var(--hc-rule)] gap-0.5">
                 {(["portrait", "story"] as const).map((fmt) => (
                   <button
                     key={fmt}
@@ -279,8 +279,8 @@ export function LifetimeModal({
                     onClick={() => setFormat(fmt)}
                     className={
                       format === fmt
-                        ? "px-2.5 py-1 rounded-md text-xs font-semibold bg-sky-400 text-slate-950 cursor-pointer"
-                        : "px-2.5 py-1 rounded-md text-xs font-medium text-slate-400 hover:text-white cursor-pointer"
+                        ? "px-2.5 py-1 rounded-md text-xs font-semibold bg-[var(--hc-text)] text-[var(--hc-bg)] cursor-pointer"
+                        : "px-2.5 py-1 rounded-md text-xs font-medium text-[var(--hc-text-secondary)] hover:text-[var(--hc-text)] cursor-pointer"
                     }
                   >
                     {fmt === "portrait" ? "4:5 Feed" : "9:16 Story"}
@@ -291,21 +291,21 @@ export function LifetimeModal({
                 type="button"
                 disabled={!cardBlob}
                 onClick={handleShareCard}
-                className="ui-btn px-4 py-1.5 rounded-xl text-xs font-bold bg-sky-400 text-slate-950 hover:bg-sky-300 disabled:opacity-40 cursor-pointer shadow-md"
+                className="ui-btn px-4 py-1.5 rounded-xl text-xs font-semibold bg-[var(--hc-accent)] text-white hover:opacity-95 disabled:opacity-40 cursor-pointer"
               >
-                Share My Lifetime Card
+                Save / Share Lifetime Card
               </button>
             </div>
 
-            <div className="rounded-2xl border border-slate-800 bg-[#070C18] p-3 flex items-center justify-center min-h-[300px]">
+            <div className="rounded-2xl border border-[var(--hc-rule)] bg-[var(--hc-subtle)] p-3 flex items-center justify-center min-h-[300px]">
               {previewUrl ? (
                 <img
                   src={previewUrl}
                   alt={lifetimeStory.hook}
-                  className="max-h-[420px] w-auto object-contain rounded-xl shadow-xl"
+                  className="max-h-[420px] w-auto object-contain rounded-xl border border-[var(--hc-rule)] shadow-xs"
                 />
               ) : (
-                <span className="text-xs text-slate-400">
+                <span className="text-xs text-[var(--hc-text-secondary)]">
                   Rendering your lifetime card…
                 </span>
               )}
