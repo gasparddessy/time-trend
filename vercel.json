@@ -35,6 +35,14 @@
     {
       "source": "/scroll",
       "destination": "/index.html"
+    },
+    {
+      "source": "/why",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/terms",
+      "destination": "/index.html"
     }
   ]
 }

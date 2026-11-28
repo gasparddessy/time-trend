@@ -8,6 +8,7 @@ import {
   buildActiveStory,
   findMatchingStory,
   getStoryPresetById,
+  orderTrendsForStory,
   type StoryPreset,
 } from "../data/stories";
 import type {
@@ -211,11 +212,16 @@ export function useTrendsStore() {
     };
   }, []);
 
-  const activeTrends = useMemo(() => trends.filter((t) => t.active), [trends]);
+  const rawActiveTrends = useMemo(() => trends.filter((t) => t.active), [trends]);
   const timeWindowOption = useMemo(() => getTimeWindow(timeWindow), [timeWindow]);
   const activeStoryPreset = useMemo(
-    () => findMatchingStory(activeTrends, timeWindow, yMode),
-    [activeTrends, timeWindow, yMode]
+    () => findMatchingStory(rawActiveTrends, timeWindow, yMode),
+    [rawActiveTrends, timeWindow, yMode]
+  );
+  // WP3a: Always order activeTrends so the story's accentTrendId is index 0 (burnt vermilion #C2410C)
+  const activeTrends = useMemo(
+    () => orderTrendsForStory(rawActiveTrends, activeStoryPreset),
+    [rawActiveTrends, activeStoryPreset]
   );
 
   const resolvedPinnedIds = useMemo(

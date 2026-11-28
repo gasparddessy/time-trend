@@ -20,7 +20,7 @@ export function WhyPage({ onBack }: StaticPageProps) {
       <div className="space-y-4 text-[16px] leading-relaxed text-[var(--hc-text)]">
         <p>1. Normal charts crush 99.9% of human history into a flat line at the bottom.</p>
         <p>2. Humanity Curve puts 2 million years on one fair 1:1 logarithmic scale so every era gets room.</p>
-        <p>3. Every curve is grounded in verifiable historical records — never invented numbers.</p>
+        <p>3. Every curve is grounded in verifiable historical records — never invented numbers. Cards made with AI stay marked Unverified until reviewed.</p>
         <p>4. Facts alone do not tell us what to think; sharing grounded takes invites honest debate.</p>
         <p>5. Read the curve, check the data, and share your view.</p>
       </div>

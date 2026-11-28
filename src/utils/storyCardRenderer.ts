@@ -602,7 +602,14 @@ export function drawStoryCardOnCanvas(
   const chartBoxBottom = cardY + cardH - footerH;
   const chartBoxH = Math.max(220, chartBoxBottom - chartBoxTop);
 
-  const activeTrends = story.trendIds
+  const orderedIds = story.accentTrendId
+    ? [
+        story.accentTrendId,
+        ...story.trendIds.filter((id) => id !== story.accentTrendId),
+      ]
+    : story.trendIds;
+
+  const activeTrends = orderedIds
     .map((id) => trends.find((t) => t.id === id))
     .filter((t): t is Trend => Boolean(t));
 
