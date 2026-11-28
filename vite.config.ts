@@ -38,6 +38,21 @@ import {
   type EditorialControl,
 } from "./server/rankingEngine";
 import { ALL_STORY_PRESETS } from "./src/data/stories";
+import {
+  buildTakeCoachResponse,
+  createCommunityTake,
+  createImprovementSuggestion,
+  getCardReactions,
+  likeCommunityTake,
+  listImprovementSuggestions,
+  listTakesForCard,
+  moderateCommunityTake,
+  recordCardReaction,
+  reportCommunityTake,
+  type ImprovementKind,
+  type ReactionKind,
+  type TakeStatus,
+} from "./server/takesEngine";
 import { maybeGenerateAutoStoryForCombo } from "./server/autoStoryTrigger";
 import type { TrendStatus } from "./src/types/trend";
 import type { ComputedStoryFacts } from "./src/utils/autoFit";
@@ -610,6 +625,119 @@ function logscaleApiPlugin(mode: string): Plugin {
             error: err instanceof Error ? err.message : "Invalid request",
           });
         }
+        return;
+      }
+
+      return next();
+    });
+
+    middlewares.use("/api/takes", async (req, res, next) => {
+      const cfg = getConfig();
+      const isAdmin = verifyAdminToken(req.headers.authorization, cfg.adminToken);
+
+      if (req.method === "GET") {
+        const url = new URL(req.url || "/api/takes", "http://localhost");
+        const cardKey = (url.searchParams.get("cardKey") || "").trim();
+        const wantAdmin = url.searchParams.get("admin") === "1" && isAdmin;
+        sendJson(res, 200, {
+          takes: listTakesForCard(cardKey, wantAdmin),
+          reactions: cardKey ? getCardReactions(cardKey) : null,
+          improvements: wantAdmin ? listImprovementSuggestions() : undefined,
+        });
+        return;
+      }
+
+      if (req.method === "POST") {
+        try {
+          const body = (await readJsonBody(req)) as Record<string, unknown>;
+          const action = typeof body.action === "string" ? body.action : "create";
+          const cardKey = typeof body.cardKey === "string" ? body.cardKey.trim() : "";
+
+          if (action === "coach") {
+            sendJson(
+              res,
+              200,
+              buildTakeCoachResponse({
+                cardTitle: String(body.cardTitle ?? "this curve"),
+                factLine: String(body.factLine ?? ""),
+                computedRatios: Array.isArray(body.computedRatios)
+                  ? body.computedRatios.filter((n): n is number => typeof n === "number")
+                  : [],
+                draftText: typeof body.draftText === "string" ? body.draftText : undefined,
+              })
+            );
+            return;
+          }
+          if (action === "react") {
+            const reaction: ReactionKind = body.reaction === "worry" ? "worry" : "hope";
+            const summary = await recordCardReaction(cfg.supabase, cardKey, reaction);
+            sendJson(res, 200, { ok: true, reactions: summary });
+            return;
+          }
+          if (action === "like") {
+            const r = likeCommunityTake(String(body.takeId ?? ""));
+            sendJson(res, r.ok ? 200 : 404, r);
+            return;
+          }
+          if (action === "report") {
+            const r = reportCommunityTake(
+              String(body.takeId ?? ""),
+              typeof body.reason === "string" ? body.reason : undefined
+            );
+            sendJson(res, r.ok ? 200 : 404, r);
+            return;
+          }
+          if (action === "improve") {
+            const r = createImprovementSuggestion({
+              cardKey,
+              kind: (body.kind as ImprovementKind) || "hook",
+              suggestion: String(body.suggestion ?? ""),
+              sourceUrl: typeof body.sourceUrl === "string" ? body.sourceUrl : undefined,
+              contributorName: String(body.contributorName ?? "Reader"),
+            });
+            sendJson(res, r.ok ? 200 : 400, r);
+            return;
+          }
+          const r = await createCommunityTake({
+            supabase: cfg.supabase,
+            ip: getClientIp(req),
+            cardKey,
+            text: String(body.text ?? ""),
+            authorName: String(body.authorName ?? ""),
+            authorHandle:
+              typeof body.authorHandle === "string" ? body.authorHandle : undefined,
+            stance:
+              body.stance === "optimistic" ||
+              body.stance === "worried" ||
+              body.stance === "contrarian"
+                ? body.stance
+                : "neutral",
+            computedRatios: Array.isArray(body.computedRatios)
+              ? body.computedRatios.filter((n): n is number => typeof n === "number")
+              : [],
+            hasPendingDataset: Boolean(body.hasPendingDataset),
+          });
+          sendJson(res, r.ok ? 200 : 400, r);
+        } catch (err) {
+          sendJson(res, 400, {
+            ok: false,
+            error: err instanceof Error ? err.message : "Invalid request",
+          });
+        }
+        return;
+      }
+
+      if (req.method === "PATCH") {
+        if (!isAdmin) {
+          sendJson(res, 401, { ok: false, error: "Admin authentication required." });
+          return;
+        }
+        const body = (await readJsonBody(req)) as Record<string, unknown>;
+        const r = moderateCommunityTake(
+          String(body.takeId ?? ""),
+          body.status as TakeStatus
+        );
+        sendJson(res, r.ok ? 200 : 404, r);
         return;
       }
 

@@ -246,6 +246,22 @@ function drawPowerText(
   }
 }
 
+export interface TakeCardOverlay {
+  quote: string;
+  authorName: string;
+  authorHandle?: string;
+  dataChecked: boolean;
+  factLine: string;
+  sourceLine?: string;
+}
+
+export interface SplitTakeCardOverlay {
+  left: { quote: string; authorName: string; stanceLabel?: string };
+  right: { quote: string; authorName: string; stanceLabel?: string };
+  dataChecked: boolean;
+  factLine: string;
+}
+
 export interface RenderStoryCardOptions {
   story: Story;
   trends: Trend[];
@@ -261,6 +277,10 @@ export interface RenderStoryCardOptions {
   overrideMaxYbp?: number | null;
   /** Optional Phase 10 Part D text-in-motion elapsed ms (for 9:16 video export) */
   hookElapsedMs?: number;
+  /** Optional Phase 11 signed take overlay matching docs/design/v2-take-card.png */
+  takeOverlay?: TakeCardOverlay | null;
+  /** Optional Phase 11 split card (2 opposing takes on 1 chart in 4:5 or 16:9) */
+  splitTakeOverlay?: SplitTakeCardOverlay | null;
 }
 
 /**
@@ -283,6 +303,7 @@ export function drawStoryCardOnCanvas(
     guessOverlay = null,
     overrideMaxYbp = null,
     hookElapsedMs,
+    takeOverlay = null,
   } = opts;
   const spec = SHARE_FORMAT_SPECS[format];
   const W = spec.width;
@@ -355,7 +376,8 @@ export function drawStoryCardOnCanvas(
   ctx.font = `600 ${isWide ? 22 : 26}px ${SANS}`;
   ctx.fillText("Humanity Curve", contentX + logoSize + 14, cursorY + logoSize * 0.68);
 
-  // Phase 10 Part B (Issue #2): Show "Unverified data" ribbon on pending AI datasets
+  // Phase 10 Part B (Issue #2) & Phase 11: "Unverified data" ribbon on pending AI datasets,
+  // OR green "Data-checked" seal (#1F7A4D) on verified take cards matching v2-take-card.png
   const hasPendingDataset = trends
     .filter((t) => story.trendIds.includes(t.id))
     .some((t) => t.status === "pending");
@@ -378,18 +400,28 @@ export function drawStoryCardOnCanvas(
     ctx.textAlign = "center";
     ctx.fillText(badgeText, bx + bw / 2, by + bh * 0.67);
     ctx.restore();
+  } else if (takeOverlay?.dataChecked) {
+    const badgeText = "✓ Data-checked";
+    ctx.font = `600 ${isWide ? 16 : 19}px ${SANS}`;
+    ctx.save();
+    ctx.fillStyle = "#1F7A4D";
+    ctx.textAlign = "right";
+    ctx.fillText(badgeText, contentX + contentW, cursorY + logoSize * 0.68);
+    ctx.restore();
   }
 
   cursorY += logoSize + (isWide ? 22 : 36);
 
-  // 3. Editorial Serif Hook (with optional calm Text-in-Motion for 9:16 videos) + Clean Sans Subtitle
+  // 3. Editorial Serif Hook OR Signed Take Quote (matching v2-take-card.png)
+  const displayHookText = takeOverlay ? `“${takeOverlay.quote}”` : story.hook;
+  const hookFontStyle = takeOverlay ? "italic 500" : "500";
   let hookFontSize = isWide ? 40 : format === "story" ? 64 : format === "square" ? 54 : 62;
-  ctx.font = `500 ${hookFontSize}px ${SERIF}`;
-  let hookLines = wrapTextLines(ctx, story.hook, contentW, 4);
+  ctx.font = `${hookFontStyle} ${hookFontSize}px ${SERIF}`;
+  let hookLines = wrapTextLines(ctx, displayHookText, contentW, 4);
   if (hookLines.length > (isWide ? 2 : 3)) {
     hookFontSize = Math.round(hookFontSize * 0.84);
-    ctx.font = `500 ${hookFontSize}px ${SERIF}`;
-    hookLines = wrapTextLines(ctx, story.hook, contentW, isWide ? 2 : 3);
+    ctx.font = `${hookFontStyle} ${hookFontSize}px ${SERIF}`;
+    hookLines = wrapTextLines(ctx, displayHookText, contentW, isWide ? 2 : 3);
   }
 
   const hookLineH = Math.round(hookFontSize * 1.15);

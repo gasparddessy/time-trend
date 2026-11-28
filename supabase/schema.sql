@@ -472,3 +472,45 @@ begin
   end if;
 end;
 $$;
+
+
+-- ============================================================================
+-- Phase 11: Takes, Hope/Worry Reactions & Card Improvement Queue
+-- (Idempotent schema; DO NOT run on production Supabase without Gaspard's OK)
+-- ============================================================================
+
+CREATE TABLE IF NOT EXISTS public.takes (
+  id text PRIMARY KEY,
+  card_key text NOT NULL,
+  text text NOT NULL CHECK (char_length(text) BETWEEN 8 AND 140),
+  author_name text NOT NULL,
+  author_handle text,
+  stance text NOT NULL DEFAULT 'neutral',
+  data_checked boolean NOT NULL DEFAULT false,
+  likes integer NOT NULL DEFAULT 0,
+  status text NOT NULL DEFAULT 'published' CHECK (status IN ('published', 'held', 'rejected')),
+  hold_reason text,
+  featured_in_carousel boolean NOT NULL DEFAULT false,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_takes_card_status ON public.takes (card_key, status, likes DESC);
+
+CREATE TABLE IF NOT EXISTS public.card_reactions (
+  card_key text PRIMARY KEY,
+  hope_count integer NOT NULL DEFAULT 0,
+  worry_count integer NOT NULL DEFAULT 0,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS public.card_improvements (
+  id text PRIMARY KEY,
+  card_key text NOT NULL,
+  kind text NOT NULL CHECK (kind IN ('hook', 'data_correction', 'pairing', 'title_callout')),
+  suggestion text NOT NULL,
+  source_url text,
+  contributor_name text NOT NULL DEFAULT 'Reader',
+  status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected')),
+  ai_precheck_note text,
+  created_at timestamptz NOT NULL DEFAULT now()
+);

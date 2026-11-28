@@ -57,6 +57,7 @@ export function AdminStoriesModal({
   const [tab, setTab] = useState<"performance" | "stories" | "rising">("performance");
   const [perfType, setPerfType] = useState<"card" | "dataset">("card");
   const [rankings, setRankings] = useState<RankedItem[]>([]);
+  const [takesCount, setTakesCount] = useState<number>(0);
   const [stories, setStories] = useState<AdminStoryRow[]>([]);
   const [combos, setCombos] = useState<RankedComboItem[]>([]);
   const [loading, setLoading] = useState(false);
@@ -68,11 +69,14 @@ export function AdminStoriesModal({
     setLoading(true);
     setError(null);
     try {
-      const [storiesRes, rankRes] = await Promise.all([
+      const [storiesRes, rankRes, takesRes] = await Promise.all([
         fetch("/api/stories?admin=1&sort=trending", {
           headers: { Authorization: `Bearer ${adminToken}` },
         }),
         fetch(`/api/rankings?type=${perfType}&includeHidden=1`, {
+          headers: { Authorization: `Bearer ${adminToken}` },
+        }),
+        fetch("/api/takes?admin=1", {
           headers: { Authorization: `Bearer ${adminToken}` },
         }),
       ]);
@@ -90,6 +94,10 @@ export function AdminStoriesModal({
       if (rankRes.ok) {
         const rankData = (await rankRes.json()) as { rankings?: RankedItem[] };
         setRankings(Array.isArray(rankData.rankings) ? rankData.rankings : []);
+      }
+      if (takesRes.ok) {
+        const takesData = (await takesRes.json()) as { takes?: unknown[] };
+        setTakesCount(Array.isArray(takesData.takes) ? takesData.takes.length : 0);
       }
     } catch {
       setError("Network error while loading admin data.");
@@ -261,7 +269,16 @@ export function AdminStoriesModal({
                   </button>
                 </div>
                 <span className="text-[11px] text-slate-400 font-mono-num">
-                  14-day decayed window · 7d half-life
+                  Takes / 100 visitors:{" "}
+                  <strong className="text-emerald-300">
+                    {(() => {
+                      const totalImp = rankings.reduce((s, r) => s + r.impressions14d, 0);
+                      return totalImp > 0
+                        ? ((takesCount / totalImp) * 100).toFixed(1)
+                        : "0.0";
+                    })()}
+                  </strong>{" "}
+                  · 14d window
                 </span>
               </div>
 
