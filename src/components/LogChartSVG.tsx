@@ -1,18 +1,17 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { TIME_WINDOWS } from "../data/builtinTrends";
-import {
-  buildPlainHeadline,
-  STORY_PRESETS,
-  type StoryPreset,
-} from "../data/stories";
+import { STORY_PRESETS, type StoryPreset } from "../data/stories";
 import type {
   AxisMode,
   HoverSelection,
   RenderedPoint,
+  ShareFormat,
+  Story,
   TimeWindowId,
   Trend,
 } from "../types/trend";
 import {
+  buildStoryPostDraft,
   buildTrendsCsv,
   buildTrendsJson,
   exportChartAsPng,
@@ -33,8 +32,14 @@ import {
   xScaleLinear,
   yScaleLinear,
 } from "../utils/scales";
+import {
+  renderStoryCardBlob,
+  SHARE_FORMAT_SPECS,
+} from "../utils/storyCardRenderer";
+import { buildStoryShareUrl } from "../utils/urlState";
 import { MarkerIcon, PlotSvgMarker } from "./MarkerIcon";
 import { ShareModal } from "./ShareModal";
+import { StoryCardPreview } from "./StoryCardPreview";
 import { SvgPowerText } from "./SvgPowerText";
 
 const INTRO_SEEN_STORAGE_KEY = "hucurve_intro_seen_v1";
@@ -54,6 +59,8 @@ interface LogChartSVGProps {
   maxYbp: number;
   windowLabel: string;
   activeStory: StoryPreset | null;
+  currentStory: Story;
+  yOffsets: Record<string, number>;
   onSelectStory: (story: StoryPreset) => void;
 }
 
@@ -90,6 +97,8 @@ export function LogChartSVG({
   maxYbp,
   windowLabel,
   activeStory,
+  currentStory,
+  yOffsets,
   onSelectStory,
 }: LogChartSVGProps) {
   const wrapperRef = useRef<HTMLDivElement>(null);
@@ -112,6 +121,10 @@ export function LogChartSVG({
   const [shareOpen, setShareOpen] = useState(false);
   const [adjustOpen, setAdjustOpen] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [postPreviewMode, setPostPreviewMode] = useState(false);
+  const [postPreviewFormat, setPostPreviewFormat] =
+    useState<ShareFormat>("portrait");
+  const [mobileSharing, setMobileSharing] = useState(false);
   const [isCoarsePointer, setIsCoarsePointer] = useState(false);
   const [statusToast, setStatusToast] = useState<string | null>(null);
 
@@ -303,8 +316,10 @@ export function LogChartSVG({
         pinnedTrendIds,
         yRatio,
         layout,
+        yOffsets,
+        theme: currentStory.theme,
       }),
-    [activeTrends, yMode, pinnedTrendIds, yRatio, layout]
+    [activeTrends, yMode, pinnedTrendIds, yRatio, layout, yOffsets, currentStory.theme]
   );
 
   const endpointBadges = useMemo(
@@ -435,27 +450,55 @@ export function LogChartSVG({
   const xPres = xScale(1, p, layout, maxYbp);
   const bandW = Math.max(12, xPres - x100);
 
-  const chartHeading = buildPlainHeadline(activeTrends, activeStory);
-  let chartSubheading =
-    "Pick a story above or search any dataset to plot it live";
+  const chartHook = currentStory.hook;
+  const chartHeadline = currentStory.headline;
+  const chartFrameLine =
+    viewScale === "linear" && morphT < 0.5
+      ? `Normal linear chart · ${windowLabel} (most of history collapses flat)`
+      : currentStory.frameLine;
 
-  if (activeTrends.length > 0) {
-    if (viewScale === "linear" && morphT < 0.5) {
-      chartSubheading = `Normal linear chart · ${windowLabel} (most of history collapses flat)`;
-    } else if (activeStory) {
-      chartSubheading = activeStory.subheading;
-    } else if (yMode === "multi") {
-      const ratioDesc =
-        Math.abs(yRatio - 1.0) < 0.02
-          ? "Fair 1:1 log scale"
-          : `Adjusted ${yRatio.toFixed(2)}× scale`;
-      chartSubheading = `${ratioDesc} · ${windowLabel}`;
-    } else if (yMode === "relative") {
-      chartSubheading = `Shared growth scale (anchored at 0) · ${windowLabel}`;
-    } else {
-      chartSubheading = `Shape-only comparison (0–100%) · ${windowLabel}`;
+  const handleInstantMobileShare = async () => {
+    if (activeTrends.length === 0 || mobileSharing) return;
+    setMobileSharing(true);
+    try {
+      const blob = await renderStoryCardBlob({
+        story: currentStory,
+        trends: allTrends,
+        format: "portrait",
+        platform: "x",
+      });
+      const file = new File([blob], `hucurve-${currentStory.id}-portrait.png`, {
+        type: "image/png",
+      });
+      const shareUrl = buildStoryShareUrl(currentStory, {
+        platform: "x",
+        includeCustomText: !currentStory.presetId,
+      });
+      const text = buildStoryPostDraft({
+        platform: "x",
+        story: currentStory,
+        shareUrl,
+      });
+      const nav = navigator as Navigator & {
+        canShare?: (data: ShareData) => boolean;
+      };
+      if (nav.canShare && nav.canShare({ files: [file] })) {
+        await navigator.share({
+          files: [file],
+          title: currentStory.hook,
+          text,
+          url: shareUrl,
+        });
+        showToast("Shared! Follow @GaspardBelgium for new curves");
+      } else {
+        setShareOpen(true);
+      }
+    } catch {
+      setShareOpen(true);
+    } finally {
+      setMobileSharing(false);
     }
-  }
+  };
 
   useLayoutEffect(() => {
     if (!hoveredPoint || !wrapperRef.current || !svgRef.current) return;
@@ -554,146 +597,155 @@ export function LogChartSVG({
 
   return (
     <div className="bg-[#0F172A] rounded-2xl border border-slate-800/90 shadow-lg p-3 sm:p-5">
-      {/* Compact Story Presets + Normal/Log Before-After Toggle Row */}
-      <div className="flex items-center justify-between gap-2 mb-2.5 pb-2.5 border-b border-slate-800/80">
-        <div
-          className="flex items-center gap-1.5 overflow-x-auto no-scrollbar min-w-0"
-          role="group"
-          aria-label="Curated historical stories"
-        >
-          <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 shrink-0 hidden sm:inline mr-0.5">
-            Stories
-          </span>
-          {STORY_PRESETS.map((story) => {
-            const isActive = activeStory?.id === story.id;
-            return (
-              <button
-                key={story.id}
-                type="button"
-                aria-pressed={isActive}
-                onClick={() => {
-                  skipIntro();
-                  onSelectStory(story);
-                }}
-                className={
-                  isActive
-                    ? "ui-btn px-2.5 py-1 rounded-full text-[11px] font-semibold bg-sky-400/15 text-sky-300 border border-sky-400/40 whitespace-nowrap shrink-0 cursor-pointer"
-                    : "ui-btn px-2.5 py-1 rounded-full text-[11px] font-medium bg-[#080E1E] text-slate-400 border border-slate-800 hover:text-slate-100 hover:border-slate-700 whitespace-nowrap shrink-0 cursor-pointer"
-                }
-              >
-                {story.shortLabel}
-              </button>
-            );
-          })}
+      {/* Compact Story Presets (with mobile scroll fade hint) + Normal/Log + Post Preview Toggle */}
+      <div className="flex items-center justify-between gap-2 mb-3 pb-2.5 border-b border-slate-800/80">
+        <div className="relative flex-1 min-w-0">
+          <div
+            className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pr-6"
+            role="group"
+            aria-label="Curated historical stories"
+          >
+            <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 shrink-0 hidden sm:inline mr-0.5">
+              Stories
+            </span>
+            {STORY_PRESETS.map((story) => {
+              const isActive = activeStory?.id === story.id;
+              return (
+                <button
+                  key={story.id}
+                  type="button"
+                  aria-pressed={isActive}
+                  onClick={() => {
+                    skipIntro();
+                    onSelectStory(story);
+                  }}
+                  className={
+                    isActive
+                      ? "ui-btn px-2.5 py-1 rounded-full text-[11px] font-semibold bg-sky-400/15 text-sky-300 border border-sky-400/40 whitespace-nowrap shrink-0 cursor-pointer"
+                      : "ui-btn px-2.5 py-1 rounded-full text-[11px] font-medium bg-[#080E1E] text-slate-400 border border-slate-800 hover:text-slate-100 hover:border-slate-700 whitespace-nowrap shrink-0 cursor-pointer"
+                  }
+                >
+                  {story.shortLabel}
+                </button>
+              );
+            })}
+          </div>
+          {/* Right-edge scroll fade hint on narrow screens */}
+          <div
+            className="pointer-events-none absolute right-0 top-0 bottom-0 w-7 bg-gradient-to-l from-[#0F172A] to-transparent sm:hidden"
+            aria-hidden="true"
+          />
         </div>
 
-        {/* Permanent Normal Chart <-> Humanity Curve Toggle */}
-        <div
-          className="inline-flex p-0.5 rounded-xl bg-[#080E1E] border border-slate-800 shrink-0"
-          role="group"
-          aria-label="Compare normal linear chart vs Humanity Curve log scale"
-        >
+        <div className="flex items-center gap-1.5 shrink-0">
+          {/* See it as a post toggle */}
           <button
             type="button"
-            aria-pressed={viewScale === "linear"}
-            onClick={() => handleToggleScaleMode("linear")}
+            aria-pressed={postPreviewMode}
+            disabled={activeTrends.length === 0}
+            onClick={() => {
+              skipIntro();
+              setPostPreviewMode((m) => !m);
+            }}
             className={
-              viewScale === "linear"
-                ? "ui-btn px-2 py-1 rounded-lg text-[11px] font-semibold bg-rose-500/20 text-rose-300 cursor-pointer whitespace-nowrap"
-                : "ui-btn px-2 py-1 rounded-lg text-[11px] font-medium text-slate-400 hover:text-slate-100 cursor-pointer whitespace-nowrap"
+              postPreviewMode
+                ? "hidden sm:inline-flex ui-btn items-center gap-1 px-2.5 py-1 rounded-xl text-[11px] font-semibold bg-indigo-500/20 text-indigo-300 border border-indigo-400/40 cursor-pointer whitespace-nowrap"
+                : "hidden sm:inline-flex ui-btn items-center gap-1 px-2.5 py-1 rounded-xl text-[11px] font-medium bg-[#080E1E] text-slate-400 border border-slate-800 hover:text-slate-100 cursor-pointer whitespace-nowrap"
             }
-            title="See how this looks on a normal linear chart"
+            title="Preview how this story looks as a social feed post"
           >
-            Normal
+            <span>{postPreviewMode ? "Interactive chart" : "See as post"}</span>
           </button>
-          <button
-            type="button"
-            aria-pressed={viewScale === "log"}
-            onClick={() => handleToggleScaleMode("log")}
-            className={
-              viewScale === "log"
-                ? "ui-btn px-2 py-1 rounded-lg text-[11px] font-semibold bg-sky-400/20 text-sky-300 cursor-pointer whitespace-nowrap"
-                : "ui-btn px-2 py-1 rounded-lg text-[11px] font-medium text-slate-400 hover:text-slate-100 cursor-pointer whitespace-nowrap"
-            }
-            title="View on Humanity Curve's fair logarithmic scale"
+
+          {/* Permanent Normal Chart <-> Humanity Curve Toggle */}
+          <div
+            className="inline-flex p-0.5 rounded-xl bg-[#080E1E] border border-slate-800 shrink-0"
+            role="group"
+            aria-label="Compare normal linear chart vs Humanity Curve log scale"
           >
-            Log Curve
-          </button>
+            <button
+              type="button"
+              aria-pressed={viewScale === "linear" && !postPreviewMode}
+              onClick={() => {
+                setPostPreviewMode(false);
+                handleToggleScaleMode("linear");
+              }}
+              className={
+                viewScale === "linear" && !postPreviewMode
+                  ? "ui-btn px-2 py-1 rounded-lg text-[11px] font-semibold bg-rose-500/20 text-rose-300 cursor-pointer whitespace-nowrap"
+                  : "ui-btn px-2 py-1 rounded-lg text-[11px] font-medium text-slate-400 hover:text-slate-100 cursor-pointer whitespace-nowrap"
+              }
+              title="See how this looks on a normal linear chart"
+            >
+              Normal
+            </button>
+            <button
+              type="button"
+              aria-pressed={viewScale === "log" && !postPreviewMode}
+              onClick={() => {
+                setPostPreviewMode(false);
+                handleToggleScaleMode("log");
+              }}
+              className={
+                viewScale === "log" && !postPreviewMode
+                  ? "ui-btn px-2 py-1 rounded-lg text-[11px] font-semibold bg-sky-400/20 text-sky-300 cursor-pointer whitespace-nowrap"
+                  : "ui-btn px-2 py-1 rounded-lg text-[11px] font-medium text-slate-400 hover:text-slate-100 cursor-pointer whitespace-nowrap"
+              }
+              title="View on Humanity Curve's fair logarithmic scale"
+            >
+              Log Curve
+            </button>
+          </div>
         </div>
       </div>
 
-      {/* Unified Chart Card Header: Plain-Language Headline + Desktop Controls / Mobile Adjust + Share */}
-      <div className="flex items-start justify-between gap-2.5 mb-2.5 sm:mb-3">
+      {/* Unified Story Header (Hook + Headline + Frame Line, WYSIWYG with Card) + Primary Share CTA */}
+      <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-2.5 mb-2.5 sm:mb-3">
         <div className="min-w-0 flex-1">
-          <h2 className="text-[15px] sm:text-lg font-semibold text-slate-50 leading-snug">
-            {chartHeading}
-          </h2>
-          <p className="text-[11px] sm:text-xs text-slate-400 mt-0.5 leading-snug">
-            {chartSubheading}
+          <div className="flex items-start justify-between gap-2">
+            <h2 className="text-[16px] sm:text-[19px] font-bold text-slate-50 leading-snug tracking-tight">
+              {chartHook}
+            </h2>
+            {/* Mobile Compact Adjust Button (<768px; big Share CTA sits in fixed bottom bar) */}
+            <button
+              type="button"
+              onClick={() => setAdjustOpen(true)}
+              className="md:hidden ui-btn inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-medium bg-slate-800/90 border border-slate-700 text-slate-200 hover:bg-slate-800 cursor-pointer whitespace-nowrap shrink-0"
+              aria-label="Adjust chart scale, window, and export"
+            >
+              <svg
+                width="12"
+                height="12"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <line x1="4" y1="21" x2="4" y2="14" />
+                <line x1="4" y1="10" x2="4" y2="3" />
+                <line x1="12" y1="21" x2="12" y2="12" />
+                <line x1="12" y1="8" x2="12" y2="3" />
+                <line x1="20" y1="21" x2="20" y2="16" />
+                <line x1="20" y1="12" x2="20" y2="3" />
+                <line x1="1" y1="14" x2="7" y2="14" />
+                <line x1="9" y1="8" x2="15" y2="8" />
+                <line x1="17" y1="16" x2="23" y2="16" />
+              </svg>
+              <span>Adjust</span>
+            </button>
+          </div>
+          <p className="text-xs sm:text-[13px] text-slate-300 mt-0.5 leading-snug">
+            {chartHeadline}
+          </p>
+          <p className="hidden sm:block text-[11px] text-slate-500 mt-0.5 leading-snug">
+            {chartFrameLine}
           </p>
         </div>
 
-        {/* Mobile Compact Actions (<768px): Adjust drawer + Share */}
-        <div className="flex md:hidden items-center gap-1.5 shrink-0 pt-0.5">
-          <button
-            type="button"
-            onClick={() => setAdjustOpen(true)}
-            className="ui-btn inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-medium bg-slate-800/90 border border-slate-700 text-slate-200 hover:bg-slate-800 cursor-pointer whitespace-nowrap"
-            aria-label="Adjust chart scale, window, and export"
-          >
-            <svg
-              width="12"
-              height="12"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <line x1="4" y1="21" x2="4" y2="14" />
-              <line x1="4" y1="10" x2="4" y2="3" />
-              <line x1="12" y1="21" x2="12" y2="12" />
-              <line x1="12" y1="8" x2="12" y2="3" />
-              <line x1="20" y1="21" x2="20" y2="16" />
-              <line x1="20" y1="12" x2="20" y2="3" />
-              <line x1="1" y1="14" x2="7" y2="14" />
-              <line x1="9" y1="8" x2="15" y2="8" />
-              <line x1="17" y1="16" x2="23" y2="16" />
-            </svg>
-            <span>Adjust</span>
-          </button>
-
-          <button
-            type="button"
-            disabled={activeTrends.length === 0}
-            onClick={() => setShareOpen(true)}
-            className="ui-btn inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-semibold bg-slate-100 text-slate-950 hover:bg-white disabled:opacity-40 cursor-pointer whitespace-nowrap"
-            aria-label="Share graph"
-          >
-            <svg
-              width="12"
-              height="12"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <circle cx="18" cy="5" r="3" />
-              <circle cx="6" cy="12" r="3" />
-              <circle cx="18" cy="19" r="3" />
-              <line x1="8.59" y1="13.51" x2="15.42" y2="17.49" />
-              <line x1="15.41" y1="6.51" x2="8.59" y2="10.49" />
-            </svg>
-            <span>Share</span>
-          </button>
-        </div>
-
-        {/* Desktop Inline Controls (>=768px) */}
+        {/* Desktop Inline Controls (>=768px) with Prominent Primary Share CTA */}
         <div className="hidden md:flex flex-wrap items-center justify-end gap-1.5 shrink-0">
           {/* Y-Axis Mode Segmented Control */}
           <div
@@ -787,7 +839,7 @@ export function LogChartSVG({
             </div>
           )}
 
-          {/* Share Button */}
+          {/* Primary Share CTA */}
           <button
             type="button"
             disabled={activeTrends.length === 0}
@@ -796,16 +848,16 @@ export function LogChartSVG({
               setRatioOpen(false);
               setShareOpen(true);
             }}
-            className="ui-btn inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-semibold bg-slate-100 text-slate-950 hover:bg-white disabled:opacity-40 cursor-pointer whitespace-nowrap shadow-xs"
-            title="Share graph image and draft post to X, LinkedIn, or Instagram"
+            className="ui-btn inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-sky-400 text-slate-950 hover:bg-sky-300 disabled:opacity-40 cursor-pointer whitespace-nowrap shadow-md shadow-sky-500/20"
+            title="Share branded Story Card and draft post to X, LinkedIn, Instagram, or Threads"
           >
             <svg
-              width="12"
-              height="12"
+              width="14"
+              height="14"
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
-              strokeWidth="2.2"
+              strokeWidth="2.4"
               strokeLinecap="round"
               strokeLinejoin="round"
               aria-hidden="true"
@@ -816,7 +868,7 @@ export function LogChartSVG({
               <line x1="8.59" y1="13.51" x2="15.42" y2="17.49" />
               <line x1="15.41" y1="6.51" x2="8.59" y2="10.49" />
             </svg>
-            <span>Share</span>
+            <span>Share Card</span>
           </button>
 
           {/* Export Menu */}
@@ -889,7 +941,45 @@ export function LogChartSVG({
         </div>
       )}
 
-      {/* Chart SVG Wrapper */}
+      {/* Inline "See as post" WYSIWYG Preview OR Interactive Chart SVG Wrapper */}
+      {postPreviewMode && activeTrends.length > 0 ? (
+        <div className="space-y-3 py-1">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="inline-flex p-0.5 rounded-lg bg-[#080E1E] border border-slate-800 gap-0.5">
+              {(["portrait", "story", "landscape", "square"] as const).map(
+                (fmt) => (
+                  <button
+                    key={fmt}
+                    type="button"
+                    onClick={() => setPostPreviewFormat(fmt)}
+                    className={
+                      postPreviewFormat === fmt
+                        ? "px-2.5 py-1 rounded-md text-[11px] font-semibold bg-sky-400 text-slate-950 cursor-pointer"
+                        : "px-2.5 py-1 rounded-md text-[11px] font-medium text-slate-400 hover:text-slate-100 cursor-pointer"
+                    }
+                  >
+                    {SHARE_FORMAT_SPECS[fmt].shortLabel}
+                  </button>
+                )
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => setShareOpen(true)}
+              className="ui-btn px-3 py-1 rounded-lg text-xs font-bold bg-sky-400 text-slate-950 hover:bg-sky-300 cursor-pointer"
+            >
+              Open Share Options →
+            </button>
+          </div>
+          <StoryCardPreview
+            story={currentStory}
+            trends={allTrends}
+            format={postPreviewFormat}
+            platform="x"
+            className="min-h-[380px]"
+          />
+        </div>
+      ) : (
       <div
         ref={wrapperRef}
         className="relative w-full outline-none rounded-xl focus:ring-2 focus:ring-blue-500/30 min-h-[300px] sm:min-h-[460px]"
@@ -1542,6 +1632,7 @@ export function LogChartSVG({
           )}
         </div>
       </div>
+      )}
 
       {/* Inline Single-Row Time Axis Controls (Desktop >=768px; mobile uses Adjust sheet) */}
       <div className="hidden md:flex mt-3 px-3 py-2 rounded-xl bg-[#0B1221] border border-slate-800/90 flex-wrap items-center justify-between gap-3">
@@ -1975,15 +2066,50 @@ export function LogChartSVG({
         </div>
       )}
 
+      {/* Fixed Mobile Bottom CTA Bar (<768px): Prominent 1-Tap Native Share + Formats */}
+      {!hoveredPoint && activeTrends.length > 0 && (
+        <div className="fixed inset-x-0 bottom-0 z-30 md:hidden px-3 py-2.5 bg-[#070C18]/92 backdrop-blur-md border-t border-slate-800 flex items-center gap-2">
+          <button
+            type="button"
+            disabled={mobileSharing}
+            onClick={() => void handleInstantMobileShare()}
+            className="ui-btn flex-1 inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl text-sm font-bold bg-sky-400 text-slate-950 hover:bg-sky-300 shadow-lg shadow-sky-500/20 disabled:opacity-60 cursor-pointer"
+          >
+            <svg
+              width="15"
+              height="15"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.4"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <circle cx="18" cy="5" r="3" />
+              <circle cx="6" cy="12" r="3" />
+              <circle cx="18" cy="19" r="3" />
+              <line x1="8.59" y1="13.51" x2="15.42" y2="17.49" />
+              <line x1="15.41" y1="6.51" x2="8.59" y2="10.49" />
+            </svg>
+            <span>{mobileSharing ? "Preparing 4:5 card…" : "Share this chart"}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setShareOpen(true)}
+            className="ui-btn px-3.5 py-2.5 rounded-xl text-xs font-semibold bg-slate-800 border border-slate-700 text-slate-200 hover:bg-slate-700 cursor-pointer shrink-0"
+          >
+            Formats
+          </button>
+        </div>
+      )}
+
       <ShareModal
         open={shareOpen}
         onClose={() => setShareOpen(false)}
-        svgEl={svgRef.current}
-        activeTrends={activeTrends}
-        heading={chartHeading}
-        subheading={chartSubheading}
-        yMode={yMode}
-        windowLabel={windowLabel}
+        story={currentStory}
+        trends={allTrends}
+        initialFormat={postPreviewFormat}
       />
     </div>
   );

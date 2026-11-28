@@ -1,13 +1,30 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   cloneBuiltinTrends,
   getTimeWindow,
   resolveLuminousColor,
 } from "../data/builtinTrends";
-import { findMatchingStory, type StoryPreset } from "../data/stories";
-import type { AxisMode, RawTrendInput, TimeWindowId, Trend } from "../types/trend";
+import {
+  buildActiveStory,
+  findMatchingStory,
+  getStoryPresetById,
+  type StoryPreset,
+} from "../data/stories";
+import type {
+  AxisMode,
+  RawTrendInput,
+  Story,
+  StoryTheme,
+  TimeWindowId,
+  Trend,
+} from "../types/trend";
 import { MAX_PINNED_RAILS } from "../utils/scales";
 import { sanitizeTrendInput } from "../utils/trendSanitizer";
+import {
+  decodeViewFromUrl,
+  encodeStoryQuery,
+  type DecodedUrlView,
+} from "../utils/urlState";
 
 function resolvePinnedTrendIds(
   activeTrends: Trend[],
@@ -33,24 +50,75 @@ function getStoredAdminToken(): string {
   }
 }
 
+function getInitialUrlState(): DecodedUrlView | null {
+  if (typeof window === "undefined") return null;
+  return decodeViewFromUrl(window.location.pathname, window.location.search);
+}
+
 export function useTrendsStore() {
-  const [trends, setTrends] = useState<Trend[]>(cloneBuiltinTrends);
+  const initialUrlRef = useRef<DecodedUrlView | null>(getInitialUrlState());
+  const initialPreset = initialUrlRef.current?.presetId
+    ? getStoryPresetById(initialUrlRef.current.presetId)
+    : null;
+
+  const [trends, setTrends] = useState<Trend[]>(() => {
+    const base = cloneBuiltinTrends();
+    const init = initialUrlRef.current;
+    const targetIds = init?.trendIds ?? initialPreset?.trendIds;
+    if (targetIds && targetIds.length > 0) {
+      const set = new Set(targetIds);
+      return base.map((t) => ({ ...t, active: set.has(t.id) }));
+    }
+    return base;
+  });
+
   const [dbSource, setDbSource] = useState<"loading" | "supabase" | "fallback">(
     "loading"
   );
   const [dbWarning, setDbWarning] = useState<string | null>(null);
   const [adminToken] = useState<string>(getStoredAdminToken);
 
-  const [yMode, setYMode] = useState<AxisMode>("multi");
-  const [pinnedTrendIds, setPinnedTrendIds] = useState<string[]>([
-    "weapon_power",
-    "global_population",
-  ]);
-  const [yRatio, setYRatio] = useState<number>(1.0);
-  const [p, setP] = useState<number>(0.55);
-  const [timeWindow, setTimeWindow] = useState<TimeWindowId>("full");
+  const [yMode, setYMode] = useState<AxisMode>(
+    () => initialUrlRef.current?.yMode ?? initialPreset?.yMode ?? "multi"
+  );
+  const [pinnedTrendIds, setPinnedTrendIds] = useState<string[]>(() => {
+    if (initialUrlRef.current?.pinnedTrendIds?.length) {
+      return initialUrlRef.current.pinnedTrendIds;
+    }
+    if (initialPreset?.pinnedTrendIds?.length) {
+      return [...initialPreset.pinnedTrendIds];
+    }
+    return ["weapon_power", "global_population"];
+  });
+  const [yRatio, setYRatio] = useState<number>(
+    () => initialUrlRef.current?.yRatio ?? initialPreset?.yRatio ?? 1.0
+  );
+  const [p, setP] = useState<number>(
+    () => initialUrlRef.current?.p ?? initialPreset?.p ?? 0.55
+  );
+  const [timeWindow, setTimeWindow] = useState<TimeWindowId>(
+    () => initialUrlRef.current?.timeWindow ?? initialPreset?.timeWindow ?? "full"
+  );
+  const [yOffsets, setYOffsets] = useState<Record<string, number>>(
+    () => initialUrlRef.current?.yOffsets ?? {}
+  );
+  const [customHook, setCustomHook] = useState<string | null>(
+    () => initialUrlRef.current?.hook ?? null
+  );
+  const [customHeadline, setCustomHeadline] = useState<string | null>(
+    () => initialUrlRef.current?.headline ?? null
+  );
+  const [theme, setTheme] = useState<StoryTheme>(
+    () => initialUrlRef.current?.theme ?? "dark"
+  );
+  const [showCredit, setShowCredit] = useState<boolean>(
+    () => initialUrlRef.current?.showCredit ?? true
+  );
+  const [hasUserNavigated, setHasUserNavigated] = useState<boolean>(() =>
+    Boolean(initialUrlRef.current)
+  );
 
-  // Hydrate shared trend library from Supabase backend on mount
+  // Hydrate shared trend library from Supabase backend on mount (preserving URL-requested active IDs!)
   useEffect(() => {
     let cancelled = false;
     fetch("/api/trends")
@@ -65,12 +133,27 @@ export function useTrendsStore() {
         ) => {
           if (cancelled || !data) return;
           if (Array.isArray(data.trends) && data.trends.length > 0) {
-            setTrends(
-              data.trends.map((t) => ({
+            const init = initialUrlRef.current;
+            const urlPreset = init?.presetId
+              ? getStoryPresetById(init.presetId)
+              : null;
+            const requestedIds = init?.trendIds ?? urlPreset?.trendIds;
+            const requestedSet = requestedIds ? new Set(requestedIds) : null;
+
+            setTrends((prev) => {
+              const prevActive = new Set(
+                prev.filter((t) => t.active).map((t) => t.id)
+              );
+              return data.trends!.map((t) => ({
                 ...t,
                 color: resolveLuminousColor(t.color),
-              }))
-            );
+                active: requestedSet
+                  ? requestedSet.has(t.id)
+                  : prevActive.size > 0
+                    ? prevActive.has(t.id)
+                    : t.active,
+              }));
+            });
           }
           setDbSource(data.source === "supabase" ? "supabase" : "fallback");
           setDbWarning(data.warning ?? null);
@@ -89,7 +172,7 @@ export function useTrendsStore() {
 
   const activeTrends = useMemo(() => trends.filter((t) => t.active), [trends]);
   const timeWindowOption = useMemo(() => getTimeWindow(timeWindow), [timeWindow]);
-  const activeStory = useMemo(
+  const activeStoryPreset = useMemo(
     () => findMatchingStory(activeTrends, timeWindow, yMode),
     [activeTrends, timeWindow, yMode]
   );
@@ -99,7 +182,54 @@ export function useTrendsStore() {
     [activeTrends, pinnedTrendIds]
   );
 
+  const currentStory: Story = useMemo(
+    () =>
+      buildActiveStory({
+        activeTrends,
+        pinnedTrendIds: resolvedPinnedIds,
+        yOffsets,
+        timeWindow,
+        yMode,
+        yRatio,
+        p,
+        matchedStory: activeStoryPreset,
+        customHook,
+        customHeadline,
+        theme,
+        showCredit,
+      }),
+    [
+      activeTrends,
+      resolvedPinnedIds,
+      yOffsets,
+      timeWindow,
+      yMode,
+      yRatio,
+      p,
+      activeStoryPreset,
+      customHook,
+      customHeadline,
+      theme,
+      showCredit,
+    ]
+  );
+
+  // Sync view state quietly to URL via history.replaceState once user interacts or opened a share link
+  useEffect(() => {
+    if (typeof window === "undefined" || !hasUserNavigated) return;
+    if (window.location.pathname.startsWith("/stories")) return;
+    const qs = encodeStoryQuery(currentStory);
+    const nextUrl = `/${qs}`;
+    const curUrl = `${window.location.pathname}${window.location.search}`;
+    if (curUrl !== nextUrl) {
+      window.history.replaceState(null, "", nextUrl);
+    }
+  }, [currentStory, hasUserNavigated]);
+
   const toggleTrend = useCallback((id: string) => {
+    setHasUserNavigated(true);
+    setCustomHook(null);
+    setCustomHeadline(null);
     setTrends((prev) =>
       prev.map((t) => (t.id === id ? { ...t, active: !t.active } : t))
     );
@@ -107,26 +237,34 @@ export function useTrendsStore() {
 
   const togglePinScale = useCallback(
     (id: string) => {
+      setHasUserNavigated(true);
       setPinnedTrendIds((prev) => {
         const current = resolvePinnedTrendIds(activeTrends, prev);
         if (current.includes(id)) {
-          // Always keep at least 1 pinned rail when trends are active
           if (current.length <= 1) return current;
           return current.filter((x) => x !== id);
         }
         if (current.length < MAX_PINNED_RAILS) {
           return [...current, id];
         }
-        // Replace the last slot so pinning a new scale is always 1-click
         return [...current.slice(0, MAX_PINNED_RAILS - 1), id];
       });
     },
     [activeTrends]
   );
 
+  const shiftTrendOffset = useCallback((id: string, deltaDecades: number) => {
+    setHasUserNavigated(true);
+    setYOffsets((prev) => {
+      const next = Math.max(-10, Math.min(10, (prev[id] ?? 0) + deltaDecades));
+      return { ...prev, [id]: next };
+    });
+  }, []);
+
   const removeCustomTrend = useCallback(
     (id: string) => {
       if (!adminToken) return;
+      setHasUserNavigated(true);
       setTrends((prev) => prev.filter((t) => t.id !== id));
       setPinnedTrendIds((prev) => prev.filter((x) => x !== id));
       fetch(`/api/trends?id=${encodeURIComponent(id)}`, {
@@ -143,6 +281,9 @@ export function useTrendsStore() {
 
   const addAiTrend = useCallback(
     (payload: Trend | RawTrendInput): Trend => {
+      setHasUserNavigated(true);
+      setCustomHook(null);
+      setCustomHeadline(null);
       const created: Trend =
         "id" in payload && typeof payload.id === "string"
           ? {
@@ -162,7 +303,6 @@ export function useTrendsStore() {
         return [...prev, created];
       });
 
-      // Auto-pin the newly researched trend if fewer than 3 scales are pinned
       setPinnedTrendIds((prev) => {
         if (prev.includes(created.id)) return prev;
         if (prev.length < MAX_PINNED_RAILS) return [...prev, created.id];
@@ -175,13 +315,19 @@ export function useTrendsStore() {
   );
 
   const activateExistingTrend = useCallback((existing: Trend): Trend => {
+    setHasUserNavigated(true);
+    setCustomHook(null);
+    setCustomHeadline(null);
     setTrends((prev) => {
       if (prev.some((t) => t.id === existing.id)) {
         return prev.map((t) =>
           t.id === existing.id ? { ...t, active: true } : t
         );
       }
-      return [...prev, { ...existing, active: true }];
+      return [
+        ...prev,
+        { ...existing, color: resolveLuminousColor(existing.color), active: true },
+      ];
     });
     setPinnedTrendIds((prev) => {
       if (prev.includes(existing.id)) return prev;
@@ -191,7 +337,8 @@ export function useTrendsStore() {
     return { ...existing, active: true };
   }, []);
 
-  const applyStoryPreset = useCallback((story: StoryPreset) => {
+  const applyStoryPreset = useCallback((story: StoryPreset | Story) => {
+    setHasUserNavigated(true);
     const targetSet = new Set(story.trendIds);
     setTrends((prev) =>
       prev.map((t) => ({
@@ -202,11 +349,16 @@ export function useTrendsStore() {
     setPinnedTrendIds([...story.pinnedTrendIds]);
     setTimeWindow(story.timeWindow);
     setYMode(story.yMode);
-    setYRatio(1.0);
+    setYRatio(story.yRatio ?? 1.0);
     setP(story.p);
+    setYOffsets({ ...(story.yOffsets ?? {}) });
+    setCustomHook(story.presetId ? null : story.hook);
+    setCustomHeadline(story.presetId ? null : story.headline);
+    if (story.theme) setTheme(story.theme);
   }, []);
 
   const resetView = useCallback(() => {
+    setHasUserNavigated(true);
     setTrends((prev) =>
       prev.map((t) => ({
         ...t,
@@ -218,6 +370,11 @@ export function useTrendsStore() {
     setYRatio(1.0);
     setP(0.55);
     setTimeWindow("full");
+    setYOffsets({});
+    setCustomHook(null);
+    setCustomHeadline(null);
+    setTheme("dark");
+    setShowCredit(true);
   }, []);
 
   return {
@@ -227,17 +384,48 @@ export function useTrendsStore() {
     dbWarning,
     isAdmin: Boolean(adminToken),
     yMode,
-    setYMode,
+    setYMode: (m: AxisMode) => {
+      setHasUserNavigated(true);
+      setYMode(m);
+    },
     pinnedTrendIds: resolvedPinnedIds,
+    setPinnedTrendIds: (ids: string[]) => {
+      setHasUserNavigated(true);
+      setPinnedTrendIds(ids);
+    },
     togglePinScale,
     yRatio,
-    setYRatio,
+    setYRatio: (r: number) => {
+      setHasUserNavigated(true);
+      setYRatio(r);
+    },
     p,
-    setP,
+    setP: (val: number) => {
+      setHasUserNavigated(true);
+      setP(val);
+    },
     timeWindow,
-    setTimeWindow,
+    setTimeWindow: (w: TimeWindowId) => {
+      setHasUserNavigated(true);
+      setTimeWindow(w);
+    },
+    yOffsets,
+    setYOffsets: (off: Record<string, number>) => {
+      setHasUserNavigated(true);
+      setYOffsets(off);
+    },
+    shiftTrendOffset,
+    customHook,
+    setCustomHook,
+    customHeadline,
+    setCustomHeadline,
+    theme,
+    setTheme,
+    showCredit,
+    setShowCredit,
     timeWindowOption,
-    activeStory,
+    activeStory: activeStoryPreset,
+    currentStory,
     applyStoryPreset,
     toggleTrend,
     removeCustomTrend,

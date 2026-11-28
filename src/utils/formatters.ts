@@ -38,10 +38,18 @@ export function formatValueHuman(val: number, shortUnit?: string): string {
 }
 
 /**
- * Compact endpoint badge formatting for narrow mobile viewports (e.g. "8.2B", "2.1×10¹⁷ J").
+ * Compact endpoint badge formatting for narrow mobile viewports (keeps short units visible).
  */
 export function formatCompactEndpoint(val: number, shortUnit?: string): string {
-  const u = shortUnit && shortUnit.length <= 2 ? ` ${shortUnit}` : "";
+  const unitAlias =
+    shortUnit === "people"
+      ? "ppl"
+      : shortUnit === "animals"
+        ? "anm"
+        : shortUnit && shortUnit.length <= 4
+          ? shortUnit
+          : "";
+  const u = unitAlias ? ` ${unitAlias}` : "";
   if (val === 0) return `0${u}`;
   const abs = Math.abs(val);
   if (abs < 0.01) return `${val.toExponential(0)}${u}`;

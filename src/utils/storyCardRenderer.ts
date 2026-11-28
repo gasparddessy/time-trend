@@ -1,0 +1,942 @@
+import { getTimeWindow } from "../data/builtinTrends";
+import type {
+  ChartLayout,
+  RenderedPoint,
+  ShareFormat,
+  SharePlatform,
+  Story,
+  Trend,
+} from "../types/trend";
+import { APP_DISPLAY_DOMAIN } from "./urlState";
+import {
+  computeChartCallouts,
+  computeEndpointBadges,
+  computeXAxisTicks,
+  computeYScales,
+  xScale,
+} from "./scales";
+
+export interface FormatSpec {
+  id: ShareFormat;
+  label: string;
+  shortLabel: string;
+  width: number;
+  height: number;
+  maxRails: number;
+  maxCallouts: number;
+}
+
+export const SHARE_FORMAT_SPECS: Record<ShareFormat, FormatSpec> = {
+  portrait: {
+    id: "portrait",
+    label: "Portrait 4:5 (Feeds)",
+    shortLabel: "4:5 Feed",
+    width: 1080,
+    height: 1350,
+    maxRails: 2,
+    maxCallouts: 4,
+  },
+  story: {
+    id: "story",
+    label: "Story 9:16 (Reels/TikTok)",
+    shortLabel: "9:16 Story",
+    width: 1080,
+    height: 1920,
+    maxRails: 2,
+    maxCallouts: 4,
+  },
+  landscape: {
+    id: "landscape",
+    label: "Landscape 16:9 (X/Slides)",
+    shortLabel: "16:9 Wide",
+    width: 1200,
+    height: 675,
+    maxRails: 2,
+    maxCallouts: 4,
+  },
+  square: {
+    id: "square",
+    label: "Square 1:1",
+    shortLabel: "1:1 Square",
+    width: 1080,
+    height: 1080,
+    maxRails: 2,
+    maxCallouts: 4,
+  },
+  og: {
+    id: "og",
+    label: "Link Preview (1200×630)",
+    shortLabel: "OG Preview",
+    width: 1200,
+    height: 630,
+    maxRails: 2,
+    maxCallouts: 3,
+  },
+};
+
+const SUP_TO_ASCII: Record<string, string> = {
+  "⁰": "0",
+  "¹": "1",
+  "²": "2",
+  "³": "3",
+  "⁴": "4",
+  "⁵": "5",
+  "⁶": "6",
+  "⁷": "7",
+  "⁸": "8",
+  "⁹": "9",
+  "⁻": "-",
+};
+
+function decodeSup(s: string): string {
+  return s
+    .split("")
+    .map((c) => SUP_TO_ASCII[c] ?? c)
+    .join("");
+}
+
+function drawRoundedRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number
+) {
+  const rr = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + rr, y);
+  ctx.lineTo(x + w - rr, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + rr);
+  ctx.lineTo(x + w, y + h - rr);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - rr, y + h);
+  ctx.lineTo(x + rr, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - rr);
+  ctx.lineTo(x, y + rr);
+  ctx.quadraticCurveTo(x, y, x + rr, y);
+  ctx.closePath();
+}
+
+function wrapTextLines(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxWidth: number,
+  maxLines: number
+): string[] {
+  const words = text.trim().split(/\s+/);
+  const lines: string[] = [];
+  let current = "";
+
+  for (const word of words) {
+    const candidate = current ? `${current} ${word}` : word;
+    if (ctx.measureText(candidate).width <= maxWidth) {
+      current = candidate;
+    } else {
+      if (current) lines.push(current);
+      current = word;
+      if (lines.length === maxLines - 1) {
+        // Put remaining words on the last line and break after loop
+      }
+    }
+  }
+  if (current) lines.push(current);
+
+  if (lines.length <= maxLines) return lines;
+  return lines.slice(0, maxLines);
+}
+
+/**
+ * Draws a numeric label with crisp raised superscripts (e.g. "10¹⁷ J" -> 10 + raised 17 + J).
+ */
+function drawPowerText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  y: number,
+  align: "left" | "right" | "center",
+  fontSize: number,
+  fontWeight: string,
+  fontFamily: string
+) {
+  const parts = text.split(/(10[⁰¹²³⁴⁵⁶⁷⁸⁹⁻]+|10\^-?\d+)/g).filter(Boolean);
+  const segments: Array<{ txt: string; sup: boolean }> = [];
+  for (const part of parts) {
+    if (part.startsWith("10^")) {
+      segments.push({ txt: "10", sup: false });
+      segments.push({ txt: part.slice(3), sup: true });
+    } else if (
+      part.startsWith("10") &&
+      /[⁰¹²³⁴⁵⁶⁷⁸⁹⁻]+$/.test(part.slice(2))
+    ) {
+      segments.push({ txt: "10", sup: false });
+      segments.push({ txt: decodeSup(part.slice(2)), sup: true });
+    } else {
+      segments.push({ txt: part, sup: false });
+    }
+  }
+
+  const supSize = Math.round(fontSize * 0.7);
+  let totalW = 0;
+  for (const seg of segments) {
+    ctx.font = `${fontWeight} ${seg.sup ? supSize : fontSize}px ${fontFamily}`;
+    totalW += ctx.measureText(seg.txt).width;
+  }
+
+  let curX =
+    align === "right" ? x - totalW : align === "center" ? x - totalW / 2 : x;
+
+  ctx.textAlign = "left";
+  for (const seg of segments) {
+    const size = seg.sup ? supSize : fontSize;
+    ctx.font = `${fontWeight} ${size}px ${fontFamily}`;
+    ctx.fillText(seg.txt, curX, seg.sup ? y - fontSize * 0.34 : y);
+    curX += ctx.measureText(seg.txt).width;
+  }
+}
+
+function drawMarker(
+  ctx: CanvasRenderingContext2D,
+  shape: Trend["marker"],
+  cx: number,
+  cy: number,
+  r: number,
+  color: string,
+  coreFill: string
+) {
+  ctx.save();
+  ctx.fillStyle = coreFill;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = Math.max(2.5, r * 0.48);
+
+  if (shape === "diamond") {
+    const d = r * 1.18;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - d);
+    ctx.lineTo(cx + d, cy);
+    ctx.lineTo(cx, cy + d);
+    ctx.lineTo(cx - d, cy);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  } else if (shape === "triangle") {
+    const h = r * 1.25;
+    const w = r * 1.15;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - h);
+    ctx.lineTo(cx + w, cy + h * 0.78);
+    ctx.lineTo(cx - w, cy + h * 0.78);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  } else if (shape === "square") {
+    const s = r * 1.7;
+    drawRoundedRect(ctx, cx - s / 2, cy - s / 2, s, s, 2.5);
+    ctx.fill();
+    ctx.stroke();
+  } else {
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+export interface RenderStoryCardOptions {
+  story: Story;
+  trends: Trend[];
+  format: ShareFormat;
+  platform?: SharePlatform;
+  morphT?: number; // 1 = log (default), 0 = linear (for Phase 6 reveal video!)
+  overrideCaption?: string | null;
+}
+
+/**
+ * Pure format-aware StoryCard canvas renderer.
+ * Never screenshots the on-screen SVG: computes dedicated layout, typography,
+ * and scale coordinates from `src/utils/scales.ts` for every aspect ratio.
+ */
+export function drawStoryCardOnCanvas(
+  canvas: HTMLCanvasElement,
+  opts: RenderStoryCardOptions
+) {
+  const { story, trends, format, platform = "x", overrideCaption } = opts;
+  const spec = SHARE_FORMAT_SPECS[format];
+  const W = spec.width;
+  const H = spec.height;
+  canvas.width = W;
+  canvas.height = H;
+
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("Canvas 2D context unavailable.");
+
+  const isLight = story.theme === "light";
+  const palette = isLight
+    ? {
+        outerTop: "#f1f5f9",
+        outerBottom: "#e2e8f0",
+        cardBg: "#ffffff",
+        cardBorder: "#cbd5e1",
+        textPrimary: "#0f172a",
+        textSecondary: "#475569",
+        textMuted: "#64748b",
+        pillBg: "#f1f5f9",
+        pillBorder: "#cbd5e1",
+        calloutBg: "rgba(255,255,255,0.94)",
+        markerCore: "#ffffff",
+        accent: "#0284c7",
+        cliffFillTop: "rgba(225, 29, 72, 0.12)",
+        cliffFillBottom: "rgba(225, 29, 72, 0.02)",
+        cliffStroke: "#e11d48",
+      }
+    : {
+        outerTop: "#070C18",
+        outerBottom: "#0E172E",
+        cardBg: "#0F172A",
+        cardBorder: "#1E293B",
+        textPrimary: "#F8FAFC",
+        textSecondary: "#CBD5E1",
+        textMuted: "#94A3B8",
+        pillBg: "#1E293B",
+        pillBorder: "#334155",
+        calloutBg: "rgba(7, 12, 24, 0.94)",
+        markerCore: "#0B1221",
+        accent: "#38BDF8",
+        cliffFillTop: "rgba(251, 113, 133, 0.18)",
+        cliffFillBottom: "rgba(251, 113, 133, 0.03)",
+        cliffStroke: "#FB7185",
+      };
+
+  const SANS = "Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+  const MONO = "'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace";
+
+  // 1. Background canvas
+  const bgGrad = ctx.createLinearGradient(0, 0, W, H);
+  bgGrad.addColorStop(0, palette.outerTop);
+  bgGrad.addColorStop(1, palette.outerBottom);
+  ctx.fillStyle = bgGrad;
+  ctx.fillRect(0, 0, W, H);
+
+  // Outer card frame
+  const isStory916 = format === "story";
+  const isWide = format === "landscape" || format === "og";
+  const isOg = format === "og";
+  const outerPadX = isWide ? 24 : 32;
+  const outerPadTop = isStory916 ? 150 : isWide ? 20 : 32;
+  const outerPadBottom = isStory916 ? 190 : isWide ? 20 : 32;
+
+  const cardX = outerPadX;
+  const cardY = outerPadTop;
+  const cardW = W - outerPadX * 2;
+  const cardH = H - outerPadTop - outerPadBottom;
+
+  ctx.save();
+  ctx.shadowColor = isLight ? "rgba(15,23,42,0.08)" : "rgba(0,0,0,0.45)";
+  ctx.shadowBlur = 32;
+  ctx.shadowOffsetY = 12;
+  drawRoundedRect(ctx, cardX, cardY, cardW, cardH, 28);
+  ctx.fillStyle = palette.cardBg;
+  ctx.fill();
+  ctx.restore();
+
+  drawRoundedRect(ctx, cardX, cardY, cardW, cardH, 28);
+  ctx.strokeStyle = palette.cardBorder;
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  const innerPadX = isWide ? 44 : 48;
+  const contentX = cardX + innerPadX;
+  const contentW = cardW - innerPadX * 2;
+
+  // 2. Top Brand Row (compact, always crisp)
+  let cursorY = cardY + (isWide ? 34 : 44);
+  const logoSize = isWide ? 36 : 44;
+
+  drawRoundedRect(ctx, contentX, cursorY, logoSize, logoSize, 11);
+  ctx.fillStyle = isLight ? "#0f172a" : "#070C18";
+  ctx.fill();
+  drawRoundedRect(ctx, contentX, cursorY, logoSize, logoSize, 11);
+  ctx.strokeStyle = isLight ? "#0f172a" : "#334155";
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  ctx.strokeStyle = "#38BDF8";
+  ctx.lineWidth = isWide ? 2.6 : 3.2;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(contentX + logoSize * 0.24, cursorY + logoSize * 0.72);
+  ctx.bezierCurveTo(
+    contentX + logoSize * 0.45,
+    cursorY + logoSize * 0.72,
+    contentX + logoSize * 0.62,
+    cursorY + logoSize * 0.6,
+    contentX + logoSize * 0.76,
+    cursorY + logoSize * 0.25
+  );
+  ctx.stroke();
+  ctx.fillStyle = "#38BDF8";
+  ctx.beginPath();
+  ctx.arc(
+    contentX + logoSize * 0.76,
+    cursorY + logoSize * 0.25,
+    isWide ? 3 : 3.6,
+    0,
+    Math.PI * 2
+  );
+  ctx.fill();
+
+  ctx.textAlign = "left";
+  ctx.fillStyle = palette.textPrimary;
+  ctx.font = `700 ${isWide ? 20 : 24}px ${SANS}`;
+  ctx.fillText("Humanity Curve", contentX + logoSize + 14, cursorY + logoSize * 0.62);
+
+  // Top-right Domain Pill
+  const domainText = APP_DISPLAY_DOMAIN;
+  ctx.font = `600 ${isWide ? 15 : 18}px ${MONO}`;
+  const domW = ctx.measureText(domainText).width + 30;
+  const domH = isWide ? 32 : 38;
+  const domX = contentX + contentW - domW;
+  drawRoundedRect(ctx, domX, cursorY + (logoSize - domH) / 2, domW, domH, domH / 2);
+  ctx.fillStyle = palette.pillBg;
+  ctx.fill();
+  ctx.strokeStyle = palette.pillBorder;
+  ctx.lineWidth = 1.4;
+  ctx.stroke();
+  ctx.fillStyle = palette.accent;
+  ctx.textAlign = "center";
+  ctx.fillText(domainText, domX + domW / 2, cursorY + logoSize * 0.62);
+
+  cursorY += logoSize + (isWide ? 22 : 34);
+
+  // 3. Hook + Headline (never truncated! Wraps cleanly and shrinks if needed)
+  let hookFontSize = isWide ? 34 : format === "story" ? 56 : format === "square" ? 46 : 52;
+  ctx.font = `700 ${hookFontSize}px ${SANS}`;
+  let hookLines = wrapTextLines(ctx, story.hook, contentW, 4);
+  if (hookLines.length > (isWide ? 2 : 3)) {
+    hookFontSize = Math.round(hookFontSize * 0.84);
+    ctx.font = `700 ${hookFontSize}px ${SANS}`;
+    hookLines = wrapTextLines(ctx, story.hook, contentW, isWide ? 2 : 3);
+  }
+
+  ctx.textAlign = "left";
+  ctx.fillStyle = palette.textPrimary;
+  const hookLineH = Math.round(hookFontSize * 1.16);
+  for (const line of hookLines) {
+    cursorY += hookLineH;
+    ctx.fillText(line, contentX, cursorY);
+  }
+
+  if (!isOg && story.headline) {
+    cursorY += isWide ? 10 : 16;
+    const hlFontSize = isWide ? 18 : format === "story" ? 30 : 26;
+    ctx.font = `500 ${hlFontSize}px ${SANS}`;
+    ctx.fillStyle = palette.textSecondary;
+    const hlLines = wrapTextLines(ctx, story.headline, contentW, 2);
+    const hlLineH = Math.round(hlFontSize * 1.28);
+    for (const line of hlLines) {
+      cursorY += hlLineH;
+      ctx.fillText(line, contentX, cursorY);
+    }
+  }
+
+  cursorY += isWide ? 14 : 26;
+
+  // 4. Dedicated Native Chart Layout for This Exact Aspect Ratio
+  const footerH = isOg ? 24 : isWide ? 62 : isStory916 ? 186 : 148;
+  const chartBoxTop = cursorY;
+  const chartBoxBottom = cardY + cardH - footerH;
+  const chartBoxH = Math.max(220, chartBoxBottom - chartBoxTop);
+
+  const activeTrends = story.trendIds
+    .map((id) => trends.find((t) => t.id === id))
+    .filter((t): t is Trend => Boolean(t));
+
+  const timeWin = getTimeWindow(story.timeWindow);
+  const maxYbp = timeWin.maxYbp;
+
+  const pinnedIds =
+    story.pinnedTrendIds.length > 0
+      ? story.pinnedTrendIds.slice(0, spec.maxRails)
+      : activeTrends.slice(0, spec.maxRails).map((t) => t.id);
+
+  const railCount = story.yMode === "multi" ? Math.max(1, pinnedIds.length) : 1;
+  const axisFontSize = isWide ? 16 : 21;
+  const calloutFontSize = isWide ? 15 : 20;
+  const badgeFontSize = isWide ? 15 : 20;
+
+  const railW = isWide ? 84 : 112;
+  const padLeft =
+    railCount === 1
+      ? isWide
+        ? 98
+        : 122
+      : 16 + railCount * railW;
+  const padRight = isWide ? 165 : 196;
+  const padTop = isWide ? 34 : 46;
+  const padBottom = isWide ? 56 : 74;
+
+  const layout: ChartLayout = {
+    width: contentW,
+    height: chartBoxH,
+    padLeft,
+    padRight,
+    padTop,
+    padBottom,
+    railWidth: railW,
+  };
+
+  const ox = contentX;
+  const oy = chartBoxTop;
+  const plotLeft = ox + layout.padLeft;
+  const plotRight = ox + layout.width - layout.padRight;
+  const plotTop = oy + layout.padTop;
+  const plotBottom = oy + layout.height - layout.padBottom;
+  const plotW = plotRight - plotLeft;
+  const plotH = plotBottom - plotTop;
+
+  if (activeTrends.length > 0) {
+    const scales = computeYScales({
+      activeTrends,
+      yMode: story.yMode,
+      pinnedTrendIds: pinnedIds,
+      yRatio: story.yRatio,
+      layout,
+      yOffsets: story.yOffsets,
+      theme: story.theme,
+    });
+
+    const xTicks = computeXAxisTicks(story.p, layout, false, maxYbp);
+
+    // Grid lines
+    for (const tk of scales.gridLines) {
+      ctx.save();
+      ctx.strokeStyle = tk.stroke;
+      ctx.lineWidth = tk.strokeWidth * 1.1;
+      if (tk.dashArray) {
+        ctx.setLineDash([6, 5]);
+      }
+      ctx.beginPath();
+      ctx.moveTo(plotLeft, oy + tk.y);
+      ctx.lineTo(plotRight, oy + tk.y);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Shaded Last 100 Years Cliff Band
+    const rawX100 = xScale(100, story.p, layout, maxYbp);
+    const x100 = Math.max(layout.padLeft, rawX100);
+    const xPres = xScale(1, story.p, layout, maxYbp);
+    const bandW = Math.max(16, xPres - x100);
+
+    const cliffGrad = ctx.createLinearGradient(0, plotTop, 0, plotBottom);
+    cliffGrad.addColorStop(0, palette.cliffFillTop);
+    cliffGrad.addColorStop(1, palette.cliffFillBottom);
+    drawRoundedRect(ctx, ox + x100, plotTop, bandW, plotH, 8);
+    ctx.fillStyle = cliffGrad;
+    ctx.fill();
+
+    if (rawX100 >= layout.padLeft) {
+      ctx.save();
+      ctx.strokeStyle = palette.cliffStroke;
+      ctx.lineWidth = 1.8;
+      ctx.setLineDash([6, 5]);
+      ctx.globalAlpha = 0.75;
+      ctx.beginPath();
+      ctx.moveTo(ox + x100, plotTop);
+      ctx.lineTo(ox + x100, plotBottom);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    ctx.textAlign = bandW < 180 ? "right" : "center";
+    ctx.fillStyle = palette.cliffStroke;
+    ctx.font = `600 ${isWide ? 14 : 18}px ${SANS}`;
+    ctx.fillText(
+      "Last 100 Years",
+      bandW < 180 ? plotRight : ox + x100 + bandW / 2,
+      plotTop - 12
+    );
+
+    // Left Y-Axis Rails or Shared Left Axis
+    if (story.yMode === "multi") {
+      for (const rail of scales.leftRails) {
+        ctx.save();
+        ctx.strokeStyle = rail.color;
+        ctx.globalAlpha = 0.5;
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.moveTo(ox + rail.axisX, oy + rail.railTopY);
+        ctx.lineTo(ox + rail.axisX, oy + rail.railBottomY);
+        ctx.stroke();
+        ctx.restore();
+
+        // Unit label
+        ctx.textAlign = "right";
+        ctx.fillStyle = rail.color;
+        ctx.font = `700 ${axisFontSize - 1}px ${MONO}`;
+        ctx.fillText(
+          rail.shortUnit,
+          ox + rail.axisX - 6,
+          oy + Math.max(layout.padTop - 12, rail.railTopY - 12)
+        );
+
+        let prevLabelY = Infinity;
+        for (const tk of rail.ticks) {
+          if (Math.abs(prevLabelY - tk.y) < axisFontSize * 1.45) continue;
+          prevLabelY = tk.y;
+
+          ctx.strokeStyle = rail.color;
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.moveTo(ox + rail.axisX - 6, oy + tk.y);
+          ctx.lineTo(ox + rail.axisX, oy + tk.y);
+          ctx.stroke();
+
+          ctx.fillStyle = rail.color;
+          drawPowerText(
+            ctx,
+            tk.label,
+            ox + rail.axisX - 10,
+            oy + tk.y + axisFontSize * 0.35,
+            "right",
+            axisFontSize,
+            "600",
+            MONO
+          );
+        }
+      }
+    } else {
+      let prevLabelY = Infinity;
+      for (const tk of scales.sharedAxisTicks) {
+        if (Math.abs(prevLabelY - tk.y) < axisFontSize * 1.45 && !tk.bold) continue;
+        prevLabelY = tk.y;
+        ctx.fillStyle = tk.labelColor;
+        drawPowerText(
+          ctx,
+          tk.label,
+          plotLeft - 14,
+          oy + tk.y + axisFontSize * 0.35,
+          "right",
+          axisFontSize,
+          tk.bold ? "700" : "500",
+          MONO
+        );
+      }
+    }
+
+    // X-Axis ticks (clean single/staggered row, guaranteed non-overlapping at large card font size!)
+    let prevXRight = -Infinity;
+    for (let i = 0; i < xTicks.length; i++) {
+      const tk = xTicks[i];
+      const isLast = tk.label === "Present";
+      const isAnchor = i === 0 || isLast || tk.isHighlight;
+      ctx.font = `${tk.isHighlight || isLast ? "700" : "500"} ${axisFontSize}px ${MONO}`;
+      const halfW = ctx.measureText(tk.label).width / 2;
+      const cx = Math.max(
+        plotLeft + halfW,
+        Math.min(plotRight - halfW, ox + tk.tx)
+      );
+      if (!isAnchor && cx - halfW < prevXRight + 14) continue;
+      if (isAnchor && cx - halfW < prevXRight + 8 && !isLast) continue;
+
+      ctx.strokeStyle = palette.textMuted;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(ox + tk.tx, plotBottom);
+      ctx.lineTo(ox + tk.tx, plotBottom + 7);
+      ctx.stroke();
+
+      ctx.textAlign = "center";
+      ctx.fillStyle = tk.isHighlight
+        ? palette.cliffStroke
+        : isLast
+          ? palette.textPrimary
+          : palette.textMuted;
+      ctx.fillText(tk.label, cx, plotBottom + axisFontSize + 12);
+      prevXRight = cx + halfW;
+    }
+
+    // Project curves & points
+    const seriesPaths = activeTrends.map((trend) => {
+      const yFn = scales.yMapByTrend.get(trend.id);
+      const pts: RenderedPoint[] = trend.points.map((pt, pointIndex) => ({
+        x: xScale(pt.yearsBeforePresent, story.p, layout, maxYbp),
+        y: yFn ? yFn(pt.value) : layout.height - layout.padBottom,
+        trend,
+        pt,
+        trendId: trend.id,
+        pointIndex,
+      }));
+      return { trend, pts };
+    });
+
+    // Draw curves with clipping + subtle luminous glow
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(plotLeft - 12, plotTop - 12, plotW + 24, plotH + 24);
+    ctx.clip();
+
+    for (const { trend, pts } of seriesPaths) {
+      ctx.save();
+      ctx.strokeStyle = trend.color;
+      ctx.lineWidth = isWide ? 4.2 : 5.2;
+      ctx.lineJoin = "round";
+      ctx.lineCap = "round";
+      if (!isLight) {
+        ctx.shadowColor = trend.color;
+        ctx.shadowBlur = 12;
+      }
+      ctx.beginPath();
+      pts.forEach((pt, idx) => {
+        if (idx === 0) ctx.moveTo(ox + pt.x, oy + pt.y);
+        else ctx.lineTo(ox + pt.x, oy + pt.y);
+      });
+      ctx.stroke();
+      ctx.restore();
+
+      for (const pt of pts) {
+        if (pt.pt.yearsBeforePresent > maxYbp * 1.001) continue;
+        drawMarker(
+          ctx,
+          trend.marker,
+          ox + pt.x,
+          oy + pt.y,
+          isWide ? 6 : 7.5,
+          trend.color,
+          palette.markerCore
+        );
+      }
+    }
+    ctx.restore();
+
+    // Direct Milestone Callouts (scaled for card readability >= 20px!)
+    const callouts = computeChartCallouts(seriesPaths, layout, maxYbp, false).slice(
+      0,
+      spec.maxCallouts
+    );
+    const drawnCalloutRects: Array<{ x: number; y: number; w: number; h: number }> = [];
+    for (const c of callouts) {
+      ctx.font = `600 ${calloutFontSize}px ${SANS}`;
+      const textW = ctx.measureText(c.label).width;
+      const pillW = Math.round(textW + 24);
+      const pillH = Math.round(calloutFontSize * 1.7);
+      const px = ox + c.px;
+      const py = oy + c.py;
+
+      const candidateOffsets: Array<[number, number]> = [
+        [-pillW - 14, -pillH / 2],
+        [14, -pillH / 2],
+        [-pillW / 2, -pillH - 14],
+        [14, 12],
+        [-pillW - 14, 12],
+      ];
+
+      for (const [dx, dy] of candidateOffsets) {
+        const bx = Math.max(plotLeft + 6, Math.min(plotRight - pillW - 6, px + dx));
+        const by = Math.max(plotTop + 6, Math.min(plotBottom - pillH - 6, py + dy));
+        const coversSelf =
+          px >= bx - 6 && px <= bx + pillW + 6 && py >= by - 6 && py <= by + pillH + 6;
+        if (coversSelf) continue;
+
+        const collides = drawnCalloutRects.some(
+          (r) =>
+            bx < r.x + r.w + 8 &&
+            bx + pillW + 8 > r.x &&
+            by < r.y + r.h + 8 &&
+            by + pillH + 8 > r.y
+        );
+        if (collides) continue;
+
+        drawnCalloutRects.push({ x: bx, y: by, w: pillW, h: pillH });
+
+        const ax = Math.max(bx + 6, Math.min(bx + pillW - 6, px));
+        const ay = Math.max(by + 6, Math.min(by + pillH - 6, py));
+
+        ctx.save();
+        ctx.strokeStyle = c.color;
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([4, 3]);
+        ctx.globalAlpha = 0.7;
+        ctx.beginPath();
+        ctx.moveTo(px, py);
+        ctx.lineTo(ax, ay);
+        ctx.stroke();
+        ctx.restore();
+
+        drawRoundedRect(ctx, bx, by, pillW, pillH, 9);
+        ctx.fillStyle = palette.calloutBg;
+        ctx.fill();
+        ctx.strokeStyle = c.color;
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+
+        ctx.textAlign = "center";
+        ctx.fillStyle = palette.textPrimary;
+        ctx.font = `600 ${calloutFontSize}px ${SANS}`;
+        ctx.fillText(c.label, bx + pillW / 2, by + pillH * 0.67);
+        break;
+      }
+    }
+
+    // Right-Edge Endpoint Badges (scaled crisp for feed readability)
+    const badges = computeEndpointBadges(
+      activeTrends,
+      scales.yMapByTrend,
+      layout,
+      story.yMode
+    );
+    let lastBadgeY = -Infinity;
+    const minBadgeGap = badgeFontSize * 1.95;
+    for (const badge of badges) {
+      const by = Math.max(
+        plotTop + badgeFontSize,
+        Math.min(plotBottom - badgeFontSize, Math.max(oy + badge.labelY, lastBadgeY + minBadgeGap))
+      );
+      lastBadgeY = by;
+
+      const badgeX = plotRight + 14;
+      const badgeW = Math.max(120, layout.padRight - 20);
+      const badgeH = Math.round(badgeFontSize * 1.75);
+
+      ctx.strokeStyle = badge.color;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(plotRight + 2, oy + badge.rawY);
+      ctx.lineTo(badgeX - 2, by);
+      ctx.stroke();
+
+      drawRoundedRect(ctx, badgeX, by - badgeH / 2, badgeW, badgeH, 10);
+      ctx.fillStyle = palette.calloutBg;
+      ctx.fill();
+      ctx.strokeStyle = badge.color;
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+
+      ctx.fillStyle = badge.color;
+      drawPowerText(
+        ctx,
+        badge.text,
+        badgeX + 12,
+        by + badgeFontSize * 0.34,
+        "left",
+        badgeFontSize,
+        "700",
+        MONO
+      );
+    }
+  }
+
+  // Optional in-card caption pill (used during Phase 6 video recording of the reveal!)
+  if (overrideCaption) {
+    ctx.font = `600 ${isWide ? 18 : 24}px ${SANS}`;
+    const cw = Math.min(contentW - 40, ctx.measureText(overrideCaption).width + 44);
+    const ch = isWide ? 42 : 52;
+    const cx = contentX + (contentW - cw) / 2;
+    const cy = plotTop + 12;
+    drawRoundedRect(ctx, cx, cy, cw, ch, ch / 2);
+    ctx.fillStyle = "rgba(7, 12, 24, 0.92)";
+    ctx.fill();
+    ctx.strokeStyle = "#38BDF8";
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#F8FAFC";
+    ctx.fillText(overrideCaption, cx + cw / 2, cy + ch * 0.65);
+  }
+
+  // 5. Footer (Legend + Frame Line + Author Credit; omitted on minimal OG link preview)
+  if (!isOg) {
+    const footerTop = cardY + cardH - footerH;
+    ctx.strokeStyle = palette.cardBorder;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(contentX, footerTop);
+    ctx.lineTo(contentX + contentW, footerTop);
+    ctx.stroke();
+
+    // Legend row
+    let lx = contentX;
+    const ly = footerTop + (isWide ? 36 : 42);
+    const legSize = isWide ? 15 : 21;
+    ctx.font = `600 ${legSize}px ${SANS}`;
+    for (const t of activeTrends.slice(0, 3)) {
+      const first = Math.max(1e-12, t.points[0].value);
+      const last = Math.max(1e-12, t.points[t.points.length - 1].value);
+      const oom = Math.log10(last / first);
+      const txt = `${t.name} (+${Math.abs(oom).toFixed(1)} OoM)`;
+      const tw = ctx.measureText(txt).width;
+      if (isWide && lx + tw + 26 > contentX + contentW - 310) break;
+      if (!isWide && lx + tw + 26 > contentX + contentW) break;
+
+      ctx.fillStyle = t.color;
+      ctx.beginPath();
+      ctx.arc(lx + 7, ly - legSize * 0.3, 6.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.textAlign = "left";
+      ctx.fillStyle = palette.textSecondary;
+      ctx.fillText(txt, lx + 20, ly);
+      lx += tw + 38;
+    }
+
+    // Credit line (X & Threads -> @GaspardBelgium; elsewhere -> Gaspard Dessy; never Portcities on card)
+    const creditText = story.showCredit
+      ? platform === "x" || platform === "threads"
+        ? `${APP_DISPLAY_DOMAIN} · by @GaspardBelgium`
+        : `${APP_DISPLAY_DOMAIN} · by Gaspard Dessy`
+      : APP_DISPLAY_DOMAIN;
+
+    if (isWide) {
+      ctx.textAlign = "right";
+      ctx.fillStyle = palette.textMuted;
+      ctx.font = `600 15px ${MONO}`;
+      ctx.fillText(creditText, contentX + contentW, ly);
+    } else {
+      // Frame line + credit stacked cleanly on Portrait / Square / Story
+      const shiftedNote = Object.values(story.yOffsets).some((v) => v !== 0)
+        ? " (curves vertically aligned)"
+        : "";
+      ctx.textAlign = "left";
+      ctx.fillStyle = palette.textMuted;
+      ctx.font = `500 ${isStory916 ? 21 : 18}px ${SANS}`;
+      const frameLines = wrapTextLines(
+        ctx,
+        `${story.frameLine}${shiftedNote}`,
+        contentW,
+        2
+      );
+      let fy = ly + (isStory916 ? 38 : 34);
+      for (const fl of frameLines) {
+        ctx.fillText(fl, contentX, fy);
+        fy += isStory916 ? 28 : 24;
+      }
+
+      ctx.textAlign = "right";
+      ctx.fillStyle = palette.accent;
+      ctx.font = `600 ${isStory916 ? 22 : 19}px ${MONO}`;
+      ctx.fillText(creditText, contentX + contentW, cardY + cardH - 22);
+    }
+  }
+}
+
+export async function renderStoryCardBlob(
+  opts: RenderStoryCardOptions
+): Promise<Blob> {
+  if (typeof document !== "undefined" && document.fonts?.ready) {
+    try {
+      await document.fonts.ready;
+    } catch {
+      // Continue with fallback fonts if FontFaceSet rejects
+    }
+  }
+
+  const canvas = document.createElement("canvas");
+  drawStoryCardOnCanvas(canvas, opts);
+
+  return await new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob(
+      (b) => (b ? resolve(b) : reject(new Error("PNG encoding failed."))),
+      "image/png"
+    );
+  });
+}

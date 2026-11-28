@@ -149,7 +149,7 @@ export function computeLayout(
       : (isMobile ? 8 : 14) + clampedRails * railWidth;
   const padRight = showEndpointBadges
     ? isMobile
-      ? 66
+      ? 72
       : 118
     : isMobile
       ? 16
@@ -284,8 +284,23 @@ export function computeYScales(params: {
   pinnedTrendIds: string[];
   yRatio: number;
   layout: ChartLayout;
+  yOffsets?: Record<string, number>;
+  theme?: "dark" | "light";
 }): ComputedChartScales {
-  const { activeTrends, yMode, pinnedTrendIds, yRatio, layout } = params;
+  const {
+    activeTrends,
+    yMode,
+    pinnedTrendIds,
+    yRatio,
+    layout,
+    yOffsets = {},
+    theme = "dark",
+  } = params;
+  const gridStroke = theme === "light" ? "#e2e8f0" : "#1E293B";
+  const gridBaseStroke = theme === "light" ? "#cbd5e1" : "#334155";
+  const sharedTickColor = theme === "light" ? "#475569" : "#94A3B8";
+  const sharedBoldColor = theme === "light" ? "#0f172a" : "#F8FAFC";
+  const sharedTitleColor = theme === "light" ? "#0f172a" : "#CBD5E1";
   const plotTop = layout.padTop;
   const plotBottom = layout.height - layout.padBottom;
   const plotH = plotBottom - plotTop;
@@ -323,7 +338,8 @@ export function computeYScales(params: {
       const baseL = Math.log10(Math.max(1e-12, trend.points[0].value));
       const isPrimary = trend.id === primaryTrend.id;
       const span = isPrimary ? unified.span : unified.span / stretchRatio;
-      const tMin = baseL - unified.baseFrac * span;
+      const decadeShift = Number(yOffsets[trend.id] || 0);
+      const tMin = baseL - unified.baseFrac * span - decadeShift;
 
       yMapByTrend.set(trend.id, (val: number) => {
         const l = Math.log10(Math.max(1e-12, val));
@@ -346,7 +362,8 @@ export function computeYScales(params: {
       const dataMaxL = Math.max(...trendLogs);
 
       const span = isPrimary ? unified.span : unified.span / stretchRatio;
-      const tMin = baseL - unified.baseFrac * span;
+      const decadeShift = Number(yOffsets[trend.id] || 0);
+      const tMin = baseL - unified.baseFrac * span - decadeShift;
       const tMax = tMin + span;
       const yFn = yMapByTrend.get(trend.id)!;
 
@@ -374,7 +391,7 @@ export function computeYScales(params: {
           gridLines.push({
             y,
             label: formatTickPower(e, trend.shortUnit),
-            stroke: e === fullStartExp ? "#334155" : "#1E293B",
+            stroke: e === fullStartExp ? gridBaseStroke : gridStroke,
             strokeWidth: 1,
             labelColor: trend.color,
           });
@@ -443,10 +460,10 @@ export function computeYScales(params: {
       const tick: GridLineTick = {
         y,
         label: o === 0 ? "0 (1×)" : o > 0 ? `+${o}` : `${o}`,
-        stroke: o === 0 ? "#475569" : "#1E293B",
+        stroke: o === 0 ? "#475569" : gridStroke,
         strokeWidth: o === 0 ? 1.3 : 1,
         dashArray: o === 0 ? "4,3" : undefined,
-        labelColor: o === 0 ? "#F8FAFC" : "#94A3B8",
+        labelColor: o === 0 ? sharedBoldColor : sharedTickColor,
         bold: o === 0,
       };
       gridLines.push(tick);
@@ -454,8 +471,8 @@ export function computeYScales(params: {
     }
 
     sharedAxisTitle = {
-      text: "Relative Growth (+Orders of Magnitude)",
-      color: "#CBD5E1",
+      text: "Growth (+Orders of Magnitude)",
+      color: sharedTitleColor,
     };
   } else {
     for (const t of activeTrends) {
@@ -475,17 +492,17 @@ export function computeYScales(params: {
       const tick: GridLineTick = {
         y,
         label: `${pct}%`,
-        stroke: pct === 0 ? "#334155" : "#1E293B",
+        stroke: pct === 0 ? gridBaseStroke : gridStroke,
         strokeWidth: 1,
-        labelColor: "#94A3B8",
+        labelColor: sharedTickColor,
       };
       gridLines.push(tick);
       sharedAxisTicks.push(tick);
     }
 
     sharedAxisTitle = {
-      text: "Normalized Log Span (0–100%)",
-      color: "#CBD5E1",
+      text: "Shape Comparison (0–100%)",
+      color: sharedTitleColor,
     };
   }
 

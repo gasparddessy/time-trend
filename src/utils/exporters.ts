@@ -1,10 +1,18 @@
-import type { AxisMode, RawTrendInput, Trend } from "../types/trend";
-import { formatValueHuman } from "./formatters";
+import type {
+  AxisMode,
+  RawTrendInput,
+  SharePlatform,
+  Story,
+  Trend,
+} from "../types/trend";
+import {
+  APP_DISPLAY_DOMAIN,
+  APP_PUBLIC_URL,
+  buildStoryShareUrl,
+} from "./urlState";
 
-export const APP_PUBLIC_URL = "https://www.hucurve.com";
-export const APP_DISPLAY_DOMAIN = "hucurve.com";
-
-export type SharePlatform = "x" | "linkedin" | "instagram";
+export { APP_DISPLAY_DOMAIN, APP_PUBLIC_URL };
+export type { SharePlatform };
 export type ShareAspect = "landscape" | "square";
 
 function escapeCsvCell(value: string | number): string {
@@ -220,41 +228,79 @@ export async function exportChartAsPng(
   }
 }
 
+export function buildStoryPostDraft(params: {
+  platform: SharePlatform;
+  story: Story;
+  shareUrl?: string;
+  linkInFirstComment?: boolean;
+  includeViaCredit?: boolean;
+}): string {
+  const {
+    platform,
+    story,
+    shareUrl = buildStoryShareUrl(story, { platform }),
+    linkInFirstComment = false,
+    includeViaCredit = false,
+  } = params;
+
+  if (platform === "x" || platform === "threads") {
+    const shortFrame = "2 million years of human history on one fair log scale.";
+    const viaLine = includeViaCredit ? "\nvia @GaspardBelgium" : "";
+    const full = `${story.hook}\n\n${shortFrame}${viaLine}\n\n${shareUrl}`;
+    if (full.length <= 278) return full;
+    return `${story.hook}${viaLine}\n\n${shareUrl}`;
+  }
+
+  if (platform === "linkedin") {
+    const linkLine = linkInFirstComment
+      ? "(Interactive chart link in the first comment 👇)"
+      : `Explore the interactive curve: ${shareUrl}`;
+    return `${story.hook}\n\n${story.headline}\n\nWhy this chart is different: normal charts squash 99.99% of human history into a flat line. On a fair log scale, every era gets room.\n\nWhat curve should I plot next?\n\n${linkLine}\nBuilt by Gaspard Dessy (Portcities)`;
+  }
+
+  // Instagram
+  return `${story.hook}\n\n${story.headline}\n${story.frameLine}\n\nExplore your own curves at ${APP_DISPLAY_DOMAIN} (link in bio)\n\n#HumanityCurve #DataViz #History #Progress`;
+}
+
+/** Backwards-compatible wrapper used by unit tests & quick callers */
 export function buildShareDraftText(params: {
   platform: SharePlatform;
   activeTrends: Trend[];
   windowLabel: string;
+  story?: Story;
 }): string {
-  const { platform, activeTrends, windowLabel } = params;
-
-  const summaryItems = activeTrends.slice(0, 3).map((t) => {
-    const first = Math.max(1e-12, t.points[0].value);
-    const lastPt = t.points[t.points.length - 1];
-    const oom = Math.log10(Math.max(1e-12, lastPt.value) / first);
-    const gainStr = `${oom >= 0 ? "+" : ""}${oom.toFixed(1)} OoM`;
-    return `${t.name} (${gainStr} → ${formatValueHuman(lastPt.value, t.shortUnit)})`;
+  if (params.story) {
+    return buildStoryPostDraft({
+      platform: params.platform,
+      story: params.story,
+    });
+  }
+  const syntheticStory: Story = {
+    id: "custom",
+    label: params.activeTrends.map((t) => t.name).join(" vs. "),
+    shortLabel: "Custom",
+    trendIds: params.activeTrends.map((t) => t.id),
+    pinnedTrendIds: params.activeTrends.slice(0, 2).map((t) => t.id),
+    yOffsets: {},
+    timeWindow: "full",
+    p: 0.55,
+    yMode: "multi",
+    yRatio: 1.0,
+    hook:
+      params.activeTrends.length > 0
+        ? `Comparing ${params.activeTrends.slice(0, 2).map((t) => t.name).join(" vs. ")} across ${params.windowLabel}.`
+        : "2 million years of human history on one fair log scale.",
+    headline: "See the true exponential inflection points across deep time.",
+    frameLine:
+      "2 million years of human history on one fair log scale, where every era gets room.",
+    theme: "dark",
+    showCredit: true,
+  };
+  return buildStoryPostDraft({
+    platform: params.platform,
+    story: syntheticStory,
+    shareUrl: APP_PUBLIC_URL,
   });
-
-  const headline =
-    summaryItems.length > 0
-      ? summaryItems.join(" vs. ")
-      : "2 million years of human progress on one log scale";
-
-  if (platform === "x") {
-    const base = `Comparing ${headline} across ${windowLabel} on Humanity Curve 📈\n\nExplore or plot your own trend: ${APP_PUBLIC_URL}`;
-    if (base.length <= 275) return base;
-    const names = activeTrends
-      .slice(0, 3)
-      .map((t) => t.name)
-      .join(" vs. ");
-    return `Comparing ${names} across ${windowLabel} on a 1:1 log scale 📈\n\nExplore or plot your own trend on Humanity Curve: ${APP_PUBLIC_URL}`;
-  }
-
-  if (platform === "linkedin") {
-    return `Visualizing ${headline} across ${windowLabel} using 1:1 locked orders-of-magnitude scales.\n\nLinear charts flatten 99.9% of human history—viewing deep time on a log scale makes the inflection points unmistakable.\n\nTry Humanity Curve or ask the AI researcher to plot any dataset: ${APP_PUBLIC_URL}`;
-  }
-
-  return `2 million years of human progress on one log scale 📈\n\nPlotted: ${headline} (${windowLabel})\n\nTry it live at ${APP_DISPLAY_DOMAIN}\n\n#HumanityCurve #DataViz #History #Technology #Exponential`;
 }
 
 function drawRoundedRect(

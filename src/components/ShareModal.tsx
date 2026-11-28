@@ -1,34 +1,46 @@
 import { useEffect, useState } from "react";
-import type { AxisMode, Trend } from "../types/trend";
+import type {
+  ShareFormat,
+  SharePlatform,
+  Story,
+  Trend,
+} from "../types/trend";
 import {
   APP_DISPLAY_DOMAIN,
-  buildShareDraftText,
-  generateBrandedShareCardBlob,
+  buildStoryPostDraft,
   triggerDownload,
-  type ShareAspect,
-  type SharePlatform,
 } from "../utils/exporters";
+import {
+  renderStoryCardBlob,
+  SHARE_FORMAT_SPECS,
+} from "../utils/storyCardRenderer";
+import { buildStoryShareUrl } from "../utils/urlState";
+import { StoryCardPreview } from "./StoryCardPreview";
 
 interface ShareModalProps {
   open: boolean;
   onClose: () => void;
-  svgEl: SVGSVGElement | null;
-  activeTrends: Trend[];
-  heading: string;
-  subheading: string;
-  yMode: AxisMode;
-  windowLabel: string;
+  story: Story;
+  trends: Trend[];
+  initialFormat?: ShareFormat;
 }
 
 const PLATFORMS: ReadonlyArray<{
   id: SharePlatform;
   label: string;
-  defaultAspect: ShareAspect;
-  badge: string;
+  defaultFormat: ShareFormat;
 }> = [
-  { id: "x", label: "X", defaultAspect: "landscape", badge: "16:9" },
-  { id: "linkedin", label: "LinkedIn", defaultAspect: "landscape", badge: "16:9" },
-  { id: "instagram", label: "Instagram", defaultAspect: "square", badge: "1:1" },
+  { id: "x", label: "X", defaultFormat: "portrait" },
+  { id: "linkedin", label: "LinkedIn", defaultFormat: "portrait" },
+  { id: "instagram", label: "Instagram", defaultFormat: "portrait" },
+  { id: "threads", label: "Threads", defaultFormat: "portrait" },
+];
+
+const SELECTABLE_FORMATS: readonly ShareFormat[] = [
+  "portrait",
+  "story",
+  "landscape",
+  "square",
 ];
 
 function PlatformIcon({ platform }: { platform: SharePlatform }) {
@@ -43,6 +55,14 @@ function PlatformIcon({ platform }: { platform: SharePlatform }) {
     return (
       <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
         <path d="M19 3a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h14m-.5 15.5v-5.3a3.26 3.26 0 0 0-3.26-3.26c-.85 0-1.84.52-2.28 1.3v-1.11h-2.79v8.37h2.79v-4.93c0-.77.62-1.4 1.39-1.4a1.4 1.4 0 0 1 1.4 1.4v4.93h2.75M6.88 8.56a1.68 1.68 0 0 0 1.68-1.68c0-.93-.75-1.69-1.68-1.69a1.69 1.69 0 0 0-1.69 1.69c0 .93.76 1.68 1.69 1.68m1.39 9.94v-8.37H5.5v8.37h2.77z" />
+      </svg>
+    );
+  }
+  if (platform === "threads") {
+    return (
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="9" />
+        <path d="M15.5 11.5c0 2.2-1.5 3.8-3.7 3.8-2 0-3.3-1.3-3.3-3.1 0-1.9 1.4-3.2 3.4-3.2 1.8 0 3.1 1 3.5 2.5" />
       </svg>
     );
   }
@@ -65,32 +85,72 @@ function PlatformIcon({ platform }: { platform: SharePlatform }) {
   );
 }
 
+async function uploadCustomOgCardIfNeeded(story: Story, trends: Trend[]) {
+  if (story.presetId) return;
+  try {
+    const ogBlob = await renderStoryCardBlob({
+      story,
+      trends,
+      format: "og",
+      platform: "x",
+    });
+    const buf = await ogBlob.arrayBuffer();
+    const bytes = new Uint8Array(buf);
+    let binary = "";
+    for (let i = 0; i < bytes.length; i++) {
+      binary += String.fromCharCode(bytes[i]);
+    }
+    const base64 = btoa(binary);
+    await fetch("/api/share-card", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        hash: story.id,
+        pngBase64: base64,
+        hook: story.hook,
+        headline: story.headline,
+      }),
+    });
+  } catch {
+    // Best-effort OG card cache upload; never blocks user share
+  }
+}
+
 export function ShareModal({
   open,
   onClose,
-  svgEl,
-  activeTrends,
-  heading,
-  subheading,
-  yMode,
-  windowLabel,
+  story,
+  trends,
+  initialFormat = "portrait",
 }: ShareModalProps) {
   const [platform, setPlatform] = useState<SharePlatform>("x");
-  const [aspect, setAspect] = useState<ShareAspect>("landscape");
+  const [format, setFormat] = useState<ShareFormat>(initialFormat);
+  const [linkInFirstComment, setLinkInFirstComment] = useState(false);
+  const [includeViaCredit, setIncludeViaCredit] = useState(false);
   const [draftText, setDraftText] = useState("");
   const [isEdited, setIsEdited] = useState(false);
   const [imageBlob, setImageBlob] = useState<Blob | null>(null);
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
-  const [rendering, setRendering] = useState(false);
-  const [renderError, setRenderError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [showFollowToast, setShowFollowToast] = useState(false);
 
-  const flashFeedback = (msg: string) => {
+  const shareUrl = buildStoryShareUrl(story, {
+    platform,
+    includeCustomText: !story.presetId,
+  });
+
+  const flashFeedback = (msg: string, withFollow = false) => {
     setFeedback(msg);
+    if (withFollow) setShowFollowToast(true);
     setTimeout(() => {
       setFeedback((cur) => (cur === msg ? null : cur));
-    }, 4000);
+    }, 5000);
   };
+
+  useEffect(() => {
+    if (!open) return;
+    setFormat(initialFormat);
+    setShowFollowToast(false);
+  }, [open, initialFormat]);
 
   useEffect(() => {
     if (!open) return;
@@ -104,64 +164,21 @@ export function ShareModal({
   useEffect(() => {
     if (!open) return;
     setDraftText(
-      buildShareDraftText({ platform, activeTrends, windowLabel })
+      buildStoryPostDraft({
+        platform,
+        story,
+        shareUrl,
+        linkInFirstComment,
+        includeViaCredit,
+      })
     );
     setIsEdited(false);
-  }, [open, platform, activeTrends, windowLabel]);
-
-  useEffect(() => {
-    if (!open || !svgEl || activeTrends.length === 0) {
-      setImageBlob(null);
-      setPreviewUrl(null);
-      return;
-    }
-
-    let cancelled = false;
-    let objectUrl: string | null = null;
-    setRendering(true);
-    setRenderError(null);
-
-    generateBrandedShareCardBlob({
-      svgEl,
-      activeTrends,
-      heading,
-      subheading,
-      aspect,
-      yMode,
-    })
-      .then((blob) => {
-        if (cancelled) return;
-        objectUrl = URL.createObjectURL(blob);
-        setImageBlob(blob);
-        setPreviewUrl(objectUrl);
-      })
-      .catch(() => {
-        if (cancelled) return;
-        setRenderError("Could not render share card image.");
-      })
-      .finally(() => {
-        if (!cancelled) setRendering(false);
-      });
-
-    return () => {
-      cancelled = true;
-      if (objectUrl) {
-        URL.revokeObjectURL(objectUrl);
-      }
-    };
-  }, [open, svgEl, activeTrends, heading, subheading, aspect, yMode]);
+  }, [open, platform, story, shareUrl, linkInFirstComment, includeViaCredit]);
 
   if (!open) return null;
 
-  const handleSelectPlatform = (next: SharePlatform) => {
-    setPlatform(next);
-    const preset = PLATFORMS.find((p) => p.id === next);
-    if (preset) {
-      setAspect(preset.defaultAspect);
-    }
-  };
-
-  const filename = `humanity-curve-${platform}-${aspect === "square" ? "1x1" : "16x9"}.png`;
+  const spec = SHARE_FORMAT_SPECS[format];
+  const filename = `hucurve-${story.id}-${format}.png`;
 
   const copyTextToClipboard = async (text: string): Promise<boolean> => {
     try {
@@ -192,107 +209,143 @@ export function ShareModal({
 
   const handleDownloadPng = () => {
     if (!imageBlob) return;
+    void uploadCustomOgCardIfNeeded(story, trends);
     triggerDownload(imageBlob, filename, "image/png");
-    flashFeedback(`Saved ${filename}`);
+    flashFeedback(`Saved ${filename} (${spec.width}×${spec.height})`, true);
   };
 
   const handleCopyImage = async () => {
     if (!imageBlob) return;
     const copied = await copyImageToClipboard(imageBlob);
     if (copied) {
-      flashFeedback("Image copied to clipboard — paste directly into your post");
+      flashFeedback("Card image copied — paste directly into your post!", true);
     } else {
       triggerDownload(imageBlob, filename, "image/png");
-      flashFeedback(`Clipboard image unsupported here — downloaded ${filename}`);
+      flashFeedback(`Downloaded ${filename}`, true);
     }
+  };
+
+  const handleCopyLink = async () => {
+    void uploadCustomOgCardIfNeeded(story, trends);
+    const ok = await copyTextToClipboard(shareUrl);
+    flashFeedback(ok ? `Copied ${shareUrl}` : shareUrl, false);
   };
 
   const handleCopyDraft = async () => {
     const ok = await copyTextToClipboard(draftText);
-    flashFeedback(ok ? "Draft post copied to clipboard" : "Select and copy the draft text");
+    flashFeedback(ok ? "Post draft copied to clipboard" : "Select and copy the draft text");
   };
 
   const handleSharePrimary = async () => {
+    void uploadCustomOgCardIfNeeded(story, trends);
+    await copyTextToClipboard(draftText);
+
+    // Native share sheet with image + post + link on phones / Safari
+    if (imageBlob) {
+      const file = new File([imageBlob], filename, { type: "image/png" });
+      const nav = navigator as Navigator & {
+        canShare?: (data: ShareData) => boolean;
+      };
+      const isCoarse =
+        typeof window !== "undefined" &&
+        window.matchMedia?.("(pointer: coarse)")?.matches;
+      if (
+        (isCoarse || platform === "instagram") &&
+        nav.canShare &&
+        nav.canShare({ files: [file] })
+      ) {
+        try {
+          await navigator.share({
+            files: [file],
+            title: story.hook,
+            text: draftText,
+            url: shareUrl,
+          });
+          flashFeedback("Shared via native sheet!", true);
+          return;
+        } catch {
+          // Fall through to desktop web composer if cancelled/unsupported
+        }
+      }
+    }
+
     if (platform === "x") {
       let copiedImg = false;
       if (imageBlob) {
         copiedImg = await copyImageToClipboard(imageBlob);
         triggerDownload(imageBlob, filename, "image/png");
       }
-      const intentUrl = `https://twitter.com/intent/tweet?text=${encodeURIComponent(draftText)}`;
-      window.open(intentUrl, "_blank", "noopener,noreferrer");
+      window.open(
+        `https://twitter.com/intent/tweet?text=${encodeURIComponent(draftText)}`,
+        "_blank",
+        "noopener,noreferrer"
+      );
       flashFeedback(
         copiedImg
-          ? "Image copied & downloaded — paste (⌘V) or attach it to your X post!"
-          : "Image downloaded — attach it to your opened X post!"
+          ? "Card copied & saved — paste (⌘V) or attach it to your X post!"
+          : "Card saved — attach it to your opened X post!",
+        true
       );
       return;
     }
 
-    if (platform === "linkedin") {
-      await copyTextToClipboard(draftText);
-      if (imageBlob) {
-        triggerDownload(imageBlob, filename, "image/png");
-      }
-      const shareUrl = `https://www.linkedin.com/feed/?shareActive=true&text=${encodeURIComponent(draftText)}`;
-      window.open(shareUrl, "_blank", "noopener,noreferrer");
-      flashFeedback("Draft copied & image downloaded — attach it in LinkedIn!");
+    if (platform === "threads") {
+      if (imageBlob) triggerDownload(imageBlob, filename, "image/png");
+      window.open(
+        `https://www.threads.net/intent/post?text=${encodeURIComponent(draftText)}`,
+        "_blank",
+        "noopener,noreferrer"
+      );
+      flashFeedback("Card saved & post opened in Threads!", true);
       return;
     }
 
-    // Instagram
-    await copyTextToClipboard(draftText);
-    if (imageBlob) {
-      const file = new File([imageBlob], filename, { type: "image/png" });
-      const nav = navigator as Navigator & {
-        canShare?: (data: ShareData) => boolean;
-      };
-      if (nav.canShare && nav.canShare({ files: [file] })) {
-        try {
-          await navigator.share({
-            files: [file],
-            title: "Humanity Curve",
-            text: draftText,
-          });
-          flashFeedback("Opened native share sheet with 1:1 image & caption!");
-          return;
-        } catch {
-          // Fall back to download + Instagram web
-        }
-      }
-      triggerDownload(imageBlob, filename, "image/png");
+    if (platform === "linkedin") {
+      if (imageBlob) triggerDownload(imageBlob, filename, "image/png");
+      window.open(
+        `https://www.linkedin.com/feed/?shareActive=true&text=${encodeURIComponent(draftText)}`,
+        "_blank",
+        "noopener,noreferrer"
+      );
+      flashFeedback(
+        linkInFirstComment
+          ? `Card saved & post opened — remember to drop ${shareUrl} in the first comment!`
+          : "Card saved & post opened in LinkedIn!",
+        true
+      );
+      return;
     }
+
+    // Instagram desktop fallback
+    if (imageBlob) triggerDownload(imageBlob, filename, "image/png");
     window.open("https://www.instagram.com/", "_blank", "noopener,noreferrer");
-    flashFeedback("1:1 image downloaded & caption copied — ready to upload on Instagram!");
+    flashFeedback("Card downloaded & caption copied — ready to post on Instagram!", true);
   };
 
   const charCount = draftText.length;
-  const xOverLimit = platform === "x" && charCount > 280;
+  const xOverLimit = (platform === "x" || platform === "threads") && charCount > 280;
 
   const primaryBtnStyles =
     platform === "x"
       ? "bg-slate-100 hover:bg-white text-slate-950"
       : platform === "linkedin"
         ? "bg-[#0a66c2] hover:bg-[#004182] text-white"
-        : "bg-gradient-to-r from-[#833ab4] via-[#fd1d1d] to-[#fcb045] hover:opacity-95 text-white";
+        : platform === "threads"
+          ? "bg-slate-800 hover:bg-slate-700 text-white border border-slate-600"
+          : "bg-gradient-to-r from-[#833ab4] via-[#fd1d1d] to-[#fcb045] hover:opacity-95 text-white";
 
   const primaryBtnLabel =
     platform === "x"
       ? "Share on X"
       : platform === "linkedin"
         ? "Share on LinkedIn"
-        : "Share on Instagram";
-
-  const platformHint =
-    platform === "x"
-      ? "Downloads & copies the 16:9 branded PNG, then opens X with your draft pre-filled."
-      : platform === "linkedin"
-        ? "Downloads the 16:9 branded PNG, copies your post, and opens LinkedIn composer."
-        : "Downloads the 1:1 square PNG, copies your caption, and opens Instagram (or native share on mobile).";
+        : platform === "threads"
+          ? "Share on Threads"
+          : "Share on Instagram";
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-[3px]"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/80 backdrop-blur-[3px]"
       role="dialog"
       aria-modal="true"
       aria-labelledby="share-modal-title"
@@ -300,10 +353,10 @@ export function ShareModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-4xl bg-[#0F172A] rounded-2xl shadow-2xl border border-slate-800 overflow-hidden flex flex-col max-h-[92vh]">
+      <div className="w-full max-w-5xl bg-[#0F172A] rounded-2xl shadow-2xl border border-slate-800 overflow-hidden flex flex-col max-h-[94vh]">
         {/* Header */}
-        <div className="px-5 py-3.5 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3 bg-[#0B1221]">
-          <div className="flex items-center gap-2.5">
+        <div className="px-4 sm:px-5 py-3.5 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3 bg-[#0B1221]">
+          <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-8 h-8 rounded-xl bg-sky-400/15 border border-sky-400/30 text-sky-400 flex items-center justify-center shrink-0">
               <svg
                 width="15"
@@ -323,19 +376,18 @@ export function ShareModal({
                 <line x1="15.41" y1="6.51" x2="8.59" y2="10.49" />
               </svg>
             </div>
-            <div>
+            <div className="min-w-0">
               <h3
                 id="share-modal-title"
                 className="text-base font-bold text-slate-50 leading-tight"
               >
-                Share Graph
+                Share Story Card
               </h3>
-              <p className="text-xs text-slate-400">
-                Branded card with{" "}
+              <p className="text-xs text-slate-400 truncate">
+                Native {spec.width}×{spec.height} layout ·{" "}
                 <span className="font-mono-num text-sky-400">
-                  {APP_DISPLAY_DOMAIN}
-                </span>{" "}
-                + short draft post
+                  {APP_DISPLAY_DOMAIN}/s/{story.id}
+                </span>
               </p>
             </div>
           </div>
@@ -355,15 +407,15 @@ export function ShareModal({
                     type="button"
                     role="tab"
                     aria-selected={active}
-                    onClick={() => handleSelectPlatform(item.id)}
+                    onClick={() => setPlatform(item.id)}
                     className={
                       active
-                        ? "ui-btn inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-white shadow-xs cursor-pointer"
-                        : "ui-btn inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-slate-100 cursor-pointer"
+                        ? "ui-btn inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-white shadow-xs cursor-pointer"
+                        : "ui-btn inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-slate-100 cursor-pointer"
                     }
                   >
                     <PlatformIcon platform={item.id} />
-                    <span>{item.label}</span>
+                    <span className="hidden sm:inline">{item.label}</span>
                   </button>
                 );
               })}
@@ -391,61 +443,48 @@ export function ShareModal({
         </div>
 
         {/* Body */}
-        <div className="p-5 overflow-y-auto custom-scroll grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-          {/* Left: Live Share Card Preview */}
+        <div className="p-4 sm:p-5 overflow-y-auto custom-scroll grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          {/* Left: Format-Aware StoryCard Preview */}
           <div className="lg:col-span-7 space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                Image Preview ({aspect === "square" ? "1080 × 1080" : "1200 × 675"})
+                Card Format ({spec.width} × {spec.height})
               </span>
-              <div className="inline-flex p-0.5 rounded-lg bg-[#070C18] border border-slate-800">
-                <button
-                  type="button"
-                  onClick={() => setAspect("landscape")}
-                  className={
-                    aspect === "landscape"
-                      ? "px-2 py-0.5 rounded-md text-[11px] font-medium bg-slate-800 text-white cursor-pointer"
-                      : "px-2 py-0.5 rounded-md text-[11px] font-medium text-slate-400 hover:text-slate-100 cursor-pointer"
-                  }
-                >
-                  16:9 Card
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setAspect("square")}
-                  className={
-                    aspect === "square"
-                      ? "px-2 py-0.5 rounded-md text-[11px] font-medium bg-slate-800 text-white cursor-pointer"
-                      : "px-2 py-0.5 rounded-md text-[11px] font-medium text-slate-400 hover:text-slate-100 cursor-pointer"
-                  }
-                >
-                  1:1 Square
-                </button>
+              <div
+                className="inline-flex p-0.5 rounded-lg bg-[#070C18] border border-slate-800 gap-0.5"
+                role="group"
+                aria-label="Choose card format"
+              >
+                {SELECTABLE_FORMATS.map((fmt) => {
+                  const s = SHARE_FORMAT_SPECS[fmt];
+                  const active = format === fmt;
+                  return (
+                    <button
+                      key={fmt}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => setFormat(fmt)}
+                      className={
+                        active
+                          ? "px-2 py-1 rounded-md text-[11px] font-semibold bg-sky-400 text-slate-950 cursor-pointer"
+                          : "px-2 py-1 rounded-md text-[11px] font-medium text-slate-400 hover:text-slate-100 cursor-pointer"
+                      }
+                    >
+                      {s.shortLabel}
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
-            <div className="rounded-xl border border-slate-800 bg-[#070C18] p-2 flex items-center justify-center min-h-[260px]">
-              {rendering && (
-                <div className="flex items-center gap-2 text-xs text-slate-400 py-16">
-                  <span className="w-3.5 h-3.5 rounded-full border-2 border-slate-700 border-t-sky-400 animate-spin" />
-                  <span>Rendering branded PNG…</span>
-                </div>
-              )}
-              {!rendering && renderError && (
-                <p className="text-xs text-rose-400 py-12">{renderError}</p>
-              )}
-              {!rendering && previewUrl && (
-                <img
-                  src={previewUrl}
-                  alt="Branded Humanity Curve share preview"
-                  className={
-                    aspect === "square"
-                      ? "max-h-[360px] w-auto rounded-lg shadow-lg border border-slate-800"
-                      : "w-full h-auto rounded-lg shadow-lg border border-slate-800"
-                  }
-                />
-              )}
-            </div>
+            <StoryCardPreview
+              story={story}
+              trends={trends}
+              format={format}
+              platform={platform}
+              className="min-h-[300px]"
+              onRendered={(blob) => setImageBlob(blob)}
+            />
 
             <div className="flex flex-wrap items-center gap-2">
               <button
@@ -454,20 +493,6 @@ export function ShareModal({
                 onClick={handleCopyImage}
                 className="ui-btn inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium bg-slate-900 border border-slate-700 text-slate-200 hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
               >
-                <svg
-                  width="13"
-                  height="13"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
-                  <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
-                  <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-                </svg>
                 <span>Copy Image</span>
               </button>
 
@@ -477,34 +502,27 @@ export function ShareModal({
                 onClick={handleDownloadPng}
                 className="ui-btn inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium bg-slate-900 border border-slate-700 text-slate-200 hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
               >
-                <svg
-                  width="13"
-                  height="13"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                  <polyline points="7 10 12 15 17 10" />
-                  <line x1="12" y1="15" x2="12" y2="3" />
-                </svg>
                 <span>Download PNG</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleCopyLink}
+                className="ui-btn inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium bg-sky-500/15 border border-sky-400/30 text-sky-300 hover:bg-sky-500/25 cursor-pointer"
+              >
+                <span>Copy Story Link</span>
               </button>
             </div>
           </div>
 
-          {/* Right: Short Draft Post & Share CTA */}
+          {/* Right: Hook-First Post Draft & Share CTA */}
           <div className="lg:col-span-5 flex flex-col gap-3">
             <div className="flex items-center justify-between gap-2">
               <label
                 htmlFor="share-draft-textarea"
                 className="text-[11px] font-semibold uppercase tracking-wider text-slate-400"
               >
-                Short Draft Post
+                Hook-First Post Draft
               </label>
               <div className="flex items-center gap-2">
                 {isEdited && (
@@ -512,10 +530,12 @@ export function ShareModal({
                     type="button"
                     onClick={() => {
                       setDraftText(
-                        buildShareDraftText({
+                        buildStoryPostDraft({
                           platform,
-                          activeTrends,
-                          windowLabel,
+                          story,
+                          shareUrl,
+                          linkInFirstComment,
+                          includeViaCredit,
                         })
                       );
                       setIsEdited(false);
@@ -532,14 +552,16 @@ export function ShareModal({
                       : "text-[11px] font-mono-num text-slate-500"
                   }
                 >
-                  {platform === "x" ? `${charCount} / 280` : `${charCount} chars`}
+                  {platform === "x" || platform === "threads"
+                    ? `${charCount} / 280`
+                    : `${charCount} chars`}
                 </span>
               </div>
             </div>
 
             <textarea
               id="share-draft-textarea"
-              rows={7}
+              rows={8}
               value={draftText}
               onChange={(e) => {
                 setDraftText(e.target.value);
@@ -548,25 +570,36 @@ export function ShareModal({
               className="w-full rounded-xl border border-slate-800 bg-[#080E1E] focus:bg-[#0B1221] focus:border-sky-400 focus:ring-2 focus:ring-sky-400/20 outline-none p-3 text-xs sm:text-[13px] text-slate-100 leading-relaxed resize-none"
             />
 
+            {/* Platform-specific smart toggles */}
+            {platform === "linkedin" && (
+              <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={linkInFirstComment}
+                  onChange={(e) => setLinkInFirstComment(e.target.checked)}
+                  className="rounded border-slate-700 bg-slate-900 accent-sky-400"
+                />
+                <span>Move link to first comment (better LinkedIn reach)</span>
+              </label>
+            )}
+
+            {(platform === "x" || platform === "threads") && (
+              <label className="flex items-center gap-2 text-xs text-slate-400 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={includeViaCredit}
+                  onChange={(e) => setIncludeViaCredit(e.target.checked)}
+                  className="rounded border-slate-700 bg-slate-900 accent-sky-400"
+                />
+                <span>Include &ldquo;via @GaspardBelgium&rdquo; credit line</span>
+              </label>
+            )}
+
             <button
               type="button"
               onClick={handleCopyDraft}
               className="ui-btn w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium bg-slate-800/90 hover:bg-slate-800 text-slate-200 cursor-pointer"
             >
-              <svg
-                width="13"
-                height="13"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
-                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-              </svg>
               <span>Copy Draft Post</span>
             </button>
 
@@ -575,23 +608,32 @@ export function ShareModal({
                 type="button"
                 disabled={!imageBlob}
                 onClick={handleSharePrimary}
-                className={`ui-btn w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold shadow-sm disabled:opacity-50 cursor-pointer ${primaryBtnStyles}`}
+                className={`ui-btn w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl text-sm font-bold shadow-md disabled:opacity-50 cursor-pointer ${primaryBtnStyles}`}
               >
                 <PlatformIcon platform={platform} />
                 <span>{primaryBtnLabel}</span>
               </button>
-
-              <p className="text-[11px] text-slate-400 leading-snug">
-                {platformHint}
-              </p>
             </div>
 
             {feedback && (
               <div
                 role="status"
-                className="px-3 py-2 rounded-xl bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 text-xs font-medium"
+                className="px-3 py-2 rounded-xl bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 text-xs font-medium space-y-1"
               >
-                {feedback}
+                <div>{feedback}</div>
+                {showFollowToast && (
+                  <div className="text-[11px] text-slate-300 pt-1 border-t border-emerald-400/20">
+                    Thanks!{" "}
+                    <a
+                      href="https://x.com/GaspardBelgium?utm_source=hucurve"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-sky-400 hover:underline font-semibold"
+                    >
+                      Follow @GaspardBelgium for new curves ↗
+                    </a>
+                  </div>
+                )}
               </div>
             )}
           </div>

@@ -12,9 +12,15 @@ import {
 import {
   APP_PUBLIC_URL,
   buildShareDraftText,
+  buildStoryPostDraft,
   buildTrendsCsv,
   buildTrendsJson,
 } from "./exporters";
+import {
+  buildStoryShareUrl,
+  decodeViewFromUrl,
+  encodeStoryQuery,
+} from "./urlState";
 import {
   buildPlainHeadline,
   findMatchingStory,
@@ -123,7 +129,7 @@ describe("LogScale mathematical specifications", () => {
     });
     const badges = computeEndpointBadges(active, scales.yMapByTrend, mobileLayout, "multi");
     const popBadge = badges.find((b) => b.trend.id === "global_population")!;
-    expect(popBadge.text).toBe("8.2B");
+    expect(popBadge.text).toBe("8.2B ppl");
   });
 
   it("computes anti-collision right-edge endpoint badges with >= 22px separation", () => {
@@ -397,7 +403,7 @@ describe("Formatters, sanitization, export & rate limiting", () => {
     const defaultActive = BUILTIN_TRENDS.filter((t) => t.active);
     const matched = findMatchingStory(defaultActive, "full", "multi");
     expect(matched?.id).toBe("weapons");
-    expect(buildPlainHeadline(defaultActive, matched)).toContain("15 orders of magnitude");
+    expect(buildPlainHeadline(defaultActive, matched)).toContain("1945");
 
     // Custom pair headline
     const customPair = BUILTIN_TRENDS.filter(
@@ -417,5 +423,66 @@ describe("Formatters, sanitization, export & rate limiting", () => {
     const plotBottom = l.height - l.padBottom;
     const yGrandSlamLinear = yScaleLinear(2.76e10, weapon, l);
     expect(Math.abs(yGrandSlamLinear - plotBottom)).toBeLessThan(0.01);
+  });
+
+  it("round-trips Story URL state, generates hook-first social posts, and preserves 1:1 spacing with decade offsets", () => {
+    const weapons = STORY_PRESETS[0];
+    const presetShare = buildStoryShareUrl(weapons, { platform: "x" });
+    expect(presetShare).toBe("https://www.hucurve.com/s/weapons?utm_source=x&utm_medium=social");
+
+    const parsedPreset = decodeViewFromUrl("/s/weapons", "");
+    expect(parsedPreset?.presetId).toBe("weapons");
+
+    const customStory = {
+      ...weapons,
+      id: "abc1234",
+      presetId: undefined,
+      trendIds: ["stored_information", "global_gdp"],
+      pinnedTrendIds: ["stored_information", "global_gdp"],
+      timeWindow: "modern" as const,
+      yMode: "relative" as const,
+      p: 0.35,
+      yOffsets: { global_gdp: 2 },
+      theme: "light" as const,
+      showCredit: false,
+    };
+    const qs = encodeStoryQuery(customStory);
+    const decoded = decodeViewFromUrl("/", qs);
+    expect(decoded?.trendIds).toEqual(["stored_information", "global_gdp"]);
+    expect(decoded?.timeWindow).toBe("modern");
+    expect(decoded?.yMode).toBe("relative");
+    expect(decoded?.p).toBe(0.35);
+    expect(decoded?.yOffsets).toEqual({ global_gdp: 2 });
+    expect(decoded?.theme).toBe("light");
+    expect(decoded?.showCredit).toBe(false);
+
+    // Hook-first post templates
+    const xDraft = buildStoryPostDraft({ platform: "x", story: weapons });
+    expect(xDraft.length).toBeLessThanOrEqual(280);
+    expect(xDraft).toContain(weapons.hook);
+    expect(xDraft).toContain("/s/weapons");
+
+    const liDraft = buildStoryPostDraft({
+      platform: "linkedin",
+      story: weapons,
+      linkInFirstComment: true,
+    });
+    expect(liDraft).toContain("first comment");
+    expect(liDraft).toContain("Portcities");
+
+    // Decade offset shifts curve vertically while keeping exact 1:1 decade height
+    const active = BUILTIN_TRENDS.filter((t) => t.active);
+    const l = computeLayout(900, 2, true);
+    const shifted = computeYScales({
+      activeTrends: active,
+      yMode: "multi",
+      pinnedTrendIds: active.map((t) => t.id),
+      yRatio: 1.0,
+      layout: l,
+      yOffsets: { global_population: 3 },
+    });
+    const yW = shifted.yMapByTrend.get("weapon_power")!;
+    const yP = shifted.yMapByTrend.get("global_population")!;
+    expect(Math.abs(yW(1e6) - yW(1e5))).toBeCloseTo(Math.abs(yP(1e6) - yP(1e5)), 5);
   });
 });

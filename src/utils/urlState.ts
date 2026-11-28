@@ -1,0 +1,244 @@
+import {
+  getStoryPresetById,
+  type StoryPresetId,
+} from "../data/stories";
+import type {
+  AxisMode,
+  SharePlatform,
+  Story,
+  StoryTheme,
+  TimeWindowId,
+} from "../types/trend";
+
+export const APP_PUBLIC_URL = "https://www.hucurve.com";
+export const APP_DISPLAY_DOMAIN = "hucurve.com";
+
+export interface DecodedUrlView {
+  presetId?: StoryPresetId;
+  trendIds?: string[];
+  pinnedTrendIds?: string[];
+  timeWindow?: TimeWindowId;
+  yMode?: AxisMode;
+  p?: number;
+  yRatio?: number;
+  yOffsets?: Record<string, number>;
+  hook?: string;
+  headline?: string;
+  theme?: StoryTheme;
+  showCredit?: boolean;
+  ogHash?: string;
+}
+
+const VALID_WINDOWS = new Set<TimeWindowId>([
+  "full",
+  "holocene",
+  "modern",
+  "century",
+]);
+
+function decodeModeParam(raw: string | null): AxisMode | undefined {
+  if (!raw) return undefined;
+  const v = raw.toLowerCase();
+  if (v === "multi" || v === "real") return "multi";
+  if (v === "relative" || v === "growth") return "relative";
+  if (v === "normalized" || v === "shape") return "normalized";
+  return undefined;
+}
+
+function encodeModeParam(mode: AxisMode): string {
+  if (mode === "relative") return "growth";
+  if (mode === "normalized") return "shape";
+  return "real";
+}
+
+function parseOffsets(raw: string | null): Record<string, number> | undefined {
+  if (!raw) return undefined;
+  const out: Record<string, number> = {};
+  for (const part of raw.split(",")) {
+    const [k, v] = part.split(":");
+    const n = Number(v);
+    if (k && Number.isFinite(n) && n !== 0) {
+      out[k.trim()] = Math.max(-12, Math.min(12, Math.round(n)));
+    }
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+function serializeOffsets(offsets?: Record<string, number>): string {
+  if (!offsets) return "";
+  return Object.entries(offsets)
+    .filter(([, v]) => Number.isFinite(v) && Math.round(v) !== 0)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([k, v]) => `${k}:${Math.round(v)}`)
+    .join(",");
+}
+
+/**
+ * Parses URL pathname + search params (supporting `/s/<preset>`, `/?s=<preset>`,
+ * and custom `?t=...&w=...&m=...&p=...&off=...&h=...` links).
+ */
+export function decodeViewFromUrl(
+  pathname: string,
+  search: string
+): DecodedUrlView | null {
+  const params = new URLSearchParams(search);
+  const pathMatch = pathname.match(/^\/s\/([a-z0-9_-]+)\/?$/i);
+  const slugFromPath = pathMatch ? pathMatch[1].toLowerCase() : null;
+  const slugFromParam = params.get("s")?.toLowerCase() ?? null;
+  const candidatePreset = getStoryPresetById(slugFromPath || slugFromParam);
+
+  const rawTrends = params.get("t");
+  const trendIds = rawTrends
+    ? rawTrends
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean)
+    : undefined;
+
+  const rawPinned = params.get("pin");
+  const pinnedTrendIds = rawPinned
+    ? rawPinned
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean)
+    : undefined;
+
+  const rawWin = params.get("w") as TimeWindowId | null;
+  const timeWindow =
+    rawWin && VALID_WINDOWS.has(rawWin) ? rawWin : undefined;
+
+  const yMode = decodeModeParam(params.get("m"));
+
+  const rawP = params.get("p");
+  const pNum = rawP !== null ? Number(rawP) : NaN;
+  const p =
+    Number.isFinite(pNum) && pNum >= 0.25 && pNum <= 1.0
+      ? Number(pNum.toFixed(2))
+      : undefined;
+
+  const rawRatio = params.get("r");
+  const rNum = rawRatio !== null ? Number(rawRatio) : NaN;
+  const yRatio =
+    Number.isFinite(rNum) && rNum >= 1.0 && rNum <= 3.5
+      ? Number(rNum.toFixed(2))
+      : undefined;
+
+  const yOffsets = parseOffsets(params.get("off"));
+  const hook = params.get("h")?.trim().slice(0, 110) || undefined;
+  const headline = params.get("hl")?.trim().slice(0, 140) || undefined;
+  const rawTheme = params.get("th");
+  const theme: StoryTheme | undefined =
+    rawTheme === "light" || rawTheme === "dark" ? rawTheme : undefined;
+  const showCredit =
+    params.get("cr") === "0" ? false : params.get("cr") === "1" ? true : undefined;
+  const ogHash =
+    params.get("og")?.trim() ||
+    (slugFromPath && !candidatePreset ? slugFromPath : undefined);
+
+  if (
+    !candidatePreset &&
+    !trendIds &&
+    !timeWindow &&
+    !yMode &&
+    p === undefined &&
+    !hook &&
+    !headline
+  ) {
+    return null;
+  }
+
+  return {
+    presetId: candidatePreset?.id,
+    trendIds,
+    pinnedTrendIds,
+    timeWindow,
+    yMode,
+    p,
+    yRatio,
+    yOffsets,
+    hook,
+    headline,
+    theme,
+    showCredit,
+    ogHash,
+  };
+}
+
+/**
+ * Encodes a Story into compact query parameters for `history.replaceState` and share links.
+ */
+export function encodeStoryQuery(story: Story): string {
+  const params = new URLSearchParams();
+
+  if (story.presetId && story.theme === "dark" && story.showCredit) {
+    params.set("s", story.presetId);
+    return `?${params.toString()}`;
+  }
+
+  if (story.trendIds.length > 0) {
+    params.set("t", story.trendIds.join(","));
+  }
+  if (story.pinnedTrendIds.length > 0) {
+    params.set("pin", story.pinnedTrendIds.join(","));
+  }
+  if (story.timeWindow !== "full") {
+    params.set("w", story.timeWindow);
+  }
+  if (story.yMode !== "multi") {
+    params.set("m", encodeModeParam(story.yMode));
+  }
+  if (Math.abs(story.p - 0.55) >= 0.015) {
+    params.set("p", story.p.toFixed(2));
+  }
+  if (Math.abs(story.yRatio - 1.0) >= 0.03) {
+    params.set("r", story.yRatio.toFixed(2));
+  }
+  const offStr = serializeOffsets(story.yOffsets);
+  if (offStr) {
+    params.set("off", offStr);
+  }
+  if (story.theme === "light") {
+    params.set("th", "light");
+  }
+  if (!story.showCredit) {
+    params.set("cr", "0");
+  }
+
+  const qs = params.toString();
+  return qs ? `?${qs}` : "";
+}
+
+/**
+ * Builds the public per-story share URL (`/s/<preset>` or `/s/<hash>?...`)
+ * with optional UTM parameters for attribution.
+ */
+export function buildStoryShareUrl(
+  story: Story,
+  options: {
+    platform?: SharePlatform;
+    includeCustomText?: boolean;
+    ogHash?: string;
+    includeUtm?: boolean;
+  } = {}
+): string {
+  const { platform, includeCustomText = false, ogHash, includeUtm = true } = options;
+
+  if (story.presetId && story.theme === "dark" && story.showCredit) {
+    const base = `${APP_PUBLIC_URL}/s/${story.presetId}`;
+    if (!includeUtm || !platform) return base;
+    return `${base}?utm_source=${platform}&utm_medium=social`;
+  }
+
+  const slug = ogHash || story.id || "custom";
+  const params = new URLSearchParams(encodeStoryQuery(story).replace(/^\?/, ""));
+  if (includeCustomText) {
+    if (story.hook) params.set("h", story.hook.slice(0, 110));
+    if (story.headline) params.set("hl", story.headline.slice(0, 140));
+  }
+  if (includeUtm && platform) {
+    params.set("utm_source", platform);
+    params.set("utm_medium", "social");
+  }
+  const qs = params.toString();
+  return `${APP_PUBLIC_URL}/s/${encodeURIComponent(slug)}${qs ? `?${qs}` : ""}`;
+}

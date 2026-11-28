@@ -18,5 +18,19 @@
       "destination": "https://www.hucurve.com/$1",
       "permanent": true
     }
+  ],
+  "rewrites": [
+    {
+      "source": "/s/:slug",
+      "destination": "/api/share?slug=:slug"
+    },
+    {
+      "source": "/s",
+      "destination": "/api/share"
+    },
+    {
+      "source": "/stories",
+      "destination": "/index.html"
+    }
   ]
 }

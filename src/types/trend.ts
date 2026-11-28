@@ -4,6 +4,33 @@ export type AxisMode = "multi" | "relative" | "normalized";
 
 export type TimeWindowId = "full" | "holocene" | "modern" | "century";
 
+export type ShareFormat = "portrait" | "story" | "landscape" | "square" | "og";
+
+export type SharePlatform = "x" | "linkedin" | "instagram" | "threads";
+
+export type StoryTheme = "dark" | "light";
+
+export interface Story {
+  id: string;
+  presetId?: string;
+  label: string;
+  shortLabel: string;
+  trendIds: string[];
+  pinnedTrendIds: string[];
+  yOffsets: Record<string, number>;
+  timeWindow: TimeWindowId;
+  p: number;
+  yMode: AxisMode;
+  yRatio: number;
+  hook: string;
+  headline: string;
+  frameLine: string;
+  pinnedCallouts?: string[];
+  theme: StoryTheme;
+  showCredit: boolean;
+  source?: "human" | "ai" | "template";
+}
+
 export interface TimeWindowOption {
   id: TimeWindowId;
   label: string;

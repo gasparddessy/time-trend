@@ -157,6 +157,58 @@ export function HelpModal({ open, onClose }: HelpModalProps) {
             </div>
           </div>
 
+          {/* Author & Brand Card */}
+          <div className="bg-[#0B1221] border border-slate-800 rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-3 min-w-0">
+              <div className="w-10 h-10 rounded-full bg-gradient-to-br from-sky-400 to-indigo-500 text-slate-950 font-bold text-sm flex items-center justify-center shrink-0">
+                GD
+              </div>
+              <div className="min-w-0">
+                <div className="text-xs sm:text-sm font-bold text-slate-50">
+                  Built by Gaspard Dessy
+                </div>
+                <p className="text-[11px] sm:text-xs text-slate-400 mt-0.5 leading-snug">
+                  Entrepreneur &amp; builder at{" "}
+                  <a
+                    href="https://portcities.net/?utm_source=hucurve"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-sky-400 hover:underline font-medium"
+                  >
+                    Portcities
+                  </a>
+                  . I built Humanity Curve so anyone can see 2 million years of human acceleration without linear charts flattening history.
+                </p>
+                <div className="flex flex-wrap items-center gap-2 mt-2">
+                  <a
+                    href="https://x.com/GaspardBelgium?utm_source=hucurve"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="ui-btn inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-sky-400 text-slate-950 hover:bg-sky-300"
+                  >
+                    <span>Follow @GaspardBelgium for new curves ↗</span>
+                  </a>
+                  <a
+                    href="https://www.linkedin.com/in/gasparddessy/?utm_source=hucurve"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="ui-btn inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium bg-slate-800 text-slate-200 hover:bg-slate-700"
+                  >
+                    <span>LinkedIn ↗</span>
+                  </a>
+                  <a
+                    href="https://portcities.net/?utm_source=hucurve"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="ui-btn inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium bg-slate-800 text-slate-200 hover:bg-slate-700"
+                  >
+                    <span>Portcities ↗</span>
+                  </a>
+                </div>
+              </div>
+            </div>
+          </div>
+
           {/* Pro Tips */}
           <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800 text-[11px] text-slate-400">
             <span>
