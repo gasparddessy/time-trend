@@ -170,6 +170,7 @@ export async function recordRevealVideo(params: {
           morphT: 1,
           overrideMaxYbp: currentMaxYbp,
           overrideCaption: caption,
+          hookElapsedMs: elapsed,
         });
       } else {
         const HOLD_LINEAR_MS = 1500;
@@ -196,6 +197,7 @@ export async function recordRevealVideo(params: {
           platform,
           morphT,
           overrideCaption: caption,
+          hookElapsedMs: Math.max(0, elapsed - HOLD_LINEAR_MS),
         });
       }
 

@@ -15,7 +15,7 @@ interface StoryCarouselBarProps {
   onPauseToggle?: (paused: boolean) => void;
 }
 
-const SLIDE_DURATION_MS = 9000; // ~4s reveal + ~5s hook hold
+const SLIDE_DURATION_MS = 9000;
 
 export function StoryCarouselBar({
   slides,
@@ -52,7 +52,6 @@ export function StoryCarouselBar({
     return () => mq.removeEventListener?.("change", onChange);
   }, []);
 
-  // Reset segment progress whenever slide changes
   useEffect(() => {
     elapsedRef.current = 0;
     lastTickRef.current = null;
@@ -105,11 +104,11 @@ export function StoryCarouselBar({
 
   return (
     <div
-      className="mb-2.5 flex items-center gap-2"
+      className="mb-3 flex items-center gap-2.5"
       aria-label="Story carousel progress"
     >
-      {/* Instagram-Stories style segmented progress bars */}
-      <div className="flex-1 flex items-center gap-1 min-w-0">
+      {/* Calm editorial segmented progress bar matching v1-story.png */}
+      <div className="flex-1 flex items-center gap-1.5 min-w-0">
         {slides.map((slide, idx) => {
           const fillPct =
             idx < activeIndex
@@ -117,7 +116,7 @@ export function StoryCarouselBar({
               : idx === activeIndex
                 ? stoppedPermanently
                   ? 100
-                  : Math.round(progress * 100)
+                  : Math.max(12, Math.round(progress * 100))
                 : 0;
           return (
             <button
@@ -127,15 +126,11 @@ export function StoryCarouselBar({
               title={slide.label}
               aria-label={`Jump to story ${idx + 1}: ${slide.label}`}
               aria-current={idx === activeIndex ? "step" : undefined}
-              className="group flex-1 py-1.5 cursor-pointer focus:outline-none"
+              className="group flex-1 py-2.5 cursor-pointer focus:outline-none"
             >
-              <div className="h-1 w-full rounded-full bg-slate-800 overflow-hidden group-hover:bg-slate-700 transition-colors">
+              <div className="h-[3px] w-full rounded-full bg-[var(--hc-rule)] overflow-hidden">
                 <div
-                  className={
-                    slide.isCreateSlide
-                      ? "h-full rounded-full bg-indigo-400 transition-[width] duration-75"
-                      : "h-full rounded-full bg-sky-400 transition-[width] duration-75"
-                  }
+                  className="h-full rounded-full bg-[var(--hc-text)] transition-[width] duration-75"
                   style={{ width: `${fillPct}%` }}
                 />
               </div>
@@ -144,47 +139,36 @@ export function StoryCarouselBar({
         })}
       </div>
 
-      {/* Compact Prev / Pause-Play (WCAG) / Next controls */}
-      <div className="flex items-center gap-1 shrink-0">
-        <button
-          type="button"
-          onClick={() =>
-            onSelectIndex(
-              (activeIndex - 1 + slides.length) % slides.length,
-              "manual"
-            )
-          }
-          className="ui-btn w-6 h-6 rounded-lg bg-[#080E1E] border border-slate-800 text-slate-400 hover:text-white hover:border-slate-700 flex items-center justify-center text-[11px] cursor-pointer"
-          aria-label="Previous story"
-          title="Previous story"
-        >
-          ‹
-        </button>
+      {/* Story counter ("1 of 7") + subtle WCAG Pause/Play button */}
+      <div className="flex items-center gap-1.5 shrink-0">
+        <span className="text-xs font-mono-num text-[var(--hc-text-secondary)]">
+          {activeIndex + 1} of {slides.length}
+        </span>
         {!stoppedPermanently && !prefersReduced && (
           <button
             type="button"
-            aria-pressed={userPaused}
             onClick={() => {
               const next = !userPaused;
               setUserPaused(next);
               onPauseToggle?.(next);
             }}
-            className="ui-btn px-2 h-6 rounded-lg bg-[#080E1E] border border-slate-800 text-[10px] font-semibold text-slate-300 hover:text-white hover:border-slate-700 cursor-pointer"
-            aria-label={isPausedVisual ? "Resume story auto-advance" : "Pause story auto-advance"}
-            title={isPausedVisual ? "Resume Stories" : "Pause Stories"}
+            className="ui-btn w-7 h-7 rounded-full text-[var(--hc-text-secondary)] hover:text-[var(--hc-text)] flex items-center justify-center text-[11px] cursor-pointer"
+            aria-label={isPausedVisual ? "Resume story carousel" : "Pause story carousel"}
+            aria-pressed={userPaused}
+            title={isPausedVisual ? "Resume auto-advance" : "Pause auto-advance"}
           >
-            {isPausedVisual ? "▶" : "❚❚"}
+            {isPausedVisual ? (
+              <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <polygon points="6,4 20,12 6,20" />
+              </svg>
+            ) : (
+              <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <rect x="6" y="4" width="4" height="16" />
+                <rect x="14" y="4" width="4" height="16" />
+              </svg>
+            )}
           </button>
         )}
-        <button
-          type="button"
-          onClick={() => onSelectIndex((activeIndex + 1) % slides.length, "manual")}
-          className="ui-btn w-6 h-6 rounded-lg bg-[#080E1E] border border-slate-800 text-slate-400 hover:text-white hover:border-slate-700 flex items-center justify-center text-[11px] cursor-pointer"
-          aria-label="Next story"
-          title="Next story"
-        >
-          ›
-        </button>
       </div>
     </div>
   );
