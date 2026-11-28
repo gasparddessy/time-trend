@@ -700,7 +700,7 @@ export function AiSidebar({
                     key={act.label}
                     type="button"
                     onClick={() => runSuggestedAction(act)}
-                    className="ui-btn px-2.5 py-1 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-400/35 text-[11px] font-semibold cursor-pointer"
+                    className="ui-btn px-2.5 py-1 rounded-lg bg-[var(--hc-subtle)] hover:border-[var(--hc-accent)] text-[var(--hc-accent)] border border-[var(--hc-rule)] text-[11px] font-semibold cursor-pointer"
                   >
                     {act.label}
                   </button>
@@ -714,7 +714,7 @@ export function AiSidebar({
                         "new_card"
                       )
                     }
-                    className="ui-btn px-2.5 py-1 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-400/35 text-[11px] font-semibold cursor-pointer"
+                    className="ui-btn px-2.5 py-1 rounded-lg bg-[var(--hc-accent)]/10 hover:bg-[var(--hc-accent)]/15 text-[var(--hc-accent)] border border-[var(--hc-accent)]/30 text-[11px] font-semibold cursor-pointer"
                   >
                     + Plot as New Card
                   </button>
@@ -726,7 +726,7 @@ export function AiSidebar({
                       onOptimizeView();
                       onClose?.();
                     }}
-                    className="ui-btn px-2 py-1 rounded-lg bg-[#080E1E] hover:bg-slate-800 text-slate-300 border border-slate-800 text-[11px] font-medium cursor-pointer"
+                    className="ui-btn px-2 py-1 rounded-lg bg-[var(--hc-subtle)] hover:border-[var(--hc-text)] text-[var(--hc-text)] border border-[var(--hc-rule)] text-[11px] font-medium cursor-pointer"
                   >
                     ✨ Auto-fit
                   </button>
@@ -737,18 +737,18 @@ export function AiSidebar({
                 <button
                   type="button"
                   onClick={onSwitchToRelative}
-                  className="ui-btn mt-2 w-full py-1.5 px-2.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-400/30 text-[11px] font-medium cursor-pointer"
+                  className="ui-btn mt-2 w-full py-1.5 px-2.5 rounded-lg bg-[var(--hc-subtle)] hover:border-[var(--hc-accent)] text-[var(--hc-accent)] border border-[var(--hc-rule)] text-[11px] font-medium cursor-pointer"
                 >
                   Switch to Growth mode to compare all curves
                 </button>
               )}
 
               {assistantMessages.length > 1 && (
-                <div className="mt-2 pt-2 border-t border-slate-800">
+                <div className="mt-2 pt-2 border-t border-[var(--hc-rule)]">
                   <button
                     type="button"
                     onClick={() => setShowHistory((h) => !h)}
-                    className="text-[11px] font-medium text-slate-400 hover:text-slate-200 cursor-pointer"
+                    className="text-[11px] font-medium text-[var(--hc-text-secondary)] hover:text-[var(--hc-text)] cursor-pointer"
                   >
                     {showHistory
                       ? "Hide earlier replies ▴"
@@ -766,7 +766,7 @@ export function AiSidebar({
                         .map((msg) => (
                           <div
                             key={msg.id}
-                            className="p-2 rounded-lg bg-[#0F172A] border border-slate-800 text-[11px] text-slate-400"
+                            className="p-2 rounded-lg bg-[var(--hc-subtle)] border border-[var(--hc-rule)] text-[11px] text-[var(--hc-text-secondary)]"
                           >
                             {renderFormattedText(msg.text)}
                           </div>

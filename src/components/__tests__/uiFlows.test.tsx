@@ -1,0 +1,188 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { BUILTIN_TRENDS } from "../../data/builtinTrends";
+import { STORY_PRESETS } from "../../data/stories";
+import { HelpModal } from "../HelpModal";
+import { MobileShareSheet } from "../MobileShareSheet";
+import { TermsPage, WhyPage } from "../StaticPages";
+import { TakeComposerModal } from "../TakeComposerModal";
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+describe("Phase 13 — React Component & Critical User Flow Tests", () => {
+  const allTrends = [...BUILTIN_TRENDS];
+  const weaponsStory = { ...STORY_PRESETS[0], presetId: STORY_PRESETS[0].id };
+  const weaponsActive = allTrends.filter((t) =>
+    weaponsStory.trendIds.includes(t.id)
+  );
+
+  it("renders TakeComposerModal with 280-char counter and applies AI Coach 1-tap number fix pill", async () => {
+    const fetchMock = vi.fn().mockImplementation((_url: string, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body || "{}")) as { draftText?: string };
+      if (body.draftText) {
+        return Promise.resolve({
+          ok: true,
+          json: () =>
+            Promise.resolve({
+              warnings: ['Check "500×" — it doesn\'t match the plotted data.'],
+              suggestedFix: {
+                wrongText: "500x",
+                rightText: "3,000×",
+                label: "The data says 3,000×. Use it?",
+              },
+            }),
+        });
+      }
+      return Promise.resolve({
+        ok: true,
+        json: () =>
+          Promise.resolve({
+            angles: [
+              { stance: "optimistic", label: "Optimistic", suggestion: "Hope angle." },
+              { stance: "worried", label: "Worried", suggestion: "Worry angle." },
+              { stance: "contrarian", label: "Contrarian", suggestion: "Contrarian angle." },
+            ],
+          }),
+      });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(
+      <TakeComposerModal
+        open={true}
+        initialStance="worried"
+        onClose={() => {}}
+        story={weaponsStory}
+        trends={allTrends}
+        activeTrends={weaponsActive}
+        hasPendingDataset={false}
+        onTakePublished={() => {}}
+        onOpenTerms={() => {}}
+      />
+    );
+
+    expect(screen.getByText("0/280")).toBeTruthy();
+
+    const textarea = screen.getByPlaceholderText(
+      /what does this curve make you think/i
+    ) as HTMLTextAreaElement;
+    fireEvent.change(textarea, {
+      target: { value: "Weapons jumped 500x in a single summer in 1945." },
+    });
+
+    const checkBtn = screen.getByRole("button", { name: /check & sharpen/i });
+    fireEvent.click(checkBtn);
+
+    const fixPill = await screen.findByRole("button", {
+      name: /the data says 3,000×\. use it\?/i,
+    });
+    fireEvent.click(fixPill);
+
+    await waitFor(() => {
+      expect(textarea.value).toBe(
+        "Weapons jumped 3,000× in a single summer in 1945."
+      );
+    });
+  });
+
+  it("renders Split Card mode ('Two opposing takes') in TakeComposerModal with 4:5 & 16:9 format options", () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve({ angles: [] }) })
+    );
+
+    render(
+      <TakeComposerModal
+        open={true}
+        initialSplitPair={{
+          hope: {
+            id: "t1",
+            cardKey: "weapons",
+            text: "Treaties held for 80 years.",
+            authorName: "Nora",
+            stance: "optimistic",
+            dataChecked: true,
+            likes: 5,
+            status: "published",
+            createdAt: new Date().toISOString(),
+          },
+          worry: {
+            id: "t2",
+            cardKey: "weapons",
+            text: "A 3,000× jump leaves zero margin for error.",
+            authorName: "David",
+            stance: "worried",
+            dataChecked: true,
+            likes: 4,
+            status: "published",
+            createdAt: new Date().toISOString(),
+          },
+        }}
+        onClose={() => {}}
+        story={weaponsStory}
+        trends={allTrends}
+        activeTrends={weaponsActive}
+        hasPendingDataset={false}
+        onTakePublished={() => {}}
+        onOpenTerms={() => {}}
+      />
+    );
+
+    expect(screen.getByText(/two opposing takes on one curve/i)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "4:5" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "16:9" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /save split card/i })).toBeTruthy();
+  });
+
+  it("shows selectable readOnly fallback input in MobileShareSheet when clipboard copy fails", async () => {
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: vi.fn().mockRejectedValue(new Error("Clipboard blocked")),
+      },
+    });
+    Object.defineProperty(navigator, "share", {
+      configurable: true,
+      value: undefined,
+    });
+
+    render(
+      <MobileShareSheet
+        open={true}
+        onClose={() => {}}
+        onOpenCustomize={() => {}}
+        story={weaponsStory}
+        trends={allTrends}
+        preRenderedPortraitBlob={null}
+        preRenderedPortraitUrl={null}
+      />
+    );
+
+    const copyBtn = screen.getByRole("button", { name: /copy text/i });
+    fireEvent.click(copyBtn);
+
+    const fallbackInput = (await screen.findByLabelText(
+      /share link to copy manually/i
+    )) as HTMLInputElement;
+    expect(fallbackInput.readOnly).toBe(true);
+    expect(fallbackInput.value).toContain("hucurve.com");
+  });
+
+  it("renders WhyPage with AI Unverified disclosure, TermsPage, and light HelpModal cleanly", () => {
+    const { rerender } = render(<WhyPage onBack={() => {}} />);
+    expect(
+      screen.getByText(/cards made with ai stay marked unverified until reviewed/i)
+    ).toBeTruthy();
+
+    rerender(<TermsPage onBack={() => {}} />);
+    expect(screen.getByText(/terms & privacy/i)).toBeTruthy();
+
+    rerender(<HelpModal open={true} onClose={() => {}} />);
+    expect(screen.getByText(/about humanity curve/i)).toBeTruthy();
+    expect(screen.getByText(/a personal project by gaspard dessy, ceo of portcities/i)).toBeTruthy();
+  });
+});
