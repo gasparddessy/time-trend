@@ -4,6 +4,10 @@ import { trackEvent } from "../utils/analytics";
 import { recordComboClientEvent } from "../utils/comboTracker";
 import { triggerDownload } from "../utils/exporters";
 import {
+  buildHookStyleVariants,
+  type HookStyle,
+} from "../utils/hookStyles";
+import {
   buildNativeImageSharePayload,
   buildNativeLinkSharePayload,
   classifyShareError,
@@ -22,8 +26,10 @@ interface MobileShareSheetProps {
   open: boolean;
   onClose: () => void;
   onOpenCustomize: (format: ShareFormat) => void;
+  onChangeHook?: (hook: string | null) => void;
   story: Story;
   trends: Trend[];
+  activeTrends?: Trend[];
   /** Pre-rendered 4:5 portrait PNG blob ready before the user taps */
   preRenderedPortraitBlob: Blob | null;
   preRenderedPortraitUrl: string | null;
@@ -35,12 +41,19 @@ export function MobileShareSheet({
   open,
   onClose,
   onOpenCustomize,
+  onChangeHook,
   story,
   trends,
+  activeTrends = [],
   preRenderedPortraitBlob,
   preRenderedPortraitUrl,
 }: MobileShareSheetProps) {
   const [format, setFormat] = useState<ShareFormat>("portrait");
+  const [hookStyle, setHookStyle] = useState<HookStyle>("shocking");
+  const hookVariants = useMemo(
+    () => buildHookStyleVariants(story, activeTrends),
+    [story, activeTrends]
+  );
   const [blobsByFormat, setBlobsByFormat] = useState<
     Partial<Record<ShareFormat, { blob: Blob; url: string }>>
   >({});
@@ -154,6 +167,7 @@ export function MobileShareSheet({
     });
     trackEvent(kind === "link" ? "mobile_share_link" : "mobile_share_image", {
       format,
+      hookStyle,
       storyId: story.id,
     });
     showStatus("Thanks! Follow @GaspardBelgium for new curves", true);
@@ -345,25 +359,56 @@ export function MobileShareSheet({
           )}
 
           {/* Format selector pills */}
-          <div className="mt-2 inline-flex items-center gap-1 p-0.5 rounded-lg bg-[#0B1221] border border-slate-800">
-            {SWIPE_FORMATS.map((fmt) => {
-              const active = format === fmt;
-              return (
-                <button
-                  key={fmt}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => setFormat(fmt)}
-                  className={
-                    active
-                      ? "px-2 py-0.5 rounded-md text-[10px] font-semibold bg-sky-400 text-slate-950 cursor-pointer"
-                      : "px-2 py-0.5 rounded-md text-[10px] font-medium text-slate-400 cursor-pointer"
-                  }
-                >
-                  {SHARE_FORMAT_SPECS[fmt].shortLabel}
-                </button>
-              );
-            })}
+          <div className="mt-2 flex flex-wrap items-center justify-center gap-1.5">
+            <div className="inline-flex items-center gap-1 p-0.5 rounded-lg bg-[#0B1221] border border-slate-800">
+              {SWIPE_FORMATS.map((fmt) => {
+                const active = format === fmt;
+                return (
+                  <button
+                    key={fmt}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setFormat(fmt)}
+                    className={
+                      active
+                        ? "px-2 py-0.5 rounded-md text-[10px] font-semibold bg-sky-400 text-slate-950 cursor-pointer"
+                        : "px-2 py-0.5 rounded-md text-[10px] font-medium text-slate-400 cursor-pointer"
+                    }
+                  >
+                    {SHARE_FORMAT_SPECS[fmt].shortLabel}
+                  </button>
+                );
+              })}
+            </div>
+
+            {onChangeHook && (
+              <div className="inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-[#0B1221] border border-slate-800">
+                {(["shocking", "optimistic", "contrarian"] as const).map(
+                  (style) => (
+                    <button
+                      key={style}
+                      type="button"
+                      onClick={() => {
+                        setHookStyle(style);
+                        onChangeHook(hookVariants[style]);
+                        trackEvent("hook_style_selected", {
+                          style,
+                          source: "mobile_sheet",
+                          storyId: story.id,
+                        });
+                      }}
+                      className={
+                        hookStyle === style
+                          ? "px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-indigo-400/25 text-indigo-200 capitalize cursor-pointer"
+                          : "px-1.5 py-0.5 rounded-md text-[10px] text-slate-400 capitalize cursor-pointer"
+                      }
+                    >
+                      {style}
+                    </button>
+                  )
+                )}
+              </div>
+            )}
           </div>
         </div>
 

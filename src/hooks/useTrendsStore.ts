@@ -281,7 +281,13 @@ export function useTrendsStore() {
   // Sync view state quietly to URL via history.replaceState once user interacts or opened a share link
   useEffect(() => {
     if (typeof window === "undefined" || !hasUserNavigated) return;
-    if (window.location.pathname.startsWith("/stories")) return;
+    if (
+      window.location.pathname.startsWith("/stories") ||
+      window.location.pathname.startsWith("/scroll") ||
+      new URLSearchParams(window.location.search).get("mode") === "classroom"
+    ) {
+      return;
+    }
     const qs = encodeStoryQuery(currentStory);
     const nextUrl = `/${qs}`;
     const curUrl = `${window.location.pathname}${window.location.search}`;

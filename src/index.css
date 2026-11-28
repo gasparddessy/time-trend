@@ -18,6 +18,56 @@
   font-variant-numeric: tabular-nums;
 }
 
+.font-editorial {
+  font-family: 'Newsreader', Georgia, 'Times New Roman', serif;
+}
+
+/* Living "Present" endpoint pulse (respects prefers-reduced-motion) */
+@keyframes presentPulse {
+  0% {
+    transform: scale(1);
+    opacity: 0.65;
+  }
+  70% {
+    transform: scale(2.4);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(2.4);
+    opacity: 0;
+  }
+}
+
+.present-pulse-ring {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: presentPulse 2.4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .present-pulse-ring {
+    animation: none;
+    opacity: 0.35;
+  }
+}
+
+/* Classroom mode clean 1-page print stylesheet */
+@media print {
+  @page {
+    size: landscape;
+    margin: 10mm;
+  }
+  body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .no-print {
+    display: none !important;
+  }
+}
+
 .chart-svg {
   user-select: none;
   -webkit-tap-highlight-color: transparent;
