@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { AiSidebar } from "./components/AiSidebar";
+import { HelpModal } from "./components/HelpModal";
 import { LogChartSVG } from "./components/LogChartSVG";
 import { TrendPillBar } from "./components/TrendPillBar";
 import { useGeminiResearcher } from "./hooks/useGeminiResearcher";
@@ -8,6 +9,7 @@ import { useTrendsStore } from "./hooks/useTrendsStore";
 export default function App() {
   const store = useTrendsStore();
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [helpOpen, setHelpOpen] = useState(false);
   const [aiFocusTrigger, setAiFocusTrigger] = useState(0);
 
   const ai = useGeminiResearcher({
@@ -84,6 +86,30 @@ export default function App() {
               <span>Add Dataset</span>
             </button>
           )}
+
+          <button
+            type="button"
+            onClick={() => setHelpOpen(true)}
+            className="ui-btn inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium bg-white border border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-slate-900 cursor-pointer"
+            title="Learn how LogScale works"
+          >
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="12" r="10" />
+              <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
+              <path d="M12 17h.01" />
+            </svg>
+            <span className="hidden sm:inline">How it works</span>
+          </button>
 
           <button
             type="button"
@@ -168,6 +194,8 @@ export default function App() {
           />
         )}
       </div>
+
+      <HelpModal open={helpOpen} onClose={() => setHelpOpen(false)} />
     </div>
   );
 }
