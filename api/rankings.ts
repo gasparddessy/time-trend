@@ -9,7 +9,21 @@ import {
 } from "../server/rankingEngine.js";
 import { listTrendsFromDb } from "../server/supabaseTrends.js";
 import { listStoriesFromDb } from "../server/supabaseStories.js";
-import { ALL_STORY_PRESETS } from "../src/data/stories.js";
+
+const DEFAULT_STORY_EDITORIAL: ReadonlyArray<{
+  id: string;
+  order: number;
+  hidden?: boolean;
+}> = [
+  { id: "weapons", order: 1 },
+  { id: "information", order: 2 },
+  { id: "reach", order: 3 },
+  { id: "energy", order: 4 },
+  { id: "great_acceleration", order: 5 },
+  { id: "livestock_people", order: 6 },
+  { id: "speed", order: 7 },
+  { id: "compute", order: 8, hidden: true },
+];
 
 type ServerlessRequest = IncomingMessage & { body?: unknown };
 
@@ -74,7 +88,7 @@ export default async function handler(
     const seen = new Set<string>();
 
     if (type === "card") {
-      for (const preset of ALL_STORY_PRESETS) {
+      for (const preset of DEFAULT_STORY_EDITORIAL) {
         if (preset.hidden && !includeHidden) continue;
         const ov = overrides.get(preset.id);
         entities.push({
@@ -89,7 +103,7 @@ export default async function handler(
       const dbStories = await listStoriesFromDb(supabase, {
         includeAll: includeHidden,
       });
-      let nextRank = ALL_STORY_PRESETS.length + 1;
+      let nextRank = DEFAULT_STORY_EDITORIAL.length + 1;
       for (const st of dbStories) {
         if (seen.has(st.id)) continue;
         const ov = overrides.get(st.id);
