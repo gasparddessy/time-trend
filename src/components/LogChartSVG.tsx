@@ -29,7 +29,6 @@ import { formatValueHuman, formatValueSci } from "../utils/formatters";
 import { buildHookStyleVariants } from "../utils/hookStyles";
 import {
   computeLayout,
-  computeXAxisTicks,
   computeYScales,
   easeInOutCubic,
   findNearestRenderedPoint,
@@ -590,11 +589,6 @@ export function LogChartSVG({
     [activeTrends, yMode, pinnedTrendIds, yRatio, layout, yOffsets, currentStory.theme]
   );
 
-  const xTicks = useMemo(
-    () => computeXAxisTicks(p, layout, isMobile, maxYbp),
-    [p, layout, isMobile, maxYbp]
-  );
-
   const { seriesPaths, renderedPoints } = useMemo(() => {
     const visiblePts: RenderedPoint[] = [];
     const paths = activeTrends.map((trend) => {
@@ -851,22 +845,31 @@ export function LogChartSVG({
     [activeTrends, maxYbp]
   );
 
-  // Single key-moment annotation on the primary curve (matching docs/design/v1-story.png)
+  // Single key-moment annotation on the primary curve (prefer iconic modern landmark like Aug 1945 Atomic bomb)
   const primaryKeyAnnotation = useMemo(() => {
     const primary = seriesPaths[0];
     if (!primary || primary.pts.length < 2) return null;
-    let bestJump = 0;
-    let bestPt = primary.pts[primary.pts.length - 1];
-    for (let i = 1; i < primary.pts.length; i++) {
-      const prev = primary.pts[i - 1];
-      const cur = primary.pts[i];
-      if (cur.pt.yearsBeforePresent > maxYbp * 1.001) continue;
-      const jump = Math.abs(
-        Math.log10(Math.max(1e-12, cur.pt.value) / Math.max(1e-12, prev.pt.value))
-      );
-      if (jump > bestJump) {
-        bestJump = jump;
-        bestPt = cur;
+    const iconic = primary.pts.find(
+      (pt) =>
+        pt.pt.yearsBeforePresent <= maxYbp * 1.001 &&
+        /\b(atomic bomb|fat man|vostok|apollo 10|voyager 1|white led|incandescent|gutenberg)\b/i.test(
+          pt.pt.milestone
+        )
+    );
+    let bestPt = iconic ?? primary.pts[primary.pts.length - 1];
+    if (!iconic) {
+      let bestJump = 0;
+      for (let i = 1; i < primary.pts.length; i++) {
+        const prev = primary.pts[i - 1];
+        const cur = primary.pts[i];
+        if (cur.pt.yearsBeforePresent > maxYbp * 1.001) continue;
+        const jump = Math.abs(
+          Math.log10(Math.max(1e-12, cur.pt.value) / Math.max(1e-12, prev.pt.value))
+        );
+        if (jump > bestJump) {
+          bestJump = jump;
+          bestPt = cur;
+        }
       }
     }
     if (!bestPt) return null;
@@ -1243,7 +1246,7 @@ export function LogChartSVG({
               );
             })()}
 
-            {/* Calm Editorial X-Axis (matching v1-story.png: 2M ya, 10k ya, key year in accent, Today) */}
+            {/* Calm Editorial X-Axis (exact 4 non-overlapping ticks matching v1-story.png) */}
             <g className="x-axis" opacity={logChromeOpacity}>
               <line
                 x1={plotLeft}
@@ -1253,33 +1256,56 @@ export function LogChartSVG({
                 stroke={palette.rule}
                 strokeWidth="1"
               />
-              {xTicks.map((tk) => {
-                const isKeyYear = keyMomentTick
-                  ? tk.label.includes(keyMomentTick.label)
-                  : tk.isHighlight;
-                const displayLabel = tk.label === "Present" ? "Today" : tk.label;
-                return (
-                  <g key={tk.label}>
-                    <text
-                      x={tk.lx}
-                      y={plotBottom + 18}
-                      textAnchor={
-                        displayLabel === "Today"
-                          ? "end"
-                          : tk.lx <= plotLeft + 18
-                            ? "start"
-                            : "middle"
-                      }
-                      fill={isKeyYear ? palette.accent : palette.textSecondary}
-                      fontSize={isMobile ? "10" : "11"}
-                      fontWeight={isKeyYear ? "600" : "400"}
-                      className="font-mono-num"
-                    >
-                      {displayLabel}
-                    </text>
-                  </g>
-                );
-              })}
+              {(() => {
+                const startLabel =
+                  maxYbp >= 1_000_000
+                    ? "2M ya"
+                    : maxYbp >= 9_000
+                      ? "10k ya"
+                      : maxYbp >= 180
+                        ? "1800"
+                        : "1900";
+                const midTick =
+                  maxYbp >= 1_000_000
+                    ? { label: "10k ya", ybp: 10_000 }
+                    : maxYbp >= 9_000
+                      ? { label: "1k ya", ybp: 1_000 }
+                      : null;
+                const keyTick = keyMomentTick
+                  ? { label: keyMomentTick.label, ybp: keyMomentTick.ybp, accent: true }
+                  : null;
+                const items: Array<{ label: string; x: number; accent?: boolean; anchor: "start" | "middle" | "end" }> = [
+                  { label: startLabel, x: plotLeft, anchor: "start" },
+                ];
+                if (midTick) {
+                  const mx = xScale(midTick.ybp, p, layout, maxYbp);
+                  if (mx > plotLeft + 52 && mx < plotRight - 90) {
+                    items.push({ label: midTick.label, x: mx, anchor: "middle" });
+                  }
+                }
+                if (keyTick) {
+                  const kx = xScale(keyTick.ybp, p, layout, maxYbp);
+                  const prevX = items[items.length - 1].x;
+                  if (kx > prevX + 46 && kx < plotRight - 46) {
+                    items.push({ label: keyTick.label, x: kx, accent: true, anchor: "middle" });
+                  }
+                }
+                items.push({ label: "Today", x: plotRight, anchor: "end" });
+                return items.map((tk) => (
+                  <text
+                    key={tk.label}
+                    x={tk.x}
+                    y={plotBottom + 18}
+                    textAnchor={tk.anchor}
+                    fill={tk.accent ? palette.accent : palette.textSecondary}
+                    fontSize={isMobile ? "10" : "11"}
+                    fontWeight={tk.accent ? "600" : "400"}
+                    className="font-mono-num"
+                  >
+                    {tk.label}
+                  </text>
+                ));
+              })()}
             </g>
 
             {/* Linear Scale X-Axis Overlay (visible during Normal Linear mode) */}
@@ -1471,9 +1497,12 @@ export function LogChartSVG({
                   <text
                     key={`inline-end-${trend.id}`}
                     x={plotRight}
-                    y={Math.max(plotTop + 10, latest.y - 8)}
+                    y={Math.max(plotTop - 4, latest.y - 10)}
                     textAnchor="end"
                     fill={seriesColor}
+                    stroke={palette.bg}
+                    strokeWidth="4"
+                    paintOrder="stroke"
                     fontSize={isMobile ? "10" : "11"}
                     fontWeight={seriesIdx === 0 ? "600" : "500"}
                     className="font-mono-num"
@@ -2115,10 +2144,10 @@ export function LogChartSVG({
 
             {/* Y-Axis Mode */}
             <div className="space-y-1.5">
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--hc-text-secondary)]">
                 Y-Axis Mode
               </div>
-              <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-[#070C18] border border-slate-800">
+              <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-[var(--hc-subtle)] border border-[var(--hc-rule)]">
                 {Y_MODES.map((m) => (
                   <button
                     key={m.id}
@@ -2126,8 +2155,8 @@ export function LogChartSVG({
                     onClick={() => onChangeYMode(m.id)}
                     className={
                       yMode === m.id
-                        ? "ui-btn py-2 rounded-lg text-xs font-semibold bg-slate-800 text-white cursor-pointer"
-                        : "ui-btn py-2 rounded-lg text-xs font-medium text-slate-400 cursor-pointer"
+                        ? "ui-btn py-2 rounded-lg text-xs font-semibold bg-[var(--hc-surface)] text-[var(--hc-text)] shadow-2xs cursor-pointer"
+                        : "ui-btn py-2 rounded-lg text-xs font-medium text-[var(--hc-text-secondary)] cursor-pointer"
                     }
                   >
                     {m.label}
@@ -2140,10 +2169,10 @@ export function LogChartSVG({
             {yMode === "multi" && activeTrends.length >= 2 && (
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--hc-text-secondary)]">
                     Y-Axis Scale Lock
                   </span>
-                  <span className="text-xs font-mono-num font-semibold text-emerald-400">
+                  <span className="text-xs font-mono-num font-semibold text-[var(--hc-accent)]">
                     {yRatio.toFixed(2)}×
                   </span>
                 </div>
@@ -2157,8 +2186,8 @@ export function LogChartSVG({
                         onClick={() => onChangeYRatio(preset.value)}
                         className={
                           match
-                            ? "ui-btn py-1.5 px-2 rounded-xl text-[11px] font-semibold bg-sky-400 text-slate-950 cursor-pointer"
-                            : "ui-btn py-1.5 px-2 rounded-xl text-[11px] font-medium bg-slate-800 text-slate-300 cursor-pointer"
+                            ? "ui-btn py-1.5 px-2 rounded-xl text-[11px] font-semibold bg-[var(--hc-accent)] text-white cursor-pointer"
+                            : "ui-btn py-1.5 px-2 rounded-xl text-[11px] font-medium bg-[var(--hc-subtle)] border border-[var(--hc-rule)] text-[var(--hc-text)] cursor-pointer"
                         }
                       >
                         {preset.value === 1 ? "1:1 Locked" : `${preset.value}:1`}
@@ -2173,7 +2202,7 @@ export function LogChartSVG({
                   step={0.05}
                   value={yRatio}
                   onChange={(e) => onChangeYRatio(parseFloat(e.target.value))}
-                  className="w-full h-1.5 bg-slate-800 rounded-lg cursor-pointer"
+                  className="w-full h-1.5 bg-[var(--hc-rule)] rounded-lg cursor-pointer"
                   aria-label="Secondary Y-axis stretch ratio"
                 />
               </div>
@@ -2181,10 +2210,10 @@ export function LogChartSVG({
 
             {/* Time Window */}
             <div className="space-y-1.5">
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--hc-text-secondary)]">
                 Time Window
               </div>
-              <div className="grid grid-cols-4 gap-1.5 p-1 rounded-xl bg-[#070C18] border border-slate-800">
+              <div className="grid grid-cols-4 gap-1.5 p-1 rounded-xl bg-[var(--hc-subtle)] border border-[var(--hc-rule)]">
                 {TIME_WINDOWS.map((win) => (
                   <button
                     key={win.id}
@@ -2192,8 +2221,8 @@ export function LogChartSVG({
                     onClick={() => onChangeTimeWindow(win.id)}
                     className={
                       timeWindow === win.id
-                        ? "ui-btn py-1.5 rounded-lg text-xs font-semibold bg-sky-400 text-slate-950 cursor-pointer"
-                        : "ui-btn py-1.5 rounded-lg text-xs font-medium text-slate-400 cursor-pointer"
+                        ? "ui-btn py-1.5 rounded-lg text-xs font-semibold bg-[var(--hc-accent)] text-white cursor-pointer"
+                        : "ui-btn py-1.5 rounded-lg text-xs font-medium text-[var(--hc-text-secondary)] cursor-pointer"
                     }
                   >
                     {win.shortLabel}
@@ -2205,10 +2234,10 @@ export function LogChartSVG({
             {/* Compression */}
             <div className="space-y-2">
               <div className="flex items-center justify-between">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--hc-text-secondary)]">
                   Timeline Compression
                 </span>
-                <span className="text-xs font-mono-num font-semibold text-slate-200">
+                <span className="text-xs font-mono-num font-semibold text-[var(--hc-text)]">
                   p = {p.toFixed(2)}
                 </span>
               </div>
@@ -2222,8 +2251,8 @@ export function LogChartSVG({
                       onClick={() => onChangeP(preset.value)}
                       className={
                         match
-                          ? "ui-btn py-1.5 rounded-xl text-xs font-mono-num font-semibold bg-sky-400 text-slate-950 cursor-pointer"
-                          : "ui-btn py-1.5 rounded-xl text-xs font-mono-num font-medium bg-slate-800 text-slate-300 cursor-pointer"
+                          ? "ui-btn py-1.5 rounded-xl text-xs font-mono-num font-semibold bg-[var(--hc-accent)] text-white cursor-pointer"
+                          : "ui-btn py-1.5 rounded-xl text-xs font-mono-num font-medium bg-[var(--hc-subtle)] border border-[var(--hc-rule)] text-[var(--hc-text)] cursor-pointer"
                       }
                     >
                       p = {preset.label}
@@ -2238,14 +2267,14 @@ export function LogChartSVG({
                 step={0.01}
                 value={p}
                 onChange={(e) => onChangeP(parseFloat(e.target.value))}
-                className="w-full h-1.5 bg-slate-800 rounded-lg cursor-pointer"
+                className="w-full h-1.5 bg-[var(--hc-rule)] rounded-lg cursor-pointer"
                 aria-label="Timeline compression exponent"
               />
             </div>
 
             {/* Export Actions */}
-            <div className="space-y-1.5 pt-2 border-t border-slate-800">
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+            <div className="space-y-1.5 pt-2 border-t border-[var(--hc-rule)]">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--hc-text-secondary)]">
                 Export Data &amp; Image
               </div>
               <div className="grid grid-cols-2 gap-2">
@@ -2256,7 +2285,7 @@ export function LogChartSVG({
                     setAdjustOpen(false);
                     void handleExportPng();
                   }}
-                  className="ui-btn py-2 px-3 rounded-xl text-xs font-medium bg-slate-800 text-slate-200 disabled:opacity-40 cursor-pointer"
+                  className="ui-btn py-2 px-3 rounded-xl text-xs font-medium bg-[var(--hc-subtle)] border border-[var(--hc-rule)] text-[var(--hc-text)] disabled:opacity-40 cursor-pointer"
                 >
                   PNG (2× Retina)
                 </button>
@@ -2267,7 +2296,7 @@ export function LogChartSVG({
                     setAdjustOpen(false);
                     handleExportSvg();
                   }}
-                  className="ui-btn py-2 px-3 rounded-xl text-xs font-medium bg-slate-800 text-slate-200 disabled:opacity-40 cursor-pointer"
+                  className="ui-btn py-2 px-3 rounded-xl text-xs font-medium bg-[var(--hc-subtle)] border border-[var(--hc-rule)] text-[var(--hc-text)] disabled:opacity-40 cursor-pointer"
                 >
                   SVG Vector
                 </button>
@@ -2277,7 +2306,7 @@ export function LogChartSVG({
                     setAdjustOpen(false);
                     handleExportCsv();
                   }}
-                  className="ui-btn py-2 px-3 rounded-xl text-xs font-medium bg-slate-800 text-slate-200 cursor-pointer"
+                  className="ui-btn py-2 px-3 rounded-xl text-xs font-medium bg-[var(--hc-subtle)] border border-[var(--hc-rule)] text-[var(--hc-text)] cursor-pointer"
                 >
                   CSV Data
                 </button>
@@ -2287,7 +2316,7 @@ export function LogChartSVG({
                     setAdjustOpen(false);
                     handleExportJson();
                   }}
-                  className="ui-btn py-2 px-3 rounded-xl text-xs font-medium bg-slate-800 text-slate-200 cursor-pointer"
+                  className="ui-btn py-2 px-3 rounded-xl text-xs font-medium bg-[var(--hc-subtle)] border border-[var(--hc-rule)] text-[var(--hc-text)] cursor-pointer"
                 >
                   JSON Data
                 </button>

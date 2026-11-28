@@ -910,18 +910,27 @@ export function drawStoryCardOnCanvas(
 
       const primarySeries = seriesPaths[0];
       if (primarySeries && primarySeries.pts.length >= 2) {
-        let bestJump = 0;
-        let bestPt = primarySeries.pts[primarySeries.pts.length - 1];
-        for (let i = 1; i < primarySeries.pts.length; i++) {
-          const prev = primarySeries.pts[i - 1];
-          const cur = primarySeries.pts[i];
-          if (cur.pt.yearsBeforePresent > maxYbp * 1.001) continue;
-          const jump = Math.abs(
-            Math.log10(Math.max(1e-12, cur.pt.value) / Math.max(1e-12, prev.pt.value))
-          );
-          if (jump > bestJump) {
-            bestJump = jump;
-            bestPt = cur;
+        const iconic = primarySeries.pts.find(
+          (pt) =>
+            pt.pt.yearsBeforePresent <= maxYbp * 1.001 &&
+            /\b(atomic bomb|fat man|vostok|apollo 10|voyager 1|white led|incandescent|gutenberg)\b/i.test(
+              pt.pt.milestone
+            )
+        );
+        let bestPt = iconic ?? primarySeries.pts[primarySeries.pts.length - 1];
+        if (!iconic) {
+          let bestJump = 0;
+          for (let i = 1; i < primarySeries.pts.length; i++) {
+            const prev = primarySeries.pts[i - 1];
+            const cur = primarySeries.pts[i];
+            if (cur.pt.yearsBeforePresent > maxYbp * 1.001) continue;
+            const jump = Math.abs(
+              Math.log10(Math.max(1e-12, cur.pt.value) / Math.max(1e-12, prev.pt.value))
+            );
+            if (jump > bestJump) {
+              bestJump = jump;
+              bestPt = cur;
+            }
           }
         }
         const px = ox + bestPt.x;
