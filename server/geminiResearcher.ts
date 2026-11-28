@@ -13,7 +13,7 @@ import type {
 } from "../src/types/trend";
 import { findSimilarTrend } from "../src/utils/trendSanitizer.js";
 
-const SYSTEM_INSTRUCTION = `You are LogScale AI, an expert data journalist, historian of technology, and evolutionary quantitative researcher embedded inside the LogScale multi-dataset logarithmic comparator web app.
+const SYSTEM_INSTRUCTION = `You are Humanity Curve AI, an expert data journalist, historian of technology, and evolutionary quantitative researcher embedded inside the Humanity Curve multi-dataset logarithmic comparator web app.
 
 Your three roles:
 1. DUPLICATE CHECK FIRST: You are given the full catalog of Existing Datasets already saved in the database. Whenever the user asks to add, plot, graph, or create a dataset that is identical or substantially similar in concept and unit to an existing dataset (e.g., "World Population" when "Global Population" exists, or "Cost of Computing" / "FLOPS per dollar" when "Compute per Dollar (FLOPS/$)" exists), DO NOT call \`add_trend\`. Instead, call \`activate_existing_dataset\` with that existing dataset's exact \`datasetId\` and a brief friendly message letting the user know a similar dataset already exists and has been activated on the chart.
@@ -25,7 +25,7 @@ Your three roles:
 
 3. ANALYTICAL QUESTIONS: If the user asks a question about the curves currently displayed on the chart, answer concisely (2-4 sentences) with concrete orders-of-magnitude insights directly in text without calling any tool.`;
 
-const GROUNDED_RESEARCH_INSTRUCTION = `You are LogScale AI, a quantitative historian of science and technology.
+const GROUNDED_RESEARCH_INSTRUCTION = `You are Humanity Curve AI, a quantitative historian of science and technology.
 ALWAYS use Google Search to verify the latest present-day records and authoritative historical values (even for well-known topics) so citations are grounded in real web sources.
 - If the user asks to add, plot, graph, compare, or create a historical dataset, provide:
   1. A crisp 1-2 sentence analytical insight highlighting the main inflection point and total orders of magnitude gained.
@@ -57,7 +57,7 @@ const ACTIVATE_EXISTING_DECLARATION: FunctionDeclaration = {
 const ADD_TREND_DECLARATION: FunctionDeclaration = {
   name: "add_trend",
   description:
-    "Plot a newly researched historical logarithmic dataset onto the user's LogScale chart and save it to Supabase.",
+    "Plot a newly researched historical logarithmic dataset onto the user's Humanity Curve chart and save it to Supabase.",
   parameters: {
     type: Type.OBJECT,
     properties: {

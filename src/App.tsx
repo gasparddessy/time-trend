@@ -51,14 +51,10 @@ export default function App() {
           </div>
           <div>
             <h1 className="text-lg sm:text-xl font-bold tracking-tight text-slate-900 leading-tight">
-              LogScale <span className="font-normal text-slate-400 mx-1">—</span>{" "}
-              <span className="font-semibold text-slate-700">
-                Evolutionary &amp; Technological Trend Comparator
-              </span>
+              Humanity Curve
             </h1>
             <p className="text-xs sm:text-sm text-slate-500">
-              Compare multi-order-of-magnitude datasets across 2 million years of
-              non-linear time
+              2 million years of human progress, on one log scale
             </p>
           </div>
         </div>
@@ -69,7 +65,7 @@ export default function App() {
             type="button"
             onClick={() => setHelpOpen(true)}
             className="ui-btn inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium bg-white border border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-slate-900 cursor-pointer"
-            title="Learn how LogScale works"
+            title="Learn how Humanity Curve works"
           >
             <svg
               width="14"

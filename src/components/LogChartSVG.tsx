@@ -336,7 +336,7 @@ export function LogChartSVG({
     setExportOpen(false);
     if (!svgRef.current) return;
     exportChartAsSvg(svgRef.current);
-    showToast("Exported logscale-chart.svg");
+    showToast("Exported humanity-curve-chart.svg");
   };
 
   const handleExportPng = async () => {
@@ -344,7 +344,7 @@ export function LogChartSVG({
     if (!svgRef.current) return;
     try {
       await exportChartAsPng(svgRef.current);
-      showToast("Exported logscale-chart.png (2× Retina)");
+      showToast("Exported humanity-curve-chart.png (2× Retina)");
     } catch {
       showToast("PNG export failed");
     }
@@ -355,7 +355,7 @@ export function LogChartSVG({
     const target = activeTrends.length > 0 ? activeTrends : allTrends;
     triggerDownload(
       buildTrendsCsv(target),
-      "logscale-datasets.csv",
+      "humanity-curve-datasets.csv",
       "text/csv;charset=utf-8"
     );
     showToast(`Exported ${target.length} dataset(s) to CSV`);
@@ -366,7 +366,7 @@ export function LogChartSVG({
     const target = activeTrends.length > 0 ? activeTrends : allTrends;
     triggerDownload(
       buildTrendsJson(target),
-      "logscale-datasets.json",
+      "humanity-curve-datasets.json",
       "application/json;charset=utf-8"
     );
     showToast(`Exported ${target.length} dataset(s) to JSON`);

@@ -1,4 +1,4 @@
-# LogScale — Evolutionary & Technological Trend Comparator
+# Humanity Curve — 2 million years of human progress, on one log scale
 
 An interactive React + TypeScript + Vite web application for comparing multi-order-of-magnitude historical trends across 2 million years of non-linear time, powered by a server-side Gemini AI Concept Researcher (with Google Search grounding) and a shared Supabase Postgres library.
 

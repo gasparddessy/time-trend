@@ -54,10 +54,10 @@ export function HelpModal({ open, onClose }: HelpModalProps) {
                 id="help-modal-title"
                 className="text-base font-bold text-slate-900 leading-tight"
               >
-                About LogScale
+                About Humanity Curve
               </h3>
               <p className="text-xs text-slate-500">
-                Why it exists &amp; how to explore deep-history exponential trends
+                2 million years of human progress, on one log scale
               </p>
             </div>
           </div>
@@ -86,13 +86,14 @@ export function HelpModal({ open, onClose }: HelpModalProps) {
           {/* Why It's Cool */}
           <div className="bg-blue-50/60 border border-blue-200/70 rounded-xl p-3.5">
             <h4 className="text-xs font-bold uppercase tracking-wider text-blue-800 mb-1">
-              Why LogScale?
+              Why Humanity Curve?
             </h4>
             <p className="text-xs sm:text-[13px] text-slate-700">
               On normal charts, <strong>99.9% of human history looks flat</strong>{" "}
               and the last 100 years get crushed into a single pixel—while one
               breakthrough like nuclear power (10¹⁷ J) or modern computing (10¹⁸
-              FLOPS) flattens every earlier invention to zero. LogScale combines a{" "}
+              FLOPS) flattens every earlier invention to zero. Humanity Curve
+              combines a{" "}
               <strong>non-linear reversed log timeline (2M ya → Present)</strong>{" "}
               with <strong>1:1 Locked Orders-of-Magnitude Y-axes</strong> so you
               can visually compare true exponential slopes across completely

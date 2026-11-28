@@ -163,7 +163,7 @@ function serializeSvgElement(svgEl: SVGSVGElement): {
 
 export function exportChartAsSvg(
   svgEl: SVGSVGElement,
-  filename = "logscale-chart.svg"
+  filename = "humanity-curve-chart.svg"
 ) {
   const { svgString } = serializeSvgElement(svgEl);
   triggerDownload(svgString, filename, "image/svg+xml;charset=utf-8");
@@ -171,7 +171,7 @@ export function exportChartAsSvg(
 
 export async function exportChartAsPng(
   svgEl: SVGSVGElement,
-  filename = "logscale-chart.png"
+  filename = "humanity-curve-chart.png"
 ): Promise<void> {
   const { svgString, width, height } = serializeSvgElement(svgEl);
   const scale = 2; // 2x Retina clarity
