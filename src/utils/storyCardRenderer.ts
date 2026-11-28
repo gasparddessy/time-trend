@@ -11,6 +11,7 @@ import type {
 import { APP_DISPLAY_DOMAIN } from "./urlState";
 import { getCalmSeriesColor, getEditorialPalette } from "./designTokens";
 import { computeHookMotionFrame } from "./hookMotion";
+import { formatCanonicalMultiplier } from "./multiplierMath";
 import { formatValueHuman } from "./formatters";
 import {
   computeXAxisTicks,
@@ -100,27 +101,6 @@ function decodeSup(s: string): string {
     .join("");
 }
 
-const ASCII_TO_SUP: Record<string, string> = {
-  "0": "⁰",
-  "1": "¹",
-  "2": "²",
-  "3": "³",
-  "4": "⁴",
-  "5": "⁵",
-  "6": "⁶",
-  "7": "⁷",
-  "8": "⁸",
-  "9": "⁹",
-  "-": "⁻",
-};
-
-function toSuperscript(n: number): string {
-  return String(Math.round(n))
-    .split("")
-    .map((c) => ASCII_TO_SUP[c] ?? c)
-    .join("");
-}
-
 /**
  * Formats a plain-English growth multiplier without "OoM" jargon for share cards:
  * e.g. ×145, ×8,000, ×80M, ×10¹⁵.
@@ -134,22 +114,7 @@ export function formatGrowthMultiplier(startValue: number, endValue: number): st
     const inv = 1 / ratio;
     return `÷${inv >= 100 ? Math.round(inv).toLocaleString("en-US") : inv.toFixed(1).replace(/\.0$/, "")}`;
   }
-  if (ratio < 10) return `×${ratio.toFixed(1).replace(/\.0$/, "")}`;
-  if (ratio < 1_000) return `×${Math.round(ratio).toLocaleString("en-US")}`;
-  if (ratio < 10_000) {
-    const rounded = Math.round(ratio / 100) * 100;
-    return `×${rounded.toLocaleString("en-US")}`;
-  }
-  if (ratio < 1_000_000) {
-    const k = ratio / 1_000;
-    return `×${k >= 100 ? Math.round(k) : Number(k.toFixed(1))}k`;
-  }
-  if (ratio < 1_000_000_000) {
-    const m = ratio / 1_000_000;
-    return `×${m >= 10 ? Math.round(m) : Number(m.toFixed(1))}M`;
-  }
-  const exp = Math.round(Math.log10(ratio));
-  return `×10${toSuperscript(exp)}`;
+  return formatCanonicalMultiplier(ratio);
 }
 
 /**
@@ -389,6 +354,31 @@ export function drawStoryCardOnCanvas(
   ctx.fillStyle = palette.textPrimary;
   ctx.font = `600 ${isWide ? 22 : 26}px ${SANS}`;
   ctx.fillText("Humanity Curve", contentX + logoSize + 14, cursorY + logoSize * 0.68);
+
+  // Phase 10 Part B (Issue #2): Show "Unverified data" ribbon on pending AI datasets
+  const hasPendingDataset = trends
+    .filter((t) => story.trendIds.includes(t.id))
+    .some((t) => t.status === "pending");
+  if (hasPendingDataset) {
+    const badgeText = "Unverified data";
+    ctx.font = `600 ${isWide ? 15 : 17}px ${SANS}`;
+    const tw = ctx.measureText(badgeText).width;
+    const bw = tw + 24;
+    const bh = isWide ? 28 : 32;
+    const bx = contentX + contentW - bw;
+    const by = cursorY + (logoSize - bh) / 2;
+    ctx.save();
+    drawRoundedRect(ctx, bx, by, bw, bh, bh / 2);
+    ctx.fillStyle = "#FEF3C7";
+    ctx.fill();
+    ctx.strokeStyle = "#F59E0B";
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.fillStyle = "#92400E";
+    ctx.textAlign = "center";
+    ctx.fillText(badgeText, bx + bw / 2, by + bh * 0.67);
+    ctx.restore();
+  }
 
   cursorY += logoSize + (isWide ? 22 : 36);
 

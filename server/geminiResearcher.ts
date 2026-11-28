@@ -12,6 +12,7 @@ import type {
   Trend,
 } from "../src/types/trend";
 import { findSimilarTrend } from "../src/utils/trendSanitizer.js";
+import { filterTrustedSources } from "./sourceQuality.js";
 
 const SYSTEM_INSTRUCTION = `You are Humanity Curve AI, an expert data journalist, historian of technology, and evolutionary quantitative researcher embedded inside the Humanity Curve multi-dataset logarithmic comparator web app.
 
@@ -19,10 +20,10 @@ Your core goal is to turn user questions into clean, publication-ready 1-curve o
 
 Your three roles:
 1. DUPLICATE CHECK FIRST: You are given the full catalog of Existing Datasets already saved in the database. Whenever a requested metric is identical or substantially similar to an existing dataset, reuse that existing dataset's exact \`id\` (via \`activate_existing_dataset\` or \`existingDatasetIds\` inside \`build_card\`).
-2. BUILDING CARDS (1 OR 2 CURVES): When the user asks to analyse, explore, compare, plot, or create a trend (especially "analyse X with any interesting trend" or "compare X vs Y"), call \`build_card\` with:
-   - \`trends\`: 1 or 2 newly researched datasets (7 to 11 historically grounded milestones each, strictly positive numeric \`value > 0\`, sorted oldest to newest from earliest relevant era down to 1 "Present").
-   - \`existingDatasetIds\`: optional array of 0-2 existing library dataset IDs to pair alongside.
-   - \`suggestedHook\`: one punchy editorial hook (<= 110 chars) grounded strictly in the dataset numbers.
+2. BUILDING CARDS (1 CURVE BY DEFAULT): Plot ONE newly researched curve unless the user explicitly asks to compare or pair two metrics (e.g. "compare X vs Y" or "alongside population"). Call \`build_card\` with:
+   - \`trends\`: 1 newly researched dataset by default (2 only if the user explicitly asks to compare two new metrics), 7 to 11 historically grounded milestones each, strictly positive numeric \`value > 0\`, sorted oldest to newest from earliest relevant era down to 1 "Present".
+   - \`existingDatasetIds\`: ONLY include an existing library dataset ID if the user explicitly asked to pair/compare against it; otherwise leave empty \`[]\`.
+   - \`suggestedHook\`: one punchy editorial hook (<= 110 chars) grounded strictly in the new dataset's computed numbers.
    - \`suggestedHeadline\`: one crisp subtitle (<= 120 chars) naming the exact start-to-end jump.
    - \`insight\`: crisp 1-2 sentence analytical takeaway.
    (For a single straightforward dataset addition, \`add_trend\` is also fine.)
@@ -270,7 +271,7 @@ function extractGroundingSources(response: unknown): SourceCitation[] {
     if (sources.length >= 6) break;
   }
 
-  return sources;
+  return filterTrustedSources(sources, 5);
 }
 
 function extractFallbackJsonTrend(text: string): {
