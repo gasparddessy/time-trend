@@ -198,7 +198,7 @@ describe("Formatters, sanitization, export & rate limiting", () => {
       activeTrends: active,
       windowLabel: "2M ya → Present",
     });
-    expect(igPost).toContain("time-trend.vercel.app");
+    expect(igPost).toContain("hucurve.com");
     expect(igPost).toContain("#HumanityCurve");
   });
 

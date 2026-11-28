@@ -1,8 +1,8 @@
 import type { AxisMode, RawTrendInput, Trend } from "../types/trend";
 import { formatValueHuman } from "./formatters";
 
-export const APP_PUBLIC_URL = "https://time-trend.vercel.app";
-export const APP_DISPLAY_DOMAIN = "time-trend.vercel.app";
+export const APP_PUBLIC_URL = "https://www.hucurve.com";
+export const APP_DISPLAY_DOMAIN = "hucurve.com";
 
 export type SharePlatform = "x" | "linkedin" | "instagram";
 export type ShareAspect = "landscape" | "square";
