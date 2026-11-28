@@ -22,6 +22,7 @@ interface UseGeminiResearcherOptions {
   p: number;
   windowLabel: string;
   onAddAiTrend: (trend: Trend | RawTrendInput) => Trend;
+  onActivateExistingTrend: (trend: Trend) => Trend;
 }
 
 export function useGeminiResearcher({
@@ -30,6 +31,7 @@ export function useGeminiResearcher({
   p,
   windowLabel,
   onAddAiTrend,
+  onActivateExistingTrend,
 }: UseGeminiResearcherOptions) {
   const [messages, setMessages] = useState<ChatUiMessage[]>([WELCOME_MESSAGE]);
   const [isLoading, setIsLoading] = useState(false);
@@ -100,10 +102,13 @@ export function useGeminiResearcher({
         }
 
         let addedTrend: Trend | undefined;
+        let existingTrend: Trend | undefined;
         let isError = false;
         let replyText = data.replyText || "";
 
-        if (data.savedTrend || data.addedTrend) {
+        if (data.isDuplicate && data.existingTrend) {
+          existingTrend = onActivateExistingTrend(data.existingTrend);
+        } else if (data.savedTrend || data.addedTrend) {
           try {
             const payload = data.savedTrend
               ? {
@@ -139,6 +144,8 @@ export function useGeminiResearcher({
             role: "model",
             text: replyText,
             addedTrend,
+            existingTrend,
+            isDuplicate: Boolean(data.isDuplicate && existingTrend),
             persistedToDb: data.persistedToDb,
             sources: data.sources,
             isError,
@@ -159,7 +166,7 @@ export function useGeminiResearcher({
         setIsLoading(false);
       }
     },
-    [activeTrends, isLoading, onAddAiTrend, p, windowLabel, yMode]
+    [activeTrends, isLoading, onActivateExistingTrend, onAddAiTrend, p, windowLabel, yMode]
   );
 
   const clearChat = useCallback(() => {

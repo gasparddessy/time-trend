@@ -10,7 +10,7 @@ import {
   xScale,
 } from "./scales";
 import { formatTickPower, formatValueHuman } from "./formatters";
-import { sanitizeTrendInput } from "./trendSanitizer";
+import { findSimilarTrend, sanitizeTrendInput } from "./trendSanitizer";
 
 describe("LogScale mathematical specifications", () => {
   const layout = computeLayout(960, 2, true);
@@ -167,6 +167,36 @@ describe("Formatters, sanitization, export & rate limiting", () => {
     const json = buildTrendsJson([BUILTIN_TRENDS[0]]);
     expect(json).toContain("logscale_trends_v1");
     expect(json).toContain("Weapon Power");
+  });
+
+  it("detects duplicate datasets semantically without false-positives on distinct metrics", () => {
+    const computePerDollar = sanitizeTrendInput(
+      {
+        name: "Compute per Dollar (FLOPS/$)",
+        unit: "FLOPS per Dollar",
+        shortUnit: "FLOPS/$",
+        points: [
+          { yearsBeforePresent: 100, value: 1e-10 },
+          { yearsBeforePresent: 1, value: 8e10 },
+        ],
+      },
+      [...BUILTIN_TRENDS]
+    );
+    const library = [...BUILTIN_TRENDS, computePerDollar];
+
+    // Should match existing similar datasets
+    expect(findSimilarTrend({ name: "World Human Population", unit: "People" }, library)?.id).toBe(
+      "global_population"
+    );
+    expect(findSimilarTrend({ name: "Computing per $ (FLOPS/$)", unit: "FLOPS/$" }, library)?.id).toBe(
+      computePerDollar.id
+    );
+    expect(findSimilarTrend({ name: "Weapon Power" }, library)?.id).toBe("weapon_power");
+
+    // Should NOT false-positive on distinct datasets
+    expect(findSimilarTrend({ name: "Weapon Lethal Range", unit: "Meters" }, [BUILTIN_TRENDS[0]])).toBeNull();
+    expect(findSimilarTrend({ name: "Battery Energy Density", unit: "Wh/kg" }, library)).toBeNull();
+    expect(findSimilarTrend({ name: "Tallest Human Structure", unit: "Meters" }, library)).toBeNull();
   });
 
   it("enforces sliding-window rate limits per key", () => {

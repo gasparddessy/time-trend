@@ -92,6 +92,8 @@ export interface ChatUiMessage {
   text: string;
   title?: string;
   addedTrend?: Trend;
+  existingTrend?: Trend;
+  isDuplicate?: boolean;
   persistedToDb?: boolean;
   sources?: SourceCitation[];
   isError?: boolean;
@@ -101,6 +103,8 @@ export interface ResearchTrendApiResponse {
   replyText: string;
   addedTrend?: RawTrendInput;
   savedTrend?: Trend;
+  existingTrend?: Trend;
+  isDuplicate?: boolean;
   persistedToDb?: boolean;
   dbWarning?: string;
   sources?: SourceCitation[];

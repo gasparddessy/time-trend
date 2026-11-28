@@ -16,6 +16,7 @@ export default function App() {
     p: store.p,
     windowLabel: store.timeWindowOption.label,
     onAddAiTrend: store.addAiTrend,
+    onActivateExistingTrend: store.activateExistingTrend,
   });
 
   const handleOpenAddDataset = () => {

@@ -117,9 +117,11 @@ function logscaleApiPlugin(mode: string): Plugin {
       try {
         const body = await readJsonBody(req);
         const cfg = getConfig();
+        const existing = await listTrendsFromDb(cfg.supabase);
         const result = await handleResearchTrendRequest(body, {
           apiKey: cfg.geminiApiKey,
           model: cfg.geminiModel,
+          existingTrends: existing.trends,
         });
 
         if (result.status === 200 && result.body.addedTrend) {
@@ -127,9 +129,17 @@ function logscaleApiPlugin(mode: string): Plugin {
             cfg.supabase,
             result.body.addedTrend
           );
-          result.body.savedTrend = saved.trend;
-          result.body.persistedToDb = saved.persisted;
-          if (saved.warning) result.body.dbWarning = saved.warning;
+          if (saved.duplicateOf) {
+            result.body.addedTrend = undefined;
+            result.body.existingTrend = saved.duplicateOf;
+            result.body.isDuplicate = true;
+            result.body.persistedToDb = false;
+            result.body.replyText = `A similar dataset (**${saved.duplicateOf.name}**, in \`${saved.duplicateOf.unit}\`) already exists in your library, so I activated it on your chart instead of saving a duplicate.`;
+          } else {
+            result.body.savedTrend = saved.trend;
+            result.body.persistedToDb = saved.persisted;
+            if (saved.warning) result.body.dbWarning = saved.warning;
+          }
         }
 
         sendJson(res, result.status, result.body);

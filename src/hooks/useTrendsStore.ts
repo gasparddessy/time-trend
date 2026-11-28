@@ -137,6 +137,23 @@ export function useTrendsStore() {
     [trends]
   );
 
+  const activateExistingTrend = useCallback((existing: Trend): Trend => {
+    setTrends((prev) => {
+      if (prev.some((t) => t.id === existing.id)) {
+        return prev.map((t) =>
+          t.id === existing.id ? { ...t, active: true } : t
+        );
+      }
+      return [...prev, { ...existing, active: true }];
+    });
+    setPinnedTrendIds((prev) => {
+      if (prev.includes(existing.id)) return prev;
+      if (prev.length < MAX_PINNED_RAILS) return [...prev, existing.id];
+      return prev;
+    });
+    return { ...existing, active: true };
+  }, []);
+
   const resetView = useCallback(() => {
     setTrends((prev) =>
       prev.map((t) => ({
@@ -170,6 +187,7 @@ export function useTrendsStore() {
     toggleTrend,
     removeCustomTrend,
     addAiTrend,
+    activateExistingTrend,
     resetView,
   };
 }

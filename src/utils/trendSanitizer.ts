@@ -144,3 +144,163 @@ export function buildActiveChartContext(
   const winPart = windowLabel ? ` | Window: ${windowLabel}` : "";
   return `[Active Chart Context | Mode: ${yMode} | Compression p=${p.toFixed(2)}${winPart}:\n${lines.join("\n")}]`;
 }
+
+const STOP_WORDS = new Set([
+  "a",
+  "an",
+  "the",
+  "of",
+  "in",
+  "on",
+  "for",
+  "to",
+  "by",
+  "with",
+  "and",
+  "or",
+  "over",
+  "across",
+  "history",
+  "historical",
+  "trend",
+  "dataset",
+  "data",
+  "global",
+  "world",
+  "worldwide",
+  "earth",
+  "human",
+  "humans",
+  "total",
+  "max",
+  "maximum",
+  "peak",
+  "average",
+]);
+
+const TOKEN_SYNONYMS: Record<string, string> = {
+  $: "dollar",
+  usd: "dollar",
+  dollars: "dollar",
+  cost: "dollar",
+  price: "dollar",
+  computing: "compute",
+  computation: "compute",
+  computational: "compute",
+  calculations: "compute",
+  flops: "flops",
+  pop: "population",
+  people: "population",
+  inhabitants: "population",
+  weapons: "weapon",
+  weaponry: "weapon",
+  explosive: "weapon",
+  yield: "power",
+  energy: "energy",
+  joules: "j",
+  joule: "j",
+  meters: "m",
+  meter: "m",
+  metres: "m",
+  metre: "m",
+  velocity: "speed",
+  fast: "speed",
+  fastest: "speed",
+  distance: "range",
+  reach: "range",
+  tallest: "height",
+  structures: "structure",
+  building: "structure",
+  buildings: "structure",
+};
+
+function tokenizeConcept(text: string): Set<string> {
+  const cleaned = text
+    .toLowerCase()
+    .replace(/\$/g, " dollar ")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+
+  const tokens = new Set<string>();
+  for (const raw of cleaned.split(/\s+/)) {
+    if (!raw) continue;
+    const mapped = TOKEN_SYNONYMS[raw] ?? raw;
+    if (STOP_WORDS.has(mapped) && mapped !== "dollar") continue;
+    tokens.add(mapped);
+  }
+  return tokens;
+}
+
+function normalizeUnit(unit?: string): string {
+  const cleaned = String(unit ?? "")
+    .toLowerCase()
+    .replace(/\$/g, "dollar")
+    .replace(/[^a-z0-9/]+/g, "")
+    .trim();
+  if (cleaned === "joules" || cleaned === "joule" || cleaned === "j") return "j";
+  if (cleaned === "people" || cleaned === "humans" || cleaned === "persons") return "people";
+  if (cleaned === "meters" || cleaned === "meter" || cleaned === "m") return "m";
+  if (cleaned === "km/h" || cleaned === "kph") return "km/h";
+  if (cleaned.includes("flops") && cleaned.includes("dollar")) return "flops/dollar";
+  return cleaned;
+}
+
+function jaccardSimilarity(a: Set<string>, b: Set<string>): number {
+  if (a.size === 0 || b.size === 0) return 0;
+  let intersection = 0;
+  for (const item of a) {
+    if (b.has(item)) intersection++;
+  }
+  const union = a.size + b.size - intersection;
+  return union === 0 ? 0 : intersection / union;
+}
+
+/**
+ * Finds an existing dataset that is identical or closely similar to a candidate dataset
+ * (by normalized name, token overlap, and unit compatibility) to prevent duplicates in Supabase.
+ */
+export function findSimilarTrend(
+  candidate: { name: string; unit?: string; shortUnit?: string },
+  existingTrends: Trend[]
+): Trend | null {
+  const candNormName = candidate.name.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const candTokens = tokenizeConcept(candidate.name);
+  const candUnit = normalizeUnit(candidate.shortUnit || candidate.unit);
+
+  let bestMatch: Trend | null = null;
+  let bestScore = 0;
+
+  for (const existing of existingTrends) {
+    const exNormName = existing.name.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+    if (candNormName && candNormName === exNormName) {
+      return existing;
+    }
+
+    const exTokens = tokenizeConcept(existing.name);
+    const exUnit = normalizeUnit(existing.shortUnit || existing.unit);
+    const sameUnit = Boolean(candUnit && exUnit && candUnit === exUnit);
+
+    const tokenSim = jaccardSimilarity(candTokens, exTokens);
+    // Count how many tokens of the smaller set appear in the larger set
+    const smallerSize = Math.min(candTokens.size, exTokens.size);
+    let overlapCount = 0;
+    for (const t of candTokens) {
+      if (exTokens.has(t)) overlapCount++;
+    }
+    const containment = smallerSize > 0 ? overlapCount / smallerSize : 0;
+
+    // Require strong semantic overlap; if units conflict (e.g. Weapon Power [J] vs Weapon Lethal Range [m]), do not match
+    const unitsConflict = Boolean(candUnit && exUnit && !sameUnit);
+    if (unitsConflict && tokenSim < 0.8) continue;
+
+    const score = sameUnit ? Math.max(tokenSim, containment * 0.9) : tokenSim;
+    const threshold = sameUnit ? 0.55 : 0.72;
+
+    if (score >= threshold && score > bestScore) {
+      bestScore = score;
+      bestMatch = existing;
+    }
+  }
+
+  return bestMatch;
+}

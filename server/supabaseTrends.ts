@@ -1,7 +1,12 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { cloneBuiltinTrends } from "../src/data/builtinTrends.js";
 import type { MarkerShape, MilestonePoint, RawTrendInput, SourceCitation, Trend } from "../src/types/trend";
-import { sanitizePoints, sanitizeSources, sanitizeTrendInput } from "../src/utils/trendSanitizer.js";
+import {
+  findSimilarTrend,
+  sanitizePoints,
+  sanitizeSources,
+  sanitizeTrendInput,
+} from "../src/utils/trendSanitizer.js";
 
 export interface SupabaseServerConfig {
   url: string;
@@ -144,8 +149,22 @@ export async function listTrendsFromDb(
 export async function saveAiTrendToDb(
   config: SupabaseServerConfig,
   rawTrend: RawTrendInput
-): Promise<{ trend: Trend; persisted: boolean; warning?: string }> {
+): Promise<{
+  trend: Trend;
+  persisted: boolean;
+  duplicateOf?: Trend;
+  warning?: string;
+}> {
   const existingResult = await listTrendsFromDb(config);
+  const similar = findSimilarTrend(rawTrend, existingResult.trends);
+  if (similar) {
+    return {
+      trend: similar,
+      persisted: false,
+      duplicateOf: similar,
+    };
+  }
+
   const created = sanitizeTrendInput(rawTrend, existingResult.trends);
 
   const client = getClient(config);

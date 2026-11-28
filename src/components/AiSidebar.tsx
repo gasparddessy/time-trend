@@ -197,14 +197,15 @@ export function AiSidebar({
             );
           }
 
-          const added = msg.addedTrend;
-          const oomSpan = added
+          const cardTrend = msg.addedTrend ?? msg.existingTrend;
+          const isDuplicateCard = Boolean(msg.isDuplicate && msg.existingTrend);
+          const oomSpan = cardTrend
             ? Math.log10(
-                added.points[added.points.length - 1].value /
-                  added.points[0].value
+                cardTrend.points[cardTrend.points.length - 1].value /
+                  cardTrend.points[0].value
               )
             : 0;
-          const msgSources = msg.sources ?? added?.sources ?? [];
+          const msgSources = msg.sources ?? cardTrend?.sources ?? [];
 
           return (
             <div key={msg.id} className="flex flex-col gap-2 items-start">
@@ -221,32 +222,42 @@ export function AiSidebar({
                   </p>
                 )}
                 <div>{renderFormattedText(msg.text)}</div>
-                {!added && msgSources.length > 0 && (
+                {!cardTrend && msgSources.length > 0 && (
                   <SourceList sources={msgSources} />
                 )}
               </div>
 
-              {added && (
+              {cardTrend && (
                 <div className="w-full max-w-[94%] bg-white border border-slate-200 rounded-2xl p-3 shadow-xs">
                   <div className="flex items-center justify-between gap-2 mb-1.5">
                     <div className="flex items-center gap-1.5 min-w-0">
                       <MarkerIcon
-                        shape={added.marker}
-                        color={added.color}
+                        shape={cardTrend.marker}
+                        color={cardTrend.color}
                         size={11}
                       />
                       <span className="text-xs font-semibold text-slate-900 truncate">
-                        {added.name}
+                        {cardTrend.name}
                       </span>
                     </div>
-                    <span className="text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 shrink-0">
-                      {msg.persistedToDb ? "Saved to DB" : "Added to Chart"}
+                    <span
+                      className={
+                        isDuplicateCard
+                          ? "text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 shrink-0"
+                          : "text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 shrink-0"
+                      }
+                    >
+                      {isDuplicateCard
+                        ? "Already in Library"
+                        : msg.persistedToDb
+                          ? "Saved to DB"
+                          : "Added to Chart"}
                     </span>
                   </div>
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500 font-mono-num">
-                    <span>Unit: {added.unit}</span>
+                    <span>Unit: {cardTrend.unit}</span>
                     <span>·</span>
-                    <span>{added.points.length} pts</span>
+                    <span>{cardTrend.points.length} pts</span>
                     <span>·</span>
                     <span className="font-semibold text-blue-700">
                       {oomSpan >= 0 ? "+" : ""}

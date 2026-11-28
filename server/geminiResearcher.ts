@@ -9,40 +9,66 @@ import type {
   RawTrendInput,
   ResearchTrendApiResponse,
   SourceCitation,
+  Trend,
 } from "../src/types/trend";
+import { findSimilarTrend } from "../src/utils/trendSanitizer.js";
 
-const SYSTEM_INSTRUCTION = `You are LogScale AI, an expert data journalist, historian of technology, and evolutionary quantitative researcher embedded inside the LogScale multi-trend logarithmic comparator web app.
+const SYSTEM_INSTRUCTION = `You are LogScale AI, an expert data journalist, historian of technology, and evolutionary quantitative researcher embedded inside the LogScale multi-dataset logarithmic comparator web app.
 
-Your two roles:
-1. ADDING NEW TRENDS: Whenever the user asks to add, plot, compare, graph, or create a new historical logarithmic trend (e.g., "Add Computing Power", "Plot Energy Consumption", "Compare Tallest Structures"), call the \`add_trend\` tool with 7 to 11 historically grounded milestones spanning from deep history (up to 2000000 yearsBeforePresent if applicable, or the earliest relevant era) to 1 ("Present"), along with a crisp 1-2 sentence analytical \`insight\` about the trend's key inflection point.
+Your three roles:
+1. DUPLICATE CHECK FIRST: You are given the full catalog of Existing Datasets already saved in the database. Whenever the user asks to add, plot, graph, or create a dataset that is identical or substantially similar in concept and unit to an existing dataset (e.g., "World Population" when "Global Population" exists, or "Cost of Computing" / "FLOPS per dollar" when "Compute per Dollar (FLOPS/$)" exists), DO NOT call \`add_trend\`. Instead, call \`activate_existing_dataset\` with that existing dataset's exact \`datasetId\` and a brief friendly message letting the user know a similar dataset already exists and has been activated on the chart.
+   - Only create a new dataset if the user asks for a genuinely distinct metric/unit (e.g., "Weapon Lethal Range" vs "Weapon Power" are distinct) OR explicitly asks to create a separate regional/specialized variant.
+
+2. ADDING NEW DATASETS: When the requested dataset is genuinely new, call \`add_trend\` with 7 to 11 historically grounded milestones spanning from deep history (up to 2000000 yearsBeforePresent if applicable, or the earliest relevant era) to 1 ("Present"), along with a crisp 1-2 sentence analytical \`insight\`.
    - Every milestone "value" MUST be a strictly positive number (> 0) suitable for log10 plotting.
    - Sort points oldest to newest (largest yearsBeforePresent down to 1).
-   - Use realistic scientific/historical estimates with clear inflection points.
 
-2. ANALYTICAL QUESTIONS: If the user asks a question about the curves currently displayed on the chart (provided in context), answer concisely (2-4 sentences) with concrete orders-of-magnitude insights directly in text without calling \`add_trend\`.`;
+3. ANALYTICAL QUESTIONS: If the user asks a question about the curves currently displayed on the chart, answer concisely (2-4 sentences) with concrete orders-of-magnitude insights directly in text without calling any tool.`;
 
 const GROUNDED_RESEARCH_INSTRUCTION = `You are LogScale AI, a quantitative historian of science and technology.
 ALWAYS use Google Search to verify the latest present-day records and authoritative historical values (even for well-known topics) so citations are grounded in real web sources.
-- If the user asks to add, plot, graph, compare, or create a historical trend, provide:
+- If the user asks to add, plot, graph, compare, or create a historical dataset, provide:
   1. A crisp 1-2 sentence analytical insight highlighting the main inflection point and total orders of magnitude gained.
   2. A concise bullet list of 7 to 11 historically accurate milestones from deep history up to the present, each with approximate years before present (1 = Present, up to 2000000), era, milestone name, and a strictly positive numeric value (> 0) in a consistent unit.
 - If the user asks an analytical question about the current chart, answer concisely in 2-4 sentences with concrete orders-of-magnitude insights.`;
 
+const ACTIVATE_EXISTING_DECLARATION: FunctionDeclaration = {
+  name: "activate_existing_dataset",
+  description:
+    "Prevent creating a duplicate dataset when a substantially similar dataset already exists in the Supabase library, and activate that existing dataset on the chart instead.",
+  parameters: {
+    type: Type.OBJECT,
+    properties: {
+      datasetId: {
+        type: Type.STRING,
+        description:
+          "Exact `id` of the matching existing dataset from the provided Existing Datasets catalog.",
+      },
+      message: {
+        type: Type.STRING,
+        description:
+          "Friendly 1-2 sentence explanation telling the user a similar dataset already exists and has been activated on their chart.",
+      },
+    },
+    required: ["datasetId", "message"],
+  },
+};
+
 const ADD_TREND_DECLARATION: FunctionDeclaration = {
   name: "add_trend",
   description:
-    "Plot a newly researched historical logarithmic trend onto the user's LogScale chart.",
+    "Plot a newly researched historical logarithmic dataset onto the user's LogScale chart and save it to Supabase.",
   parameters: {
     type: Type.OBJECT,
     properties: {
       insight: {
         type: Type.STRING,
         description:
-          "A crisp 1-2 sentence analytical insight highlighting the trend's major inflection point and total orders of magnitude gained.",
+          "A crisp 1-2 sentence analytical insight highlighting the dataset's major inflection point and total orders of magnitude gained.",
       },
       name: {
         type: Type.STRING,
-        description: "Human-readable name of the trend (e.g., 'Computing Power').",
+        description: "Human-readable name of the dataset (e.g., 'Computing Power').",
       },
       unit: {
         type: Type.STRING,
@@ -99,6 +125,7 @@ const ADD_TREND_DECLARATION: FunctionDeclaration = {
 export interface GeminiServerConfig {
   apiKey: string;
   model: string;
+  existingTrends?: Trend[];
 }
 
 export interface ResearchHandlerResult {
@@ -106,12 +133,24 @@ export interface ResearchHandlerResult {
   body: ResearchTrendApiResponse;
 }
 
-function isAddTrendIntent(lastUserText: string): boolean {
+function extractUserPromptText(lastUserText: string): string {
   const userRequestMatch = lastUserText.match(/User request:\s*([\s\S]*)$/i);
-  const prompt = (userRequestMatch ? userRequestMatch[1] : lastUserText).trim();
+  return (userRequestMatch ? userRequestMatch[1] : lastUserText).trim();
+}
+
+function isAddTrendIntent(lastUserText: string): boolean {
+  const prompt = extractUserPromptText(lastUserText);
   return /\b(add|plot|graph|chart|create|generate|show me|compare|track|map|overlay)\b/i.test(
     prompt
   );
+}
+
+function buildCatalogPrompt(existingTrends: Trend[]): string {
+  if (existingTrends.length === 0) return "";
+  const lines = existingTrends.map(
+    (t) => `- id="${t.id}" | name="${t.name}" | unit="${t.unit}" (${t.shortUnit}) | description="${t.description}"`
+  );
+  return `\n\nExisting Datasets Library (already saved in Supabase — DO NOT duplicate these):\n${lines.join("\n")}`;
 }
 
 function extractGroundingSources(response: unknown): SourceCitation[] {
@@ -250,17 +289,38 @@ export async function handleResearchTrendRequest(
     };
   }
 
+  const existingTrends = config.existingTrends ?? [];
+  const lastUserTurn = [...sanitizedHistory].reverse().find((t) => t.role === "user");
+  const wantsAddTrend = lastUserTurn ? isAddTrendIntent(lastUserTurn.text) : false;
+
+  // Fast Layer-0 deterministic duplicate short-circuit before calling Gemini (saves latency & API cost)
+  if (wantsAddTrend && lastUserTurn && existingTrends.length > 0) {
+    const rawPrompt = extractUserPromptText(lastUserTurn.text)
+      .replace(/^(please\s+)?(add|plot|graph|chart|create|generate|show me|compare|track|map|overlay)\s+(a\s+|an\s+|the\s+)?/i, "")
+      .trim();
+    const directMatch = findSimilarTrend({ name: rawPrompt }, existingTrends);
+    if (directMatch) {
+      return {
+        status: 200,
+        body: {
+          replyText: `A similar dataset (**${directMatch.name}**, in \`${directMatch.unit}\`) already exists in your library, so I activated it on your chart instead of creating a duplicate.`,
+          existingTrend: directMatch,
+          isDuplicate: true,
+          model: config.model,
+        },
+      };
+    }
+  }
+
   const ai = new GoogleGenAI({ apiKey: config.apiKey.trim() });
   const contents = sanitizedHistory.map((turn) => ({
     role: turn.role,
     parts: [{ text: turn.text }],
   }));
-
-  const lastUserTurn = [...sanitizedHistory].reverse().find((t) => t.role === "user");
-  const wantsAddTrend = lastUserTurn ? isAddTrendIntent(lastUserTurn.text) : false;
+  const systemWithCatalog = `${SYSTEM_INSTRUCTION}${buildCatalogPrompt(existingTrends)}`;
 
   try {
-    // Stage 1: Attempt Google Search Grounding for verifiable facts & citations
+    // Stage 1: Grounded Google Search for verifiable facts & citations
     let groundedNotes = "";
     let sources: SourceCitation[] = [];
     let grounded = false;
@@ -271,7 +331,7 @@ export async function handleResearchTrendRequest(
           model: config.model,
           contents,
           config: {
-            systemInstruction: GROUNDED_RESEARCH_INSTRUCTION,
+            systemInstruction: `${GROUNDED_RESEARCH_INSTRUCTION}${buildCatalogPrompt(existingTrends)}`,
             tools: [{ googleSearch: {} }],
           },
         })
@@ -280,7 +340,6 @@ export async function handleResearchTrendRequest(
       sources = extractGroundingSources(searchResponse);
       grounded = sources.length > 0;
 
-      // For pure analytical questions, return the grounded answer directly in 1 call
       if (!wantsAddTrend && groundedNotes) {
         return {
           status: 200,
@@ -293,10 +352,10 @@ export async function handleResearchTrendRequest(
         };
       }
     } catch {
-      // Gracefully fall through to ungrounded function calling if search tool is unavailable
+      // Gracefully fall through if search tool is unavailable
     }
 
-    // Stage 2: Extract structured trend via native Function Calling (grounded when Stage 1 succeeded)
+    // Stage 2: Native Function Calling — Gemini chooses between activating an existing dataset OR adding a genuinely new one
     const extractionContents = groundedNotes
       ? [
           ...contents,
@@ -304,7 +363,7 @@ export async function handleResearchTrendRequest(
             role: "user" as const,
             parts: [
               {
-                text: `Convert the following grounded research notes into the \`add_trend\` tool call with 7-11 strictly positive milestones sorted oldest to newest:\n\n${groundedNotes}`,
+                text: `First verify whether this request duplicates an existing dataset in the Existing Datasets Library (if so, call \`activate_existing_dataset\`). Otherwise, convert the following grounded research notes into the \`add_trend\` tool call with 7-11 strictly positive milestones sorted oldest to newest:\n\n${groundedNotes}`,
               },
             ],
           },
@@ -316,14 +375,24 @@ export async function handleResearchTrendRequest(
         model: config.model,
         contents: extractionContents,
         config: {
-          systemInstruction: SYSTEM_INSTRUCTION,
-          tools: [{ functionDeclarations: [ADD_TREND_DECLARATION] }],
+          systemInstruction: systemWithCatalog,
+          tools: [
+            {
+              functionDeclarations: [
+                ACTIVATE_EXISTING_DECLARATION,
+                ADD_TREND_DECLARATION,
+              ],
+            },
+          ],
           ...(wantsAddTrend
             ? {
                 toolConfig: {
                   functionCallingConfig: {
                     mode: FunctionCallingConfigMode.ANY,
-                    allowedFunctionNames: ["add_trend"],
+                    allowedFunctionNames: [
+                      "activate_existing_dataset",
+                      "add_trend",
+                    ],
                   },
                 },
               }
@@ -332,8 +401,33 @@ export async function handleResearchTrendRequest(
       })
     );
 
-    const addTrendCall = response.functionCalls?.find((fc) => fc.name === "add_trend");
+    const activateCall = response.functionCalls?.find(
+      (fc) => fc.name === "activate_existing_dataset"
+    );
+    if (activateCall && activateCall.args) {
+      const args = activateCall.args as Record<string, unknown>;
+      const datasetId = String(args.datasetId ?? "").trim();
+      const matched = existingTrends.find((t) => t.id === datasetId);
+      if (matched) {
+        const msg =
+          typeof args.message === "string" && args.message.trim()
+            ? args.message.trim()
+            : `A similar dataset (**${matched.name}**) already exists in your library, so I activated it on your chart instead of creating a duplicate.`;
+        return {
+          status: 200,
+          body: {
+            replyText: msg,
+            existingTrend: matched,
+            isDuplicate: true,
+            model: config.model,
+          },
+        };
+      }
+    }
 
+    const addTrendCall = response.functionCalls?.find(
+      (fc) => fc.name === "add_trend"
+    );
     if (addTrendCall && addTrendCall.args) {
       const args = addTrendCall.args as Record<string, unknown>;
       const addedTrend: RawTrendInput = {
@@ -344,6 +438,21 @@ export async function handleResearchTrendRequest(
         points: Array.isArray(args.points) ? args.points : [],
         ...(sources.length > 0 ? { sources } : {}),
       };
+
+      // Deterministic Layer-2 check on the generated name + unit before saving
+      const similar = findSimilarTrend(addedTrend, existingTrends);
+      if (similar) {
+        return {
+          status: 200,
+          body: {
+            replyText: `A similar dataset (**${similar.name}**, in \`${similar.unit}\`) already exists in your library, so I activated it on your chart instead of saving a duplicate.`,
+            existingTrend: similar,
+            isDuplicate: true,
+            model: config.model,
+          },
+        };
+      }
+
       const insight = typeof args.insight === "string" ? args.insight.trim() : "";
       const replyText = insight || `Added **${addedTrend.name}** to your chart.`;
 
