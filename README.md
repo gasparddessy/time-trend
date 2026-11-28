@@ -1,18 +1,39 @@
-# Humanity Curve — 2 million years of human progress, on one log scale
+# Humanity Curve
 
-An interactive React + TypeScript + Vite web application for comparing multi-order-of-magnitude historical trends across 2 million years of non-linear time, powered by a server-side Gemini AI Concept Researcher (with Google Search grounding) and a shared Supabase Postgres library.
+**Real data. Your take.**
 
-## Features
+Humanity Curve is where people share a view on humanity, grounded in a real, inspiring chart. Every card pairs a fact (verified data with its sources) with a take (a person's opinion, in their own words, signed). AI helps you find the right chart, sharpen your take and check every number.
 
-- **Hybrid Multi-Rail Left Y-Axis (3+ Datasets):**
-  - **Multi-Scale (Absolute):** Pin **1–3 selectable color-coded absolute Y-axis rails** stacked cleanly on the left, all baseline-aligned at **1:1 Locked True Orders of Magnitude** (optional secondary stretch slider) plus **anti-collision right-edge endpoint value badges** for every active curve.
-  - **Relative (`+OoM`):** Anchors unlimited trends at `0` on a single shared logarithmic axis.
-  - **Normalized (`0–100%`):** Compares curve shapes and inflection timing side by side.
-- **Non-Linear Reversed Log X-Axis:** Power-transformed timeline with adjustable compression exponent `p` (`0.25–1.00`), time-window zoom (`2M ya`, `10k ya`, `1800+`, `1900+`), auto-staggered labels, and a highlighted **Last 100 Years** band.
-- **AI-Only Concept Research + Shared Supabase Library:**
-  - Name any concept in the **AI Concept Researcher** sidebar (or click **Add Concept (AI)**). Gemini researches milestones with **Google Search grounding**, saves the new dataset to Supabase via server-side API routes, and plots it live.
-  - All 4 built-in datasets auto-seed into Supabase on first load.
-- **Chart & Data Export:** Download high-res **PNG (2× Retina)** or **SVG**, or export active datasets as **CSV** / **JSON**.
+Live at https://www.hucurve.com
+
+## Why
+
+Most charts flatten history: on a normal scale, 2 million years of human progress collapse into a flat line and a wall. Most opinions about humanity ignore the data. Humanity Curve fixes both: 2 million years on one fair log scale, where every era gets room, and a place to say what it means.
+
+## Principles
+
+- **Fact and opinion stay separate.** Facts come from datasets with sources; takes are their authors' own.
+- **Every number is traceable.** No number appears on a card unless it comes from the data.
+- **Fair scales.** Every tenfold change has the same height, for every curve.
+- **AI is a coach, not a ghostwriter.** It suggests and checks; people write and sign.
+- **The community improves the cards.** Anyone can suggest a better hook, pairing or data correction (with a source).
+
+## Built by
+
+A personal project by Gaspard Dessy, CEO of [Portcities](https://portcities.net/). Follow [@GaspardBelgium](https://x.com/GaspardBelgium) or [LinkedIn](https://www.linkedin.com/in/gasparddessy/) for new curves.
+
+## What's in the app today
+
+- **Stories carousel:** curated 2-million-year stories with a fair 1:1 log scale and a `"Why log?"` normal-to-log reveal.
+- **Share sheet and cards:** mobile preview-first share sheet and 4:5, 9:16, 16:9, and 1:1 editorial story cards.
+- **Share Studio:** customize hooks, themes (light/dark), poll drafts, and 9:16 Reveal / Powers-of-Time videos.
+- **AI card builder:** research and plot 1–2 paired historical curves with Google Search grounding, auto-fit, and saved drafts.
+- **Your lifetime:** shade your own birth-year slice on any curve and export a personal card.
+- **Guess the curve:** draw your prediction for modern history and score the miss in orders of magnitude.
+- **Scroll through history:** walk 10,000 linear years (`/scroll`) to feel the flat line before the modern wall.
+- **Gallery, embed & classroom mode:** browse `/stories`, copy responsive `<iframe>` embeds, or open `?mode=classroom` for a 1-page printable card.
+
+See the [Phases 10–11 Roadmap](docs/ROADMAP.md) and the [Marketing & Grok Bot Hub](marketing/README.md).
 
 ## Local Development
 
