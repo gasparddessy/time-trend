@@ -14,12 +14,14 @@ import {
   inferDatasetCategory,
   type DatasetCategory,
 } from "../utils/categories";
+import { getSessionUserDatasets } from "../utils/cardMetrics";
 import { MarkerIcon } from "./MarkerIcon";
 
 const DEFAULT_VISIBLE_COUNT = 6;
 
 interface AiSidebarProps {
   trends: Trend[];
+  datasetRankOrder?: Record<string, number>;
   messages: ChatUiMessage[];
   isLoading: boolean;
   geminiConfigured: boolean | null;
@@ -113,6 +115,7 @@ function getOomGainText(trend: Trend): string {
 
 export function AiSidebar({
   trends,
+  datasetRankOrder,
   messages,
   isLoading,
   geminiConfigured,
@@ -151,10 +154,25 @@ export function AiSidebar({
     return () => clearTimeout(t);
   }, [focusTrigger]);
 
+  // Separate session-created "Your cards" (visible at top only to this visitor)
+  // and sort public datasets by popularity + editorial ranking
+  const sessionUserIds = useMemo(() => getSessionUserDatasets(), [trends.length]);
+
+  const sortedTrends = useMemo(() => {
+    if (!datasetRankOrder || Object.keys(datasetRankOrder).length === 0) {
+      return trends;
+    }
+    return [...trends].sort((a, b) => {
+      const ra = datasetRankOrder[a.id] ?? 9999;
+      const rb = datasetRankOrder[b.id] ?? 9999;
+      return ra - rb;
+    });
+  }, [trends, datasetRankOrder]);
+
   // Instant search + category filter over existing library
   const filteredTrends = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return trends.filter((t) => {
+    return sortedTrends.filter((t) => {
       if (!q && category !== "all" && inferDatasetCategory(t) !== category) {
         return false;
       }
@@ -163,23 +181,33 @@ export function AiSidebar({
         `${t.name} ${t.unit} ${t.shortUnit} ${t.description}`.toLowerCase();
       return haystack.includes(q);
     });
-  }, [trends, query, category]);
+  }, [sortedTrends, query, category]);
+
+  const yourSessionTrends = useMemo(
+    () => filteredTrends.filter((t) => sessionUserIds.has(t.id)),
+    [filteredTrends, sessionUserIds]
+  );
+
+  const publicFilteredTrends = useMemo(
+    () => filteredTrends.filter((t) => !sessionUserIds.has(t.id)),
+    [filteredTrends, sessionUserIds]
+  );
 
   // Curated concise preview when browsing without a search query
   const visibleTrends = useMemo(() => {
     const q = query.trim();
-    if (q || showAll) return filteredTrends;
-    const unplotted = filteredTrends.filter((t) => !t.active);
-    const plotted = filteredTrends.filter((t) => t.active);
+    if (q || showAll) return publicFilteredTrends;
+    const unplotted = publicFilteredTrends.filter((t) => !t.active);
+    const plotted = publicFilteredTrends.filter((t) => t.active);
     const featured = [...unplotted.slice(0, 4), ...plotted.slice(0, 2)];
     if (featured.length < DEFAULT_VISIBLE_COUNT) {
-      for (const t of filteredTrends) {
+      for (const t of publicFilteredTrends) {
         if (!featured.some((f) => f.id === t.id)) featured.push(t);
         if (featured.length >= DEFAULT_VISIBLE_COUNT) break;
       }
     }
     return featured.slice(0, DEFAULT_VISIBLE_COUNT);
-  }, [filteredTrends, query, showAll]);
+  }, [publicFilteredTrends, query, showAll]);
 
   // Latest AI response (plus optional collapsible history)
   const assistantMessages = useMemo(
@@ -702,6 +730,61 @@ export function AiSidebar({
             </div>
           );
         })()}
+
+        {/* Your cards — visitor's own session-added datasets at top of their list only */}
+        {yourSessionTrends.length > 0 && (
+          <div className="mb-3 pb-2 border-b border-slate-800/80">
+            <div className="px-1.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-sky-400">
+              Your cards
+            </div>
+            <div className="divide-y divide-slate-800/70">
+              {yourSessionTrends.map((trend) => (
+                <div
+                  key={trend.id}
+                  className="group py-2 px-1.5 rounded-xl hover:bg-slate-800/50 flex items-center justify-between gap-2 transition-colors"
+                >
+                  <button
+                    type="button"
+                    onClick={() => onToggleTrend(trend.id)}
+                    className="flex-1 min-w-0 text-left flex items-center gap-2.5 cursor-pointer"
+                  >
+                    <MarkerIcon shape={trend.marker} color={trend.color} size={10} />
+                    <div className="min-w-0">
+                      <div className="text-[13px] font-medium text-slate-100 truncate leading-snug">
+                        {trend.name}
+                      </div>
+                      <div className="text-[11px] text-slate-400 font-mono-num flex items-center gap-1.5">
+                        <span>{trend.shortUnit}</span>
+                        <span className="text-slate-600">·</span>
+                        <span>{getOomGainText(trend)}</span>
+                        {trend.status === "pending" && (
+                          <>
+                            <span className="text-slate-600">·</span>
+                            <span className="text-amber-400 font-sans font-medium">
+                              Unverified
+                            </span>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={trend.active}
+                    onClick={() => onToggleTrend(trend.id)}
+                    className={
+                      trend.active
+                        ? "ui-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-sky-400 text-slate-950 cursor-pointer"
+                        : "ui-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-800 text-slate-200 hover:bg-slate-700 cursor-pointer"
+                    }
+                  >
+                    {trend.active ? "Plotted" : "+ Plot"}
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* Clean Dataset List */}
         {visibleTrends.length === 0 ? (

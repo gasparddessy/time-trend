@@ -8,6 +8,7 @@ import type {
   Trend,
 } from "../types/trend";
 import { trackEvent } from "../utils/analytics";
+import { sendCardMetric } from "../utils/cardMetrics";
 import { recordComboClientEvent } from "../utils/comboTracker";
 import { triggerDownload } from "../utils/exporters";
 import {
@@ -157,7 +158,7 @@ export function MobileShareSheet({
     setShowFollow(withFollow);
   };
 
-  const recordShareSuccess = (kind: "link" | "image") => {
+  const recordShareSuccess = (kind: "link" | "image" | "save") => {
     recordComboClientEvent({
       trendIds: story.trendIds,
       timeWindow: story.timeWindow,
@@ -165,12 +166,26 @@ export function MobileShareSheet({
       event: "share",
       storyId: story.id,
     });
+    sendCardMetric({
+      cardKey: story.id,
+      trendIds: story.trendIds,
+      event:
+        kind === "link"
+          ? "share_link"
+          : kind === "save"
+            ? "save_image"
+            : "share_image",
+    });
     trackEvent(kind === "link" ? "mobile_share_link" : "mobile_share_image", {
       storyId: story.id,
       format,
     });
     showStatus(
-      kind === "link" ? "Link shared." : "Image ready to post.",
+      kind === "link"
+        ? "Link shared."
+        : kind === "save"
+          ? "Image saved."
+          : "Image ready to post.",
       true
     );
   };
@@ -256,7 +271,7 @@ export function MobileShareSheet({
   const handleSaveImage = () => {
     if (!activeBlob) return;
     triggerDownload(activeBlob, filename, "image/png");
-    recordShareSuccess("image");
+    recordShareSuccess("save");
   };
 
   const handleExportVideo = async () => {
@@ -270,6 +285,11 @@ export function MobileShareSheet({
         onProgress: (f) => setVideoProgress(f),
       });
       triggerDownload(res.blob, `hucurve-${story.id}-reveal.${res.ext}`, res.mimeType);
+      sendCardMetric({
+        cardKey: story.id,
+        trendIds: story.trendIds,
+        event: "video",
+      });
       trackEvent("video_exported", { storyId: story.id, ext: res.ext, source: "mobile_sheet" });
       showStatus("Saved 9:16 reveal video.", true);
     } catch {

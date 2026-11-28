@@ -9,6 +9,7 @@ type GalleryTab = "featured" | "trending" | "top" | "new";
 
 interface StoryGalleryProps {
   trends: Trend[];
+  cardRankOrder?: Record<string, number>;
   onOpenStory: (story: StoryPreset | Story) => void;
   onBackToExplorer: () => void;
   onSurpriseMe: () => void;
@@ -30,6 +31,7 @@ const GALLERY_TABS: ReadonlyArray<{ id: GalleryTab; label: string }> = [
 
 export function StoryGallery({
   trends,
+  cardRankOrder,
   onOpenStory,
   onBackToExplorer,
   onSurpriseMe,
@@ -205,7 +207,13 @@ export function StoryGallery({
       {/* Featured Tab */}
       {tab === "featured" ? (
         <section className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {STORY_PRESETS.map((preset) => {
+          {[...STORY_PRESETS]
+            .sort((a, b) => {
+              const ra = cardRankOrder?.[a.id] ?? a.order;
+              const rb = cardRankOrder?.[b.id] ?? b.order;
+              return ra - rb;
+            })
+            .map((preset) => {
             const comboMatch = combos.find((c) => c.story_id === preset.id);
             const counter = formatPublicCounter(
               comboMatch?.view_count ?? 0,

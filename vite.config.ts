@@ -28,6 +28,16 @@ import {
   listRankedCombos,
   recordComboEvent,
 } from "./server/comboStats";
+import {
+  computeEntityRankings,
+  fetchDailyMetricRows,
+  fetchEditorialOverrides,
+  isValidCardMetricEvent,
+  recordCardMetric,
+  saveEditorialControl,
+  type EditorialControl,
+} from "./server/rankingEngine";
+import { ALL_STORY_PRESETS } from "./src/data/stories";
 import { maybeGenerateAutoStoryForCombo } from "./server/autoStoryTrigger";
 import type { TrendStatus } from "./src/types/trend";
 import type { ComputedStoryFacts } from "./src/utils/autoFit";
@@ -443,6 +453,156 @@ function logscaleApiPlugin(mode: string): Plugin {
             return;
           }
           const result = await updateStoryStatusInDb(cfg.supabase, id, status);
+          sendJson(res, result.ok ? 200 : 400, result);
+        } catch (err) {
+          sendJson(res, 400, {
+            ok: false,
+            error: err instanceof Error ? err.message : "Invalid request",
+          });
+        }
+        return;
+      }
+
+      return next();
+    });
+
+    middlewares.use("/api/card-event", async (req, res, next) => {
+      if (req.method !== "POST") return next();
+      const cfg = getConfig();
+      try {
+        const body = (await readJsonBody(req)) as Record<string, unknown>;
+        const cardKey = typeof body.cardKey === "string" ? body.cardKey.trim() : "";
+        const trendIds = Array.isArray(body.trendIds)
+          ? body.trendIds
+              .filter((x): x is string => typeof x === "string" && x.trim().length > 0)
+              .slice(0, 6)
+          : [];
+        const dwellSeconds =
+          typeof body.dwellSeconds === "number" && Number.isFinite(body.dwellSeconds)
+            ? body.dwellSeconds
+            : 0;
+        if (!cardKey || !isValidCardMetricEvent(body.event)) {
+          sendJson(res, 400, { ok: false, error: "Invalid card metric payload." });
+          return;
+        }
+        const result = await recordCardMetric({
+          supabase: cfg.supabase,
+          ip: getClientIp(req),
+          cardKey,
+          trendIds,
+          event: body.event,
+          dwellSeconds,
+        });
+        sendJson(res, result.rateLimited ? 429 : result.ok ? 200 : 400, result);
+      } catch (err) {
+        sendJson(res, 400, {
+          ok: false,
+          error: err instanceof Error ? err.message : "Invalid request",
+        });
+      }
+    });
+
+    middlewares.use("/api/rankings", async (req, res, next) => {
+      const cfg = getConfig();
+      const isAdmin = verifyAdminToken(req.headers.authorization, cfg.adminToken);
+
+      if (req.method === "GET") {
+        const url = new URL(req.url || "/api/rankings", "http://localhost");
+        const rawType = (url.searchParams.get("type") || "card").toLowerCase();
+        const type: "card" | "dataset" = rawType === "dataset" ? "dataset" : "card";
+        const includeHidden = url.searchParams.get("includeHidden") === "1" && isAdmin;
+
+        const [dailyRows, overrides] = await Promise.all([
+          fetchDailyMetricRows(cfg.supabase, type),
+          fetchEditorialOverrides(cfg.supabase, type),
+        ]);
+
+        const entities: EditorialControl[] = [];
+        const seen = new Set<string>();
+
+        if (type === "card") {
+          for (const preset of ALL_STORY_PRESETS) {
+            if (preset.hidden && !includeHidden) continue;
+            const ov = overrides.get(preset.id);
+            entities.push({
+              entityId: preset.id,
+              editorialRank: ov?.editorialRank ?? preset.order,
+              pinned: ov?.pinned ?? false,
+              hidden: ov?.hidden ?? Boolean(preset.hidden),
+            });
+            seen.add(preset.id);
+          }
+          const dbStories = await listStoriesFromDb(cfg.supabase, {
+            includeAll: includeHidden,
+          });
+          let nextRank = ALL_STORY_PRESETS.length + 1;
+          for (const st of dbStories) {
+            if (seen.has(st.id)) continue;
+            const ov = overrides.get(st.id);
+            entities.push({
+              entityId: st.id,
+              editorialRank: ov?.editorialRank ?? nextRank++,
+              pinned: ov?.pinned ?? st.status === "featured",
+              hidden: ov?.hidden ?? st.status === "rejected",
+              isNewcomer: true,
+            });
+            seen.add(st.id);
+          }
+        } else {
+          const { trends } = await listTrendsFromDb(cfg.supabase, {
+            status: includeHidden ? "all" : "approved",
+          });
+          trends.forEach((tr, idx) => {
+            const ov = overrides.get(tr.id);
+            entities.push({
+              entityId: tr.id,
+              editorialRank: ov?.editorialRank ?? idx + 1,
+              pinned: ov?.pinned ?? false,
+              hidden: ov?.hidden ?? false,
+              isNewcomer: Boolean(tr.isCustom),
+            });
+          });
+        }
+
+        const rankings = computeEntityRankings({
+          entities,
+          dailyRows,
+          includeHidden,
+        });
+
+        sendJson(res, 200, {
+          type,
+          rankings,
+          generatedAt: new Date().toISOString(),
+        });
+        return;
+      }
+
+      if (req.method === "PATCH") {
+        if (!isAdmin) {
+          sendJson(res, 401, { ok: false, error: "Admin authentication required." });
+          return;
+        }
+        try {
+          const body = (await readJsonBody(req)) as Record<string, unknown>;
+          const type: "card" | "dataset" =
+            body.type === "dataset" ? "dataset" : "card";
+          const entityId =
+            typeof body.entityId === "string" ? body.entityId.trim() : "";
+          if (!entityId) {
+            sendJson(res, 400, { ok: false, error: "Missing entityId." });
+            return;
+          }
+          const editorialRank =
+            typeof body.editorialRank === "number" && Number.isFinite(body.editorialRank)
+              ? Math.max(1, Math.min(9999, Math.round(body.editorialRank)))
+              : 100;
+          const result = await saveEditorialControl(cfg.supabase, type, {
+            entityId,
+            editorialRank,
+            pinned: Boolean(body.pinned),
+            hidden: Boolean(body.hidden),
+          });
           sendJson(res, result.ok ? 200 : 400, result);
         } catch (err) {
           sendJson(res, 400, {

@@ -291,3 +291,184 @@ begin
     last_seen_at = now();
 end;
 $$;
+
+-- ============================================================================
+-- Phase 10 Part A: Daily Card & Dataset Metrics + Popularity Ranking Controls
+-- (Do NOT execute on production Supabase without Gaspard's approval)
+-- ============================================================================
+
+alter table public.trends
+  add column if not exists editorial_rank integer not null default 100,
+  add column if not exists pinned boolean not null default false,
+  add column if not exists hidden boolean not null default false;
+
+alter table public.stories
+  add column if not exists editorial_rank integer not null default 100,
+  add column if not exists pinned boolean not null default false,
+  add column if not exists hidden boolean not null default false;
+
+create table if not exists public.editorial_controls (
+  entity_type text not null check (entity_type in ('card', 'dataset')),
+  entity_id text not null,
+  editorial_rank integer not null default 100,
+  pinned boolean not null default false,
+  hidden boolean not null default false,
+  updated_at timestamptz not null default now(),
+  primary key (entity_type, entity_id)
+);
+
+alter table public.editorial_controls enable row level security;
+
+create table if not exists public.card_stats_daily (
+  card_key text not null,
+  day date not null default (now() at time zone 'utc')::date,
+  trend_ids text[] not null default '{}',
+  impression integer not null default 0,
+  view_5s integer not null default 0,
+  dwell_seconds integer not null default 0,
+  explore integer not null default 0,
+  edit integer not null default 0,
+  polish integer not null default 0,
+  studio integer not null default 0,
+  share_link integer not null default 0,
+  share_image integer not null default 0,
+  save_image integer not null default 0,
+  video integer not null default 0,
+  remix integer not null default 0,
+  link_open integer not null default 0,
+  game_played integer not null default 0,
+  primary key (card_key, day)
+);
+
+create index if not exists card_stats_daily_day_idx
+  on public.card_stats_daily (day desc, card_key);
+
+alter table public.card_stats_daily enable row level security;
+
+create table if not exists public.dataset_stats_daily (
+  dataset_id text not null,
+  day date not null default (now() at time zone 'utc')::date,
+  impression integer not null default 0,
+  view_5s integer not null default 0,
+  dwell_seconds integer not null default 0,
+  explore integer not null default 0,
+  edit integer not null default 0,
+  polish integer not null default 0,
+  studio integer not null default 0,
+  share_link integer not null default 0,
+  share_image integer not null default 0,
+  save_image integer not null default 0,
+  video integer not null default 0,
+  remix integer not null default 0,
+  link_open integer not null default 0,
+  game_played integer not null default 0,
+  primary key (dataset_id, day)
+);
+
+create index if not exists dataset_stats_daily_day_idx
+  on public.dataset_stats_daily (day desc, dataset_id);
+
+alter table public.dataset_stats_daily enable row level security;
+
+create or replace function public.record_card_metric(
+  p_card_key text,
+  p_trend_ids text[],
+  p_event text,
+  p_dwell_seconds integer default 0
+)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_day date := (now() at time zone 'utc')::date;
+  v_dwell integer := greatest(0, least(120, coalesce(p_dwell_seconds, 0)));
+  v_ds text;
+begin
+  if p_card_key is null or trim(p_card_key) = '' then
+    return;
+  end if;
+
+  insert into public.card_stats_daily (
+    card_key, day, trend_ids,
+    impression, view_5s, dwell_seconds, explore, edit, polish, studio,
+    share_link, share_image, save_image, video, remix, link_open, game_played
+  ) values (
+    trim(p_card_key), v_day, coalesce(p_trend_ids, '{}'),
+    case when p_event = 'impression' then 1 else 0 end,
+    case when p_event = 'view_5s' then 1 else 0 end,
+    case when p_event = 'dwell_seconds' then v_dwell else 0 end,
+    case when p_event = 'explore' then 1 else 0 end,
+    case when p_event = 'edit' then 1 else 0 end,
+    case when p_event = 'polish' then 1 else 0 end,
+    case when p_event = 'studio' then 1 else 0 end,
+    case when p_event = 'share_link' then 1 else 0 end,
+    case when p_event = 'share_image' then 1 else 0 end,
+    case when p_event = 'save_image' then 1 else 0 end,
+    case when p_event = 'video' then 1 else 0 end,
+    case when p_event = 'remix' then 1 else 0 end,
+    case when p_event = 'link_open' then 1 else 0 end,
+    case when p_event = 'game_played' then 1 else 0 end
+  )
+  on conflict (card_key, day) do update set
+    trend_ids = case when array_length(excluded.trend_ids, 1) > 0 then excluded.trend_ids else card_stats_daily.trend_ids end,
+    impression = card_stats_daily.impression + excluded.impression,
+    view_5s = card_stats_daily.view_5s + excluded.view_5s,
+    dwell_seconds = card_stats_daily.dwell_seconds + excluded.dwell_seconds,
+    explore = card_stats_daily.explore + excluded.explore,
+    edit = card_stats_daily.edit + excluded.edit,
+    polish = card_stats_daily.polish + excluded.polish,
+    studio = card_stats_daily.studio + excluded.studio,
+    share_link = card_stats_daily.share_link + excluded.share_link,
+    share_image = card_stats_daily.share_image + excluded.share_image,
+    save_image = card_stats_daily.save_image + excluded.save_image,
+    video = card_stats_daily.video + excluded.video,
+    remix = card_stats_daily.remix + excluded.remix,
+    link_open = card_stats_daily.link_open + excluded.link_open,
+    game_played = card_stats_daily.game_played + excluded.game_played;
+
+  if p_trend_ids is not null then
+    foreach v_ds in array p_trend_ids loop
+      if v_ds is not null and trim(v_ds) <> '' then
+        insert into public.dataset_stats_daily (
+          dataset_id, day,
+          impression, view_5s, dwell_seconds, explore, edit, polish, studio,
+          share_link, share_image, save_image, video, remix, link_open, game_played
+        ) values (
+          trim(v_ds), v_day,
+          case when p_event = 'impression' then 1 else 0 end,
+          case when p_event = 'view_5s' then 1 else 0 end,
+          case when p_event = 'dwell_seconds' then v_dwell else 0 end,
+          case when p_event = 'explore' then 1 else 0 end,
+          case when p_event = 'edit' then 1 else 0 end,
+          case when p_event = 'polish' then 1 else 0 end,
+          case when p_event = 'studio' then 1 else 0 end,
+          case when p_event = 'share_link' then 1 else 0 end,
+          case when p_event = 'share_image' then 1 else 0 end,
+          case when p_event = 'save_image' then 1 else 0 end,
+          case when p_event = 'video' then 1 else 0 end,
+          case when p_event = 'remix' then 1 else 0 end,
+          case when p_event = 'link_open' then 1 else 0 end,
+          case when p_event = 'game_played' then 1 else 0 end
+        )
+        on conflict (dataset_id, day) do update set
+          impression = dataset_stats_daily.impression + excluded.impression,
+          view_5s = dataset_stats_daily.view_5s + excluded.view_5s,
+          dwell_seconds = dataset_stats_daily.dwell_seconds + excluded.dwell_seconds,
+          explore = dataset_stats_daily.explore + excluded.explore,
+          edit = dataset_stats_daily.edit + excluded.edit,
+          polish = dataset_stats_daily.polish + excluded.polish,
+          studio = dataset_stats_daily.studio + excluded.studio,
+          share_link = dataset_stats_daily.share_link + excluded.share_link,
+          share_image = dataset_stats_daily.share_image + excluded.share_image,
+          save_image = dataset_stats_daily.save_image + excluded.save_image,
+          video = dataset_stats_daily.video + excluded.video,
+          remix = dataset_stats_daily.remix + excluded.remix,
+          link_open = dataset_stats_daily.link_open + excluded.link_open,
+          game_played = dataset_stats_daily.game_played + excluded.game_played;
+      end if;
+    end loop;
+  end if;
+end;
+$$;

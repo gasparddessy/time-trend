@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { AdminStoriesModal } from "./components/AdminStoriesModal";
 import { AiSidebar } from "./components/AiSidebar";
 import { HelpModal } from "./components/HelpModal";
@@ -9,8 +9,15 @@ import { TrendPillBar } from "./components/TrendPillBar";
 import type { StoryPreset } from "./data/stories";
 import { useGeminiResearcher } from "./hooks/useGeminiResearcher";
 import { useTrendsStore } from "./hooks/useTrendsStore";
-import type { SavedCard, Story } from "./types/trend";
+import type { RawTrendInput, SavedCard, Story, Trend } from "./types/trend";
 import { trackEvent } from "./utils/analytics";
+import {
+  fetchEntityRankings,
+  markSessionUserDataset,
+  sendCardMetric,
+  startCardViewTracker,
+  type RankedItem,
+} from "./utils/cardMetrics";
 import {
   deleteSavedCard,
   loadSavedCards,
@@ -60,6 +67,46 @@ export default function App() {
   const [savedCards, setSavedCards] = useState<SavedCard[]>(() =>
     loadSavedCards()
   );
+  const [datasetRankings, setDatasetRankings] = useState<RankedItem[]>([]);
+  const [cardRankings, setCardRankings] = useState<RankedItem[]>([]);
+
+  // Fetch cached 10-min popularity + editorial rankings on mount
+  useEffect(() => {
+    let cancelled = false;
+    void Promise.all([
+      fetchEntityRankings("dataset"),
+      fetchEntityRankings("card"),
+    ]).then(([dsRanks, cRanks]) => {
+      if (cancelled) return;
+      if (dsRanks.length > 0) setDatasetRankings(dsRanks);
+      if (cRanks.length > 0) setCardRankings(cRanks);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const datasetRankOrder = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const r of datasetRankings) map[r.id] = r.rank;
+    return map;
+  }, [datasetRankings]);
+
+  const cardRankOrder = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const r of cardRankings) map[r.id] = r.rank;
+    return map;
+  }, [cardRankings]);
+
+  // Phase 10 Part A: visibility-aware impression, 5s view & capped dwell tracker
+  const activeTrendIdsKey = store.currentStory.trendIds.join(",");
+  useEffect(() => {
+    if (isStoriesRoute || isScrollRoute) return;
+    return startCardViewTracker({
+      cardKey: store.currentStory.id,
+      trendIds: store.currentStory.trendIds,
+    });
+  }, [store.currentStory.id, activeTrendIdsKey, isStoriesRoute, isScrollRoute]);
 
   const handleSaveCurrentCard = () => {
     setSavedCards((prev) => saveCardDraft(store.currentStory, prev));
@@ -133,19 +180,36 @@ export default function App() {
     trackEvent("story_opened", { storyId: story.id, from: "gallery" });
   };
 
+  const handleAddAiTrendWithSession = (trend: Trend | RawTrendInput): Trend => {
+    const added = store.addAiTrend(trend);
+    markSessionUserDataset(added.id);
+    return added;
+  };
+
   const ai = useGeminiResearcher({
     activeTrends: store.activeTrends,
     yMode: store.yMode,
     p: store.p,
     windowLabel: store.timeWindowOption.label,
-    onAddAiTrend: store.addAiTrend,
+    onAddAiTrend: handleAddAiTrendWithSession,
     onActivateExistingTrend: store.activateExistingTrend,
-    onApplyAiCard: store.applyAiCard,
+    onApplyAiCard: (params) => {
+      const applied = store.applyAiCard(params);
+      for (const t of applied) {
+        if (t.isCustom) markSessionUserDataset(t.id);
+      }
+      return applied;
+    },
   });
 
   const handleOpenExplorer = () => {
     setSidebarOpen(true);
     setAiFocusTrigger((n) => n + 1);
+    sendCardMetric({
+      cardKey: store.currentStory.id,
+      trendIds: store.currentStory.trendIds,
+      event: "explore",
+    });
   };
 
   // Phase 9: Classroom Mode (?mode=classroom) — Full screen, large editorial type, no share UI, 1-page printable card
@@ -435,6 +499,7 @@ export default function App() {
       ) : isStoriesRoute ? (
         <StoryGallery
           trends={store.trends}
+          cardRankOrder={cardRankOrder}
           onOpenStory={handleOpenGalleryStory}
           onBackToExplorer={navigateToExplorer}
           onSurpriseMe={() => {
@@ -491,7 +556,14 @@ export default function App() {
               externalShareTrigger={shareTrigger}
               onCompareWithTrend={store.compareWithTrend}
               onOpenExplorer={handleOpenExplorer}
-              onStartRemix={store.startRemix}
+              onStartRemix={(sourceId) => {
+                sendCardMetric({
+                  cardKey: store.currentStory.id,
+                  trendIds: store.currentStory.trendIds,
+                  event: "remix",
+                });
+                store.startRemix(sourceId);
+              }}
               onSurpriseMe={store.surpriseMe}
               onOpenScrollHistory={() => navigateToScroll()}
             />
@@ -508,6 +580,7 @@ export default function App() {
           >
             <AiSidebar
               trends={store.trends}
+              datasetRankOrder={datasetRankOrder}
               messages={ai.messages}
               isLoading={ai.isLoading}
               geminiConfigured={ai.geminiConfigured}

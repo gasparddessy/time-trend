@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import type { RankedItem } from "../utils/cardMetrics";
 import type { RankedComboItem } from "./TrendingShelf";
 
 interface AdminStoryRow {
@@ -22,46 +23,84 @@ interface AdminStoriesModalProps {
   adminToken: string;
 }
 
+function MiniSparkline({ values }: { values: number[] }) {
+  const w = 64;
+  const h = 20;
+  const max = Math.max(1, ...values);
+  const pts = values
+    .map((v, i) => {
+      const x = values.length <= 1 ? w / 2 : (i / (values.length - 1)) * w;
+      const y = h - 2 - (v / max) * (h - 4);
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    })
+    .join(" ");
+
+  return (
+    <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} aria-hidden="true" className="shrink-0">
+      <polyline
+        fill="none"
+        stroke="#38BDF8"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        points={pts}
+      />
+    </svg>
+  );
+}
+
 export function AdminStoriesModal({
   open,
   onClose,
   adminToken,
 }: AdminStoriesModalProps) {
-  const [tab, setTab] = useState<"stories" | "rising">("stories");
+  const [tab, setTab] = useState<"performance" | "stories" | "rising">("performance");
+  const [perfType, setPerfType] = useState<"card" | "dataset">("card");
+  const [rankings, setRankings] = useState<RankedItem[]>([]);
   const [stories, setStories] = useState<AdminStoryRow[]>([]);
   const [combos, setCombos] = useState<RankedComboItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
 
-  const loadStories = useCallback(async () => {
+  const loadAll = useCallback(async () => {
     if (!adminToken) return;
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch("/api/stories?admin=1&sort=trending", {
-        headers: { Authorization: `Bearer ${adminToken}` },
-      });
-      if (!res.ok) {
-        setError(`Failed to load stories (${res.status})`);
+      const [storiesRes, rankRes] = await Promise.all([
+        fetch("/api/stories?admin=1&sort=trending", {
+          headers: { Authorization: `Bearer ${adminToken}` },
+        }),
+        fetch(`/api/rankings?type=${perfType}&includeHidden=1`, {
+          headers: { Authorization: `Bearer ${adminToken}` },
+        }),
+      ]);
+      if (!storiesRes.ok) {
+        setError(`Failed to load admin data (${storiesRes.status})`);
         return;
       }
-      const data = (await res.json()) as {
+      const data = (await storiesRes.json()) as {
         stories?: AdminStoryRow[];
         combos?: RankedComboItem[];
       };
       setStories(Array.isArray(data.stories) ? data.stories : []);
       setCombos(Array.isArray(data.combos) ? data.combos : []);
+
+      if (rankRes.ok) {
+        const rankData = (await rankRes.json()) as { rankings?: RankedItem[] };
+        setRankings(Array.isArray(rankData.rankings) ? rankData.rankings : []);
+      }
     } catch {
-      setError("Network error while loading stories.");
+      setError("Network error while loading admin data.");
     } finally {
       setLoading(false);
     }
-  }, [adminToken]);
+  }, [adminToken, perfType]);
 
   useEffect(() => {
-    if (open) void loadStories();
-  }, [open, loadStories]);
+    if (open) void loadAll();
+  }, [open, loadAll]);
 
   const handleSetStatus = async (
     id: string,
@@ -87,6 +126,35 @@ export function AdminStoriesModal({
     }
   };
 
+  const handleUpdateEditorial = async (
+    item: RankedItem,
+    patch: Partial<{ pinned: boolean; hidden: boolean; editorialRank: number }>
+  ) => {
+    setUpdatingId(item.id);
+    const next = {
+      type: perfType,
+      entityId: item.id,
+      editorialRank: patch.editorialRank ?? item.editorialRank,
+      pinned: patch.pinned ?? item.pinned,
+      hidden: patch.hidden ?? item.hidden,
+    };
+    try {
+      const res = await fetch("/api/rankings", {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify(next),
+      });
+      if (res.ok) {
+        await loadAll();
+      }
+    } finally {
+      setUpdatingId(null);
+    }
+  };
+
   if (!open) return null;
 
   return (
@@ -94,23 +162,34 @@ export function AdminStoriesModal({
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-[3px]"
       role="dialog"
       aria-modal="true"
-      aria-label="Admin story curation"
+      aria-label="Admin curation and performance"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-2xl bg-[#0F172A] rounded-2xl border border-slate-800 shadow-2xl overflow-hidden flex flex-col max-h-[85vh]">
-        <div className="px-5 py-3.5 border-b border-slate-800 flex items-center justify-between bg-[#0B1221]">
+      <div className="w-full max-w-3xl bg-[#0F172A] rounded-2xl border border-slate-800 shadow-2xl overflow-hidden flex flex-col max-h-[86vh]">
+        <div className="px-5 py-3.5 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 bg-[#0B1221]">
           <div>
             <h3 className="text-base font-bold text-slate-50">
-              Admin Story Curation
+              Admin Performance &amp; Curation
             </h3>
             <p className="text-xs text-slate-400">
-              AI stories &amp; rising combinations · 1-click Feature or Reject
+              14-day engagement ranking, Pin / Rank / Hide controls &amp; AI stories
             </p>
           </div>
           <div className="flex items-center gap-2">
             <div className="inline-flex p-0.5 rounded-lg bg-[#070C18] border border-slate-800">
+              <button
+                type="button"
+                onClick={() => setTab("performance")}
+                className={
+                  tab === "performance"
+                    ? "px-2.5 py-1 rounded-md text-[11px] font-semibold bg-slate-800 text-white cursor-pointer"
+                    : "px-2.5 py-1 rounded-md text-[11px] text-slate-400 cursor-pointer"
+                }
+              >
+                Performance
+              </button>
               <button
                 type="button"
                 onClick={() => setTab("stories")}
@@ -146,9 +225,7 @@ export function AdminStoriesModal({
 
         <div className="p-4 overflow-y-auto custom-scroll space-y-2.5">
           {loading && (
-            <p className="text-xs text-slate-400 py-4 text-center">
-              Loading…
-            </p>
+            <p className="text-xs text-slate-400 py-4 text-center">Loading…</p>
           )}
           {error && (
             <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-400/30 text-rose-300 text-xs">
@@ -156,7 +233,134 @@ export function AdminStoriesModal({
             </div>
           )}
 
-          {tab === "stories" ? (
+          {tab === "performance" ? (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="inline-flex p-0.5 rounded-lg bg-[#070C18] border border-slate-800">
+                  <button
+                    type="button"
+                    onClick={() => setPerfType("card")}
+                    className={
+                      perfType === "card"
+                        ? "px-2.5 py-1 rounded-md text-[11px] font-semibold bg-sky-500/20 text-sky-300 cursor-pointer"
+                        : "px-2.5 py-1 rounded-md text-[11px] text-slate-400 cursor-pointer"
+                    }
+                  >
+                    Cards
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPerfType("dataset")}
+                    className={
+                      perfType === "dataset"
+                        ? "px-2.5 py-1 rounded-md text-[11px] font-semibold bg-sky-500/20 text-sky-300 cursor-pointer"
+                        : "px-2.5 py-1 rounded-md text-[11px] text-slate-400 cursor-pointer"
+                    }
+                  >
+                    Datasets
+                  </button>
+                </div>
+                <span className="text-[11px] text-slate-400 font-mono-num">
+                  14-day decayed window · 7d half-life
+                </span>
+              </div>
+
+              <div className="space-y-2">
+                {rankings.map((item) => (
+                  <div
+                    key={item.id}
+                    className={`p-3 rounded-xl border ${
+                      item.hidden
+                        ? "bg-[#080E1E]/50 border-slate-800/60 opacity-60"
+                        : "bg-[#080E1E] border-slate-800"
+                    } flex flex-col sm:flex-row sm:items-center justify-between gap-3`}
+                  >
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-[11px] font-mono-num font-bold px-1.5 py-0.5 rounded bg-slate-800 text-sky-300">
+                          #{item.rank}
+                        </span>
+                        <span className="text-xs font-semibold text-slate-100 truncate">
+                          {item.id}
+                        </span>
+                        {item.pinned && (
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-400/30">
+                            Pinned
+                          </span>
+                        )}
+                        {item.isNewcomerSlot && (
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-400/30">
+                            Newcomer slot
+                          </span>
+                        )}
+                        {item.hidden && (
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-300">
+                            Hidden
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[11px] font-mono-num text-slate-400 flex flex-wrap gap-x-3 gap-y-0.5">
+                        <span>{item.impressions14d} imp</span>
+                        <span>{item.view5s14d} ≥5s</span>
+                        <span>{item.avgDwellSeconds}s dwell</span>
+                        <span>{(item.shareRate * 100).toFixed(1)}% share</span>
+                        <span>{item.linkOpensPerShare} opens/sh</span>
+                        <span>{item.remixes14d} remixes</span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      <MiniSparkline values={item.sparkline} />
+                      <label className="inline-flex items-center gap-1 text-[10px] text-slate-400">
+                        <span>Ed#</span>
+                        <input
+                          type="number"
+                          min={1}
+                          max={999}
+                          defaultValue={item.editorialRank}
+                          onBlur={(e) => {
+                            const val = Number(e.target.value);
+                            if (Number.isFinite(val) && val !== item.editorialRank) {
+                              void handleUpdateEditorial(item, { editorialRank: val });
+                            }
+                          }}
+                          className="w-12 px-1.5 py-1 rounded bg-slate-900 border border-slate-700 text-[11px] font-mono-num text-slate-100"
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        disabled={updatingId === item.id}
+                        onClick={() =>
+                          void handleUpdateEditorial(item, { pinned: !item.pinned })
+                        }
+                        className={`ui-btn px-2 py-1 rounded-lg text-[11px] font-semibold cursor-pointer ${
+                          item.pinned
+                            ? "bg-amber-500/20 text-amber-200 border border-amber-400/40"
+                            : "bg-slate-800 text-slate-300 hover:bg-slate-700"
+                        }`}
+                      >
+                        {item.pinned ? "Unpin" : "Pin"}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={updatingId === item.id}
+                        onClick={() =>
+                          void handleUpdateEditorial(item, { hidden: !item.hidden })
+                        }
+                        className={`ui-btn px-2 py-1 rounded-lg text-[11px] font-medium cursor-pointer ${
+                          item.hidden
+                            ? "bg-emerald-500/15 text-emerald-300 border border-emerald-400/30"
+                            : "bg-rose-500/10 text-rose-300 border border-rose-400/25"
+                        }`}
+                      >
+                        {item.hidden ? "Show" : "Hide"}
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : tab === "stories" ? (
             <>
               {!loading && !error && stories.length === 0 && (
                 <p className="text-xs text-slate-400 py-6 text-center">

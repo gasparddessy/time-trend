@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { recordComboEvent } from "../server/comboStats.js";
+import { recordCardMetric } from "../server/rankingEngine.js";
 import { incrementStoryShareCount } from "../server/supabaseStories.js";
 
 const PUBLIC_ORIGIN = "https://www.hucurve.com";
@@ -220,6 +221,13 @@ export default async function handler(
         event: "link_open",
         storyId: slug,
         ip,
+      });
+      void recordCardMetric({
+        supabase: supabaseCfg,
+        ip,
+        cardKey: slug,
+        trendIds: linkTrendIds,
+        event: "link_open",
       });
     }
   }
