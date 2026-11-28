@@ -1854,11 +1854,11 @@ export function LogChartSVG({
 
         {/* Empty State Overlay */}
         {activeTrends.length === 0 && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#0F172A]/95 rounded-xl p-6 text-center">
-            <p className="text-sm font-semibold text-slate-200">
+          <div className="absolute inset-0 flex flex-col items-center justify-center bg-[var(--hc-surface)]/95 rounded-xl p-6 text-center border border-[var(--hc-rule)]">
+            <p className="text-sm font-semibold text-[var(--hc-text)]">
               No datasets selected
             </p>
-            <p className="text-xs text-slate-400 mt-1">
+            <p className="text-xs text-[var(--hc-text-secondary)] mt-1">
               Plot a dataset from the library or type any concept to create one with AI.
             </p>
           </div>
@@ -1867,7 +1867,7 @@ export function LogChartSVG({
         {/* Floating Tooltip Card (Desktop pointer only; touch/mobile uses bottom sheet below) */}
         <div
           ref={tooltipRef}
-          className={`tooltip-card absolute z-30 top-0 left-0 w-72 sm:w-80 bg-[#0B1221]/95 backdrop-blur-md border border-slate-700/90 rounded-2xl shadow-2xl p-3.5 text-left ${
+          className={`tooltip-card absolute z-30 top-0 left-0 w-72 sm:w-80 bg-[var(--hc-surface)]/98 text-[var(--hc-text)] backdrop-blur-md border border-[var(--hc-rule)] rounded-2xl shadow-xl p-3.5 text-left ${
             !useTouchSheet && hoveredPoint
               ? "opacity-100 visible"
               : "opacity-0 invisible pointer-events-none"
@@ -1884,65 +1884,65 @@ export function LogChartSVG({
                       className="w-2.5 h-2.5 rounded-full shrink-0"
                       style={{ backgroundColor: hoveredPoint.trend.color }}
                     />
-                    <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-400 truncate">
+                    <span className="text-[11px] font-semibold uppercase tracking-wide text-[var(--hc-text-secondary)] truncate">
                       {hoveredPoint.trend.name}
                     </span>
                   </div>
-                  <div className="text-sm font-semibold text-slate-50 leading-tight mt-0.5">
+                  <div className="text-sm font-semibold text-[var(--hc-text)] leading-tight mt-0.5">
                     {hoveredPoint.pt.era || hoveredPoint.pt.timeLabel}
                   </div>
                 </div>
-                <span className="text-[11px] font-mono-num font-semibold px-2 py-0.5 rounded-full bg-slate-800 text-slate-200 shrink-0">
+                <span className="text-[11px] font-mono-num font-semibold px-2 py-0.5 rounded-full bg-[var(--hc-subtle)] border border-[var(--hc-rule)] text-[var(--hc-text)] shrink-0">
                   {hoveredPoint.pt.timeLabel}
                 </span>
               </div>
 
-              <div className="text-xs font-medium text-slate-200 mb-2.5 pb-2 border-b border-slate-800">
-                <span className="text-slate-500 font-normal">Milestone:</span>
+              <div className="text-xs font-medium text-[var(--hc-text)] mb-2.5 pb-2 border-b border-[var(--hc-rule)]">
+                <span className="text-[var(--hc-text-secondary)] font-normal">Milestone:</span>
                 <span className="ml-1">{hoveredPoint.pt.milestone}</span>
               </div>
 
               <div className="grid grid-cols-2 gap-2 mb-2.5">
-                <div className="bg-[#0F172A] rounded-xl p-2 border border-slate-800">
-                  <div className="text-[10px] uppercase tracking-wider font-semibold text-slate-500">
+                <div className="bg-[var(--hc-subtle)] rounded-xl p-2 border border-[var(--hc-rule)]">
+                  <div className="text-[10px] uppercase tracking-wider font-semibold text-[var(--hc-text-secondary)]">
                     Exact Value
                   </div>
-                  <div className="text-xs sm:text-sm font-bold text-slate-50 mt-0.5 font-mono-num">
+                  <div className="text-xs sm:text-sm font-bold text-[var(--hc-text)] mt-0.5 font-mono-num">
                     {formatValueHuman(
                       hoveredPoint.pt.value,
                       hoveredPoint.trend.shortUnit
                     )}
                   </div>
-                  <div className="text-[10px] text-slate-400 font-mono-num">
+                  <div className="text-[10px] text-[var(--hc-text-secondary)] font-mono-num">
                     {formatValueSci(
                       hoveredPoint.pt.value,
                       hoveredPoint.trend.unit
                     )}
                   </div>
                 </div>
-                <div className="bg-[#0F172A] rounded-xl p-2 border border-slate-800">
-                  <div className="text-[10px] uppercase tracking-wider font-semibold text-slate-500">
+                <div className="bg-[var(--hc-subtle)] rounded-xl p-2 border border-[var(--hc-rule)]">
+                  <div className="text-[10px] uppercase tracking-wider font-semibold text-[var(--hc-text-secondary)]">
                     Logarithmic Scale
                   </div>
-                  <div className="text-xs font-bold text-slate-200 mt-0.5 font-mono-num">
+                  <div className="text-xs font-bold text-[var(--hc-text)] mt-0.5 font-mono-num">
                     {tooltipStats.logText}
                   </div>
-                  <div className="text-[11px] font-semibold text-sky-400 font-mono-num">
+                  <div className="text-[11px] font-semibold text-[var(--hc-accent)] font-mono-num">
                     {tooltipStats.oomText}
                   </div>
                 </div>
               </div>
 
               {hoveredPoint.pt.note && (
-                <div className="text-xs text-slate-300 leading-relaxed">
-                  <span className="font-medium text-slate-400">Context:</span>{" "}
+                <div className="text-xs text-[var(--hc-text-secondary)] leading-relaxed">
+                  <span className="font-medium text-[var(--hc-text)]">Context:</span>{" "}
                   <span>{hoveredPoint.pt.note}</span>
                 </div>
               )}
 
               {hoveredPoint.trend.sources &&
                 hoveredPoint.trend.sources.length > 0 && (
-                  <div className="mt-2 pt-2 border-t border-slate-800 text-[10px] text-sky-300 flex items-center gap-1 flex-wrap">
+                  <div className="mt-2 pt-2 border-t border-[var(--hc-rule)] text-[10px] text-[var(--hc-accent)] flex items-center gap-1 flex-wrap">
                     <span className="font-semibold uppercase tracking-wide text-slate-500">
                       Sources:
                     </span>
@@ -2363,7 +2363,7 @@ export function LogChartSVG({
           role="region"
           aria-label="Selected milestone details"
         >
-          <div className="pointer-events-auto max-w-lg mx-auto bg-[#0B1221] rounded-2xl border border-slate-700 shadow-2xl p-3.5 space-y-2.5">
+          <div className="pointer-events-auto max-w-lg mx-auto bg-[var(--hc-surface)] text-[var(--hc-text)] rounded-2xl border border-[var(--hc-rule)] shadow-xl p-3.5 space-y-2.5">
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5">
@@ -2371,21 +2371,21 @@ export function LogChartSVG({
                     className="w-2.5 h-2.5 rounded-full shrink-0"
                     style={{ backgroundColor: hoveredPoint.trend.color }}
                   />
-                  <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-400 truncate">
+                  <span className="text-[11px] font-semibold uppercase tracking-wide text-[var(--hc-text-secondary)] truncate">
                     {hoveredPoint.trend.name}
                   </span>
-                  <span className="text-[11px] font-mono-num font-semibold px-2 py-0.5 rounded-full bg-slate-800 text-slate-200 shrink-0">
+                  <span className="text-[11px] font-mono-num font-semibold px-2 py-0.5 rounded-full bg-[var(--hc-subtle)] border border-[var(--hc-rule)] text-[var(--hc-text)] shrink-0">
                     {hoveredPoint.pt.timeLabel}
                   </span>
                 </div>
-                <div className="text-sm font-semibold text-slate-50 leading-snug mt-0.5">
+                <div className="text-sm font-semibold text-[var(--hc-text)] leading-snug mt-0.5">
                   {hoveredPoint.pt.milestone}
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setHover(null)}
-                className="ui-btn p-1 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800 cursor-pointer shrink-0"
+                className="ui-btn p-1 rounded-lg text-[var(--hc-text-secondary)] hover:text-[var(--hc-text)] hover:bg-[var(--hc-subtle)] cursor-pointer shrink-0"
                 aria-label="Close milestone sheet"
               >
                 <svg
@@ -2403,48 +2403,48 @@ export function LogChartSVG({
             </div>
 
             <div className="grid grid-cols-2 gap-2">
-              <div className="bg-[#0F172A] rounded-xl p-2 border border-slate-800">
-                <div className="text-[10px] uppercase tracking-wider font-semibold text-slate-500">
+              <div className="bg-[var(--hc-subtle)] rounded-xl p-2 border border-[var(--hc-rule)]">
+                <div className="text-[10px] uppercase tracking-wider font-semibold text-[var(--hc-text-secondary)]">
                   Exact Value
                 </div>
-                <div className="text-xs font-bold text-slate-50 mt-0.5 font-mono-num">
+                <div className="text-xs font-bold text-[var(--hc-text)] mt-0.5 font-mono-num">
                   {formatValueHuman(
                     hoveredPoint.pt.value,
                     hoveredPoint.trend.shortUnit
                   )}
                 </div>
               </div>
-              <div className="bg-[#0F172A] rounded-xl p-2 border border-slate-800">
-                <div className="text-[10px] uppercase tracking-wider font-semibold text-slate-500">
+              <div className="bg-[var(--hc-subtle)] rounded-xl p-2 border border-[var(--hc-rule)]">
+                <div className="text-[10px] uppercase tracking-wider font-semibold text-[var(--hc-text-secondary)]">
                   Log Scale
                 </div>
-                <div className="text-xs font-bold text-sky-400 mt-0.5 font-mono-num">
+                <div className="text-xs font-bold text-[var(--hc-accent)] mt-0.5 font-mono-num">
                   {tooltipStats.oomText}
                 </div>
               </div>
             </div>
 
             {hoveredPoint.pt.note && (
-              <p className="text-xs text-slate-300 leading-relaxed">
+              <p className="text-xs text-[var(--hc-text-secondary)] leading-relaxed">
                 {hoveredPoint.pt.note}
               </p>
             )}
 
-            <div className="flex items-center justify-between pt-1 border-t border-slate-800">
+            <div className="flex items-center justify-between pt-1 border-t border-[var(--hc-rule)]">
               <button
                 type="button"
                 onClick={() => stepMilestone(-1)}
-                className="ui-btn px-3 py-1 rounded-lg text-xs font-medium bg-slate-800 text-slate-200 hover:bg-slate-700 cursor-pointer"
+                className="ui-btn px-3 py-1 rounded-lg text-xs font-medium bg-[var(--hc-subtle)] border border-[var(--hc-rule)] text-[var(--hc-text)] hover:border-[var(--hc-text)] cursor-pointer"
               >
                 ← Prev
               </button>
-              <span className="text-[11px] text-slate-400 font-mono-num">
+              <span className="text-[11px] text-[var(--hc-text-secondary)] font-mono-num">
                 {hoveredPoint.pt.era}
               </span>
               <button
                 type="button"
                 onClick={() => stepMilestone(1)}
-                className="ui-btn px-3 py-1 rounded-lg text-xs font-medium bg-slate-800 text-slate-200 hover:bg-slate-700 cursor-pointer"
+                className="ui-btn px-3 py-1 rounded-lg text-xs font-medium bg-[var(--hc-subtle)] border border-[var(--hc-rule)] text-[var(--hc-text)] hover:border-[var(--hc-text)] cursor-pointer"
               >
                 Next →
               </button>

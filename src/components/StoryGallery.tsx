@@ -331,25 +331,25 @@ export function StoryGallery({
                     key={row.combo_key}
                     type="button"
                     onClick={() => onOpenStory(storyObj)}
-                    className="text-left p-4 rounded-2xl bg-[#0F172A] border border-slate-800 hover:border-sky-400/50 transition-colors space-y-2 cursor-pointer flex flex-col justify-between"
+                    className="text-left p-4 rounded-2xl bg-[var(--hc-surface)] border border-[var(--hc-rule)] hover:border-[var(--hc-accent)] transition-colors space-y-2 cursor-pointer flex flex-col justify-between"
                   >
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-indigo-500/15 border border-indigo-400/30 text-indigo-300">
+                        <span className="text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[var(--hc-subtle)] border border-[var(--hc-rule)] text-[var(--hc-accent)]">
                           {storyObj.presetId ? "Featured" : tab}
                         </span>
-                        <span className="text-[10px] font-mono-num text-slate-500">
+                        <span className="text-[10px] font-mono-num text-[var(--hc-text-secondary)]">
                           {row.time_window}
                         </span>
                       </div>
-                      <h4 className="font-editorial text-base font-semibold text-slate-100 leading-snug">
+                      <h4 className="font-editorial text-base font-semibold text-[var(--hc-text)] leading-snug">
                         {storyObj.hook}
                       </h4>
-                      <p className="text-xs text-slate-400 leading-relaxed">
+                      <p className="text-xs text-[var(--hc-text-secondary)] leading-relaxed">
                         {storyObj.headline}
                       </p>
                       {counter && (
-                        <p className="text-[11px] font-mono-num text-sky-300/80">
+                        <p className="text-[11px] font-mono-num text-[var(--hc-text-secondary)]">
                           {counter}
                         </p>
                       )}

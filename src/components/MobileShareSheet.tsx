@@ -65,6 +65,7 @@ export function MobileShareSheet({
   const [toast, setToast] = useState<string | null>(null);
   const [showFollow, setShowFollow] = useState(false);
   const [showManualFallback, setShowManualFallback] = useState(false);
+  const [manualCopyValue, setManualCopyValue] = useState<string>("");
   const [videoProgress, setVideoProgress] = useState<number | null>(null);
   const touchStartXRef = useRef<number | null>(null);
 
@@ -192,6 +193,11 @@ export function MobileShareSheet({
 
   const handleSendLink = () => {
     const payload = buildNativeLinkSharePayload(story);
+    const fullText = `${payload.text}\n${payload.url}`;
+    const openFallback = () => {
+      setManualCopyValue(payload.url);
+      setShowManualFallback(true);
+    };
     if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
       navigator
         .share({
@@ -205,11 +211,11 @@ export function MobileShareSheet({
           if (kind === "abort") return;
           if (navigator.clipboard?.writeText) {
             navigator.clipboard
-              .writeText(`${payload.text}\n${payload.url}`)
+              .writeText(fullText)
               .then(() => showStatus("Link copied — paste in your message."))
-              .catch(() => setShowManualFallback(true));
+              .catch(openFallback);
           } else {
-            setShowManualFallback(true);
+            openFallback();
           }
         });
       return;
@@ -217,11 +223,11 @@ export function MobileShareSheet({
 
     if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
       navigator.clipboard
-        .writeText(`${payload.text}\n${payload.url}`)
+        .writeText(fullText)
         .then(() => showStatus("Link copied — paste in your message."))
-        .catch(() => setShowManualFallback(true));
+        .catch(openFallback);
     } else {
-      setShowManualFallback(true);
+      openFallback();
     }
   };
 
@@ -264,7 +270,9 @@ export function MobileShareSheet({
       await navigator.clipboard.writeText(caption);
       showStatus("Caption and link copied.");
     } catch {
-      showStatus("Could not copy automatically — hold link to copy.");
+      setManualCopyValue(caption);
+      setShowManualFallback(true);
+      showStatus("Select and copy the link below.");
     }
   };
 
@@ -424,15 +432,26 @@ export function MobileShareSheet({
         </div>
 
         {showManualFallback && (
-          <div className="px-3 py-2 rounded-xl bg-[var(--hc-subtle)] border border-[var(--hc-rule)] text-xs text-[var(--hc-text)] flex items-center justify-between gap-2">
-            <span>Save the image and paste your caption:</span>
-            <button
-              type="button"
-              onClick={handleSaveImage}
-              className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--hc-accent)] text-white shrink-0 cursor-pointer"
-            >
-              Save PNG
-            </button>
+          <div className="p-3 rounded-xl bg-[var(--hc-subtle)] border border-[var(--hc-rule)] text-xs text-[var(--hc-text)] space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-medium">Hold to select &amp; copy link:</span>
+              <button
+                type="button"
+                onClick={handleSaveImage}
+                className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-[var(--hc-accent)] text-white shrink-0 cursor-pointer"
+              >
+                Save PNG
+              </button>
+            </div>
+            <input
+              type="text"
+              readOnly
+              value={manualCopyValue || buildNativeLinkSharePayload(story).url}
+              onFocus={(e) => e.currentTarget.select()}
+              onClick={(e) => e.currentTarget.select()}
+              aria-label="Share link to copy manually"
+              className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--hc-rule)] bg-[var(--hc-surface)] text-xs font-mono-num text-[var(--hc-text)] select-all outline-none focus:border-[var(--hc-accent)]"
+            />
           </div>
         )}
 

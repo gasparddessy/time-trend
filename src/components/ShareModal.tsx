@@ -201,9 +201,9 @@ export function ShareModal({
     if (next !== "x" && next !== "linkedin") {
       setDraftMode("post");
     }
-    // Phase 9: Light card theme as default for LinkedIn shares; Dark default elsewhere
-    if (!themeManuallyChosen) {
-      onChangeTheme(next === "linkedin" ? "light" : "dark");
+    // Keep calm light editorial card theme by default unless user switches it
+    if (!themeManuallyChosen && story.theme !== "light") {
+      onChangeTheme("light");
     }
   };
 
@@ -537,25 +537,25 @@ export function ShareModal({
 
   const primaryBtnStyles =
     platform === "x"
-      ? "bg-slate-100 hover:bg-white text-slate-950"
+      ? "bg-[var(--hc-text)] hover:opacity-90 text-[var(--hc-bg)]"
       : platform === "linkedin"
         ? "bg-[#0a66c2] hover:bg-[#004182] text-white"
         : platform === "threads"
-          ? "bg-slate-800 hover:bg-slate-700 text-white border border-slate-600"
+          ? "bg-[var(--hc-surface)] hover:bg-[var(--hc-subtle)] text-[var(--hc-text)] border border-[var(--hc-text)]"
           : "bg-gradient-to-r from-[#833ab4] via-[#fd1d1d] to-[#fcb045] hover:opacity-95 text-white";
 
   const primaryBtnLabel =
     platform === "x"
-      ? "Share on X"
+      ? "Post on X"
       : platform === "linkedin"
-        ? "Share on LinkedIn"
+        ? "Post on LinkedIn"
         : platform === "threads"
-          ? "Share on Threads"
-          : "Share on Instagram";
+          ? "Post on Threads"
+          : "Post on Instagram";
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-slate-950/80 backdrop-blur-[3px]"
+      className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-black/45 backdrop-blur-[2px]"
       role="dialog"
       aria-modal="true"
       aria-labelledby="share-modal-title"
@@ -563,11 +563,11 @@ export function ShareModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-5xl bg-[#0F172A] rounded-2xl shadow-2xl border border-slate-800 overflow-hidden flex flex-col max-h-[94vh]">
+      <div className="w-full max-w-5xl bg-[var(--hc-surface)] text-[var(--hc-text)] rounded-2xl shadow-2xl border border-[var(--hc-rule)] overflow-hidden flex flex-col max-h-[94vh]">
         {/* Studio Header */}
-        <div className="px-4 sm:px-5 py-3 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2.5 bg-[#0B1221]">
+        <div className="px-4 sm:px-5 py-3 border-b border-[var(--hc-rule)] flex flex-wrap items-center justify-between gap-2.5 bg-[var(--hc-subtle)]">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-xl bg-sky-400/15 border border-sky-400/30 text-sky-400 flex items-center justify-center shrink-0">
+            <div className="w-8 h-8 rounded-xl bg-[var(--hc-accent)]/10 border border-[var(--hc-accent)]/25 text-[var(--hc-accent)] flex items-center justify-center shrink-0">
               <svg
                 width="15"
                 height="15"
@@ -590,14 +590,14 @@ export function ShareModal({
               <div className="flex items-center gap-2">
                 <h3
                   id="share-modal-title"
-                  className="text-base font-bold text-slate-50 leading-tight"
+                  className="text-base font-bold text-[var(--hc-text)] leading-tight"
                 >
                   Share Studio
                 </h3>
               </div>
-              <p className="text-xs text-slate-400 truncate">
+              <p className="text-xs text-[var(--hc-text-secondary)] truncate">
                 Native {spec.width}×{spec.height} ·{" "}
-                <span className="font-mono-num text-sky-400">
+                <span className="font-mono-num text-[var(--hc-accent)]">
                   {APP_DISPLAY_DOMAIN}/s/{story.id}
                 </span>
               </p>
@@ -607,7 +607,7 @@ export function ShareModal({
           <div className="flex items-center gap-2">
             {/* Platform Switcher */}
             <div
-              className="inline-flex p-0.5 rounded-xl bg-[#070C18] border border-slate-800"
+              className="inline-flex p-0.5 rounded-xl bg-[var(--hc-surface)] border border-[var(--hc-rule)]"
               role="tablist"
               aria-label="Choose social platform"
             >
@@ -622,8 +622,8 @@ export function ShareModal({
                     onClick={() => handleSelectPlatform(item.id)}
                     className={
                       active
-                        ? "ui-btn inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-white shadow-xs cursor-pointer"
-                        : "ui-btn inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-slate-100 cursor-pointer"
+                        ? "ui-btn inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--hc-text)] text-[var(--hc-bg)] cursor-pointer"
+                        : "ui-btn inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-medium text-[var(--hc-text-secondary)] hover:text-[var(--hc-text)] cursor-pointer"
                     }
                   >
                     <PlatformIcon platform={item.id} />
@@ -636,7 +636,7 @@ export function ShareModal({
             <button
               type="button"
               onClick={onClose}
-              className="ui-btn p-1.5 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800 cursor-pointer"
+              className="ui-btn p-1.5 rounded-lg text-[var(--hc-text-secondary)] hover:text-[var(--hc-text)] hover:bg-[var(--hc-surface)] cursor-pointer"
               aria-label="Close share studio"
             >
               <svg
@@ -660,7 +660,7 @@ export function ShareModal({
           <div className="lg:col-span-7 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div
-                className="inline-flex p-0.5 rounded-lg bg-[#070C18] border border-slate-800 gap-0.5"
+                className="inline-flex p-0.5 rounded-lg bg-[var(--hc-subtle)] border border-[var(--hc-rule)] gap-0.5"
                 role="group"
                 aria-label="Choose card format"
               >
@@ -675,8 +675,8 @@ export function ShareModal({
                       onClick={() => setFormat(fmt)}
                       className={
                         active
-                          ? "px-2 py-1 rounded-md text-[11px] font-semibold bg-sky-400 text-slate-950 cursor-pointer"
-                          : "px-2 py-1 rounded-md text-[11px] font-medium text-slate-400 hover:text-slate-100 cursor-pointer"
+                          ? "px-2 py-1 rounded-md text-[11px] font-semibold bg-[var(--hc-text)] text-[var(--hc-bg)] cursor-pointer"
+                          : "px-2 py-1 rounded-md text-[11px] font-medium text-[var(--hc-text-secondary)] hover:text-[var(--hc-text)] cursor-pointer"
                       }
                     >
                       {s.shortLabel}
@@ -693,8 +693,8 @@ export function ShareModal({
                 }}
                 className={
                   isAutoFit
-                    ? "ui-btn inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 hover:bg-emerald-500/25 cursor-pointer"
-                    : "ui-btn inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-amber-500/15 border border-amber-400/35 text-amber-300 hover:bg-amber-500/25 cursor-pointer"
+                    ? "ui-btn inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-[#1F7A4D]/10 border border-[#1F7A4D]/30 text-[#1F7A4D] hover:bg-[#1F7A4D]/15 cursor-pointer"
+                    : "ui-btn inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-amber-50 border border-amber-300 text-amber-800 hover:bg-amber-100 cursor-pointer"
                 }
                 title="Automatically optimize time window, compression, scales, and vertical alignment for this card format"
               >
@@ -703,12 +703,12 @@ export function ShareModal({
             </div>
 
             {readability.score < 75 && readability.warnings.length > 0 && (
-              <div className="px-3 py-1.5 rounded-xl bg-amber-500/10 border border-amber-400/30 text-amber-200 text-[11px] flex items-center justify-between gap-2">
+              <div className="px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-[11px] flex items-center justify-between gap-2">
                 <span>{readability.warnings[0]}</span>
                 <button
                   type="button"
                   onClick={() => onApplyAutoFit(format)}
-                  className="text-amber-300 font-semibold underline shrink-0 cursor-pointer"
+                  className="text-amber-900 font-semibold underline shrink-0 cursor-pointer"
                 >
                   Fix automatically
                 </button>
@@ -729,30 +729,13 @@ export function ShareModal({
                 type="button"
                 disabled={!imageBlob}
                 onClick={handleCopyImage}
-                className="ui-btn inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium bg-slate-900 border border-slate-700 text-slate-200 hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
+                className="ui-btn inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium bg-[var(--hc-subtle)] border border-[var(--hc-rule)] text-[var(--hc-text)] hover:border-[var(--hc-text)] disabled:opacity-40 cursor-pointer"
               >
                 <span>Copy Image</span>
               </button>
 
-              <button
-                type="button"
-                disabled={!imageBlob}
-                onClick={handleDownloadPng}
-                className="ui-btn inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium bg-slate-900 border border-slate-700 text-slate-200 hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
-              >
-                <span>Download PNG</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleCopyLink}
-                className="ui-btn inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium bg-sky-500/15 border border-sky-400/30 text-sky-300 hover:bg-sky-500/25 cursor-pointer"
-              >
-                <span>Copy Story Link</span>
-              </button>
-
               {videoSupported && (
-                <div className="inline-flex items-center rounded-xl border border-rose-400/35 bg-rose-500/10 overflow-hidden">
+                <div className="inline-flex items-center rounded-xl border border-[var(--hc-accent)]/35 bg-[var(--hc-accent)]/8 overflow-hidden">
                   <button
                     type="button"
                     onClick={() =>
@@ -760,7 +743,7 @@ export function ShareModal({
                         s === "reveal" ? "powers_zoom" : "reveal"
                       )
                     }
-                    className="px-2 py-1.5 text-[10px] font-semibold text-rose-300 border-r border-rose-400/25 hover:bg-rose-500/20 cursor-pointer"
+                    className="px-2 py-1.5 text-[10px] font-semibold text-[var(--hc-accent)] border-r border-[var(--hc-accent)]/25 hover:bg-[var(--hc-accent)]/15 cursor-pointer"
                     title="Switch 9:16 video style between Normal→Log Reveal and Powers-of-Time Zoom"
                   >
                     {videoStyle === "powers_zoom" ? "Time Zoom" : "Reveal"}
@@ -769,7 +752,7 @@ export function ShareModal({
                     type="button"
                     disabled={videoExportProgress !== null || activeTrends.length === 0}
                     onClick={() => void handleExportRevealVideo()}
-                    className="ui-btn inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-rose-100 hover:bg-rose-500/20 disabled:opacity-60 cursor-pointer"
+                    className="ui-btn inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-[var(--hc-accent)] hover:bg-[var(--hc-accent)]/15 disabled:opacity-60 cursor-pointer"
                     title="Record a 6.5s 9:16 video in your browser"
                   >
                     <span>
@@ -784,7 +767,7 @@ export function ShareModal({
               <button
                 type="button"
                 onClick={() => void handleCopyEmbed()}
-                className="ui-btn inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium bg-slate-900 border border-slate-700 text-slate-300 hover:bg-slate-800 hover:text-white cursor-pointer"
+                className="ui-btn inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium bg-[var(--hc-subtle)] border border-[var(--hc-rule)] text-[var(--hc-text-secondary)] hover:text-[var(--hc-text)] hover:border-[var(--hc-text)] cursor-pointer"
                 title="Copy responsive HTML <iframe> embed code for Substack, Notion, or blogs"
               >
                 <span>&lt;/&gt; Copy Embed</span>
@@ -792,11 +775,30 @@ export function ShareModal({
             </div>
           </div>
 
-          {/* Right: Studio Tabs (Post & Copy vs Customize Card) + Primary Share CTA */}
+          {/* Right: Primary Send link / Save image CTAs + Studio Tabs */}
           <div className="lg:col-span-5 flex flex-col gap-3">
+            {/* WP8: Lead with Send link & Save image matching MobileShareSheet */}
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => void handleCopyLink()}
+                className="ui-btn min-h-[44px] px-3 py-2.5 rounded-xl bg-[var(--hc-accent)] hover:opacity-95 text-white text-sm font-semibold inline-flex items-center justify-center cursor-pointer"
+              >
+                Send link
+              </button>
+              <button
+                type="button"
+                disabled={!imageBlob}
+                onClick={handleDownloadPng}
+                className="ui-btn min-h-[44px] px-3 py-2.5 rounded-xl border border-[var(--hc-text)] bg-[var(--hc-surface)] text-[var(--hc-text)] hover:bg-[var(--hc-subtle)] disabled:opacity-40 text-sm font-semibold inline-flex items-center justify-center cursor-pointer"
+              >
+                Save image
+              </button>
+            </div>
+
             {/* Compact Mode Tabs */}
             <div
-              className="grid grid-cols-2 p-0.5 rounded-xl bg-[#070C18] border border-slate-800"
+              className="grid grid-cols-2 p-0.5 rounded-xl bg-[var(--hc-subtle)] border border-[var(--hc-rule)]"
               role="tablist"
               aria-label="Share studio panels"
             >
@@ -807,8 +809,8 @@ export function ShareModal({
                 onClick={() => setStudioTab("post")}
                 className={
                   studioTab === "post"
-                    ? "ui-btn py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-white cursor-pointer"
-                    : "ui-btn py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-slate-100 cursor-pointer"
+                    ? "ui-btn py-1.5 rounded-lg text-xs font-semibold bg-[var(--hc-surface)] text-[var(--hc-text)] shadow-xs cursor-pointer"
+                    : "ui-btn py-1.5 rounded-lg text-xs font-medium text-[var(--hc-text-secondary)] hover:text-[var(--hc-text)] cursor-pointer"
                 }
               >
                 Copy &amp; Post
@@ -820,8 +822,8 @@ export function ShareModal({
                 onClick={() => setStudioTab("customize")}
                 className={
                   studioTab === "customize"
-                    ? "ui-btn py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-white cursor-pointer"
-                    : "ui-btn py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-slate-100 cursor-pointer"
+                    ? "ui-btn py-1.5 rounded-lg text-xs font-semibold bg-[var(--hc-surface)] text-[var(--hc-text)] shadow-xs cursor-pointer"
+                    : "ui-btn py-1.5 rounded-lg text-xs font-medium text-[var(--hc-text-secondary)] hover:text-[var(--hc-text)] cursor-pointer"
                 }
               >
                 Customize Card
@@ -831,14 +833,14 @@ export function ShareModal({
             {studioTab === "post" ? (
               <>
                 {/* Inline Hook & Headline Editor + Suggest with AI */}
-                <div className="p-3 rounded-xl bg-[#080E1E] border border-slate-800 space-y-2">
+                <div className="p-3 rounded-xl bg-[var(--hc-subtle)] border border-[var(--hc-rule)] space-y-2">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--hc-text-secondary)]">
                       Card Title &amp; Hook
                     </span>
                     <div className="flex items-center gap-1.5">
                       {aiBadge && (
-                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-400/25">
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#1F7A4D]/10 text-[#1F7A4D] border border-[#1F7A4D]/25">
                           {aiBadge}
                         </span>
                       )}
@@ -846,7 +848,7 @@ export function ShareModal({
                         type="button"
                         disabled={aiSuggesting || activeTrends.length === 0}
                         onClick={() => void handleSuggestWithAi()}
-                        className="ui-btn inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-semibold bg-indigo-500/20 border border-indigo-400/35 text-indigo-200 hover:bg-indigo-500/30 disabled:opacity-50 cursor-pointer"
+                        className="ui-btn inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-semibold bg-[var(--hc-surface)] border border-[var(--hc-rule)] text-[var(--hc-accent)] hover:border-[var(--hc-accent)] disabled:opacity-50 cursor-pointer"
                       >
                         <span>
                           {aiSuggesting ? "Writing…" : "✨ Suggest with AI"}
@@ -855,7 +857,7 @@ export function ShareModal({
                     </div>
                   </div>
 
-                  {/* Phase 9: 3 Hook Style A/B Selector (Shocking | Optimistic | Contrarian) */}
+                  {/* 3 Hook Style A/B Selector */}
                   <div className="flex items-center gap-1">
                     {(["shocking", "optimistic", "contrarian"] as const).map(
                       (style) => (
@@ -865,8 +867,8 @@ export function ShareModal({
                           onClick={() => handleSelectHookStyle(style)}
                           className={
                             hookStyle === style
-                              ? "px-2 py-0.5 rounded-md text-[10px] font-semibold bg-sky-400/20 border border-sky-400/40 text-sky-200 capitalize cursor-pointer"
-                              : "px-2 py-0.5 rounded-md text-[10px] font-medium bg-[#0B1221] border border-slate-800 text-slate-400 hover:text-white capitalize cursor-pointer"
+                              ? "px-2 py-0.5 rounded-md text-[10px] font-semibold bg-[var(--hc-accent)]/10 border border-[var(--hc-accent)] text-[var(--hc-accent)] capitalize cursor-pointer"
+                              : "px-2 py-0.5 rounded-md text-[10px] font-medium bg-[var(--hc-surface)] border border-[var(--hc-rule)] text-[var(--hc-text-secondary)] hover:text-[var(--hc-text)] capitalize cursor-pointer"
                           }
                         >
                           {style}
@@ -879,15 +881,15 @@ export function ShareModal({
                     <div className="flex items-center justify-between mb-0.5">
                       <label
                         htmlFor="studio-hook-input"
-                        className="text-[10px] font-medium text-slate-500"
+                        className="text-[10px] font-medium text-[var(--hc-text-secondary)]"
                       >
                         Hook (top of card)
                       </label>
                       <span
                         className={`text-[10px] font-mono-num ${
                           story.hook.length > 90
-                            ? "text-amber-400 font-semibold"
-                            : "text-slate-500"
+                            ? "text-amber-700 font-semibold"
+                            : "text-[var(--hc-text-secondary)]"
                         }`}
                       >
                         {story.hook.length}/90
@@ -899,14 +901,14 @@ export function ShareModal({
                       value={story.hook}
                       maxLength={120}
                       onChange={(e) => onChangeHook(e.target.value)}
-                      className="w-full rounded-lg border border-slate-800 bg-[#0B1221] focus:border-sky-400 outline-none px-2.5 py-1.5 text-xs font-medium text-slate-100"
+                      className="w-full rounded-lg border border-[var(--hc-rule)] bg-[var(--hc-surface)] focus:border-[var(--hc-accent)] outline-none px-2.5 py-1.5 text-xs font-medium text-[var(--hc-text)]"
                     />
                   </div>
 
                   <div>
                     <label
                       htmlFor="studio-headline-input"
-                      className="block text-[10px] font-medium text-slate-500 mb-0.5"
+                      className="block text-[10px] font-medium text-[var(--hc-text-secondary)] mb-0.5"
                     >
                       Subtitle (verified fact)
                     </label>
@@ -916,7 +918,7 @@ export function ShareModal({
                       value={story.headline}
                       maxLength={140}
                       onChange={(e) => onChangeHeadline(e.target.value)}
-                      className="w-full rounded-lg border border-slate-800 bg-[#0B1221] focus:border-sky-400 outline-none px-2.5 py-1.5 text-xs text-slate-200"
+                      className="w-full rounded-lg border border-[var(--hc-rule)] bg-[var(--hc-surface)] focus:border-[var(--hc-accent)] outline-none px-2.5 py-1.5 text-xs text-[var(--hc-text)]"
                     />
                   </div>
                 </div>
@@ -927,19 +929,19 @@ export function ShareModal({
                     <div className="flex items-center gap-2">
                       <label
                         htmlFor="share-draft-textarea"
-                        className="text-[11px] font-semibold uppercase tracking-wider text-slate-400"
+                        className="text-[11px] font-semibold uppercase tracking-wider text-[var(--hc-text-secondary)]"
                       >
                         {draftMode === "poll" ? "Poll Draft" : "Post Draft"}
                       </label>
                       {(platform === "x" || platform === "linkedin") && (
-                        <div className="inline-flex p-0.5 rounded-md bg-[#070C18] border border-slate-800">
+                        <div className="inline-flex p-0.5 rounded-md bg-[var(--hc-subtle)] border border-[var(--hc-rule)]">
                           <button
                             type="button"
                             onClick={() => setDraftMode("post")}
                             className={
                               draftMode === "post"
-                                ? "px-1.5 py-0.5 rounded text-[10px] font-semibold bg-slate-800 text-white cursor-pointer"
-                                : "px-1.5 py-0.5 rounded text-[10px] text-slate-400 hover:text-white cursor-pointer"
+                                ? "px-1.5 py-0.5 rounded text-[10px] font-semibold bg-[var(--hc-surface)] text-[var(--hc-text)] shadow-xs cursor-pointer"
+                                : "px-1.5 py-0.5 rounded text-[10px] text-[var(--hc-text-secondary)] hover:text-[var(--hc-text)] cursor-pointer"
                             }
                           >
                             Post
@@ -949,8 +951,8 @@ export function ShareModal({
                             onClick={() => setDraftMode("poll")}
                             className={
                               draftMode === "poll"
-                                ? "px-1.5 py-0.5 rounded text-[10px] font-semibold bg-sky-400 text-slate-950 cursor-pointer"
-                                : "px-1.5 py-0.5 rounded text-[10px] text-slate-400 hover:text-white cursor-pointer"
+                                ? "px-1.5 py-0.5 rounded text-[10px] font-semibold bg-[var(--hc-text)] text-[var(--hc-bg)] cursor-pointer"
+                                : "px-1.5 py-0.5 rounded text-[10px] text-[var(--hc-text-secondary)] hover:text-[var(--hc-text)] cursor-pointer"
                             }
                           >
                             Poll
@@ -974,7 +976,7 @@ export function ShareModal({
                             );
                             setIsEdited(false);
                           }}
-                          className="text-[11px] text-sky-400 hover:underline cursor-pointer"
+                          className="text-[11px] text-[var(--hc-accent)] hover:underline cursor-pointer"
                         >
                           Reset
                         </button>
@@ -982,8 +984,8 @@ export function ShareModal({
                       <span
                         className={
                           xOverLimit
-                            ? "text-[11px] font-mono-num font-semibold text-rose-400"
-                            : "text-[11px] font-mono-num text-slate-500"
+                            ? "text-[11px] font-mono-num font-semibold text-rose-600"
+                            : "text-[11px] font-mono-num text-[var(--hc-text-secondary)]"
                         }
                       >
                         {platform === "x" || platform === "threads"
@@ -1001,29 +1003,29 @@ export function ShareModal({
                       setDraftText(e.target.value);
                       setIsEdited(true);
                     }}
-                    className="w-full rounded-xl border border-slate-800 bg-[#080E1E] focus:bg-[#0B1221] focus:border-sky-400 focus:ring-2 focus:ring-sky-400/20 outline-none p-2.5 text-xs text-slate-100 leading-relaxed resize-none"
+                    className="w-full rounded-xl border border-[var(--hc-rule)] bg-[var(--hc-surface)] focus:border-[var(--hc-accent)] outline-none p-2.5 text-xs text-[var(--hc-text)] leading-relaxed resize-none"
                   />
                 </div>
 
                 {platform === "linkedin" && (
-                  <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer select-none">
+                  <label className="flex items-center gap-2 text-xs text-[var(--hc-text-secondary)] cursor-pointer select-none">
                     <input
                       type="checkbox"
                       checked={linkInFirstComment}
                       onChange={(e) => setLinkInFirstComment(e.target.checked)}
-                      className="rounded border-slate-700 bg-slate-900 accent-sky-400"
+                      className="rounded border-[var(--hc-rule)] accent-[var(--hc-accent)]"
                     />
                     <span>Move link to first comment (better LinkedIn reach)</span>
                   </label>
                 )}
 
-                {(platform === "x" || platform === "threads") && (
-                  <label className="flex items-center gap-2 text-xs text-slate-400 cursor-pointer select-none">
+                {story.presetId && (platform === "x" || platform === "threads") && (
+                  <label className="flex items-center gap-2 text-xs text-[var(--hc-text-secondary)] cursor-pointer select-none">
                     <input
                       type="checkbox"
                       checked={includeViaCredit}
                       onChange={(e) => setIncludeViaCredit(e.target.checked)}
-                      className="rounded border-slate-700 bg-slate-900 accent-sky-400"
+                      className="rounded border-[var(--hc-rule)] accent-[var(--hc-accent)]"
                     />
                     <span>Include &ldquo;via @GaspardBelgium&rdquo; credit line</span>
                   </label>
@@ -1033,7 +1035,7 @@ export function ShareModal({
                   <button
                     type="button"
                     onClick={handleCopyDraft}
-                    className="ui-btn flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium bg-slate-800/90 hover:bg-slate-800 text-slate-200 cursor-pointer"
+                    className="ui-btn flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium bg-[var(--hc-subtle)] border border-[var(--hc-rule)] hover:border-[var(--hc-text)] text-[var(--hc-text)] cursor-pointer"
                   >
                     <span>
                       {draftMode === "poll" ? "Copy Poll" : "Copy Draft Post"}
@@ -1051,7 +1053,7 @@ export function ShareModal({
                         });
                         flashFeedback("Copied answer reply with chart link!");
                       }}
-                      className="ui-btn px-3 py-1.5 rounded-xl text-xs font-semibold bg-sky-500/15 border border-sky-400/35 text-sky-300 hover:bg-sky-500/25 cursor-pointer"
+                      className="ui-btn px-3 py-1.5 rounded-xl text-xs font-semibold bg-[var(--hc-accent)]/10 border border-[var(--hc-accent)]/35 text-[var(--hc-accent)] hover:bg-[var(--hc-accent)]/15 cursor-pointer"
                     >
                       Copy Answer Reply
                     </button>
@@ -1060,14 +1062,14 @@ export function ShareModal({
               </>
             ) : (
               /* Customize Card Studio Controls */
-              <div className="p-3.5 rounded-xl bg-[#080E1E] border border-slate-800 space-y-3.5">
+              <div className="p-3.5 rounded-xl bg-[var(--hc-subtle)] border border-[var(--hc-rule)] space-y-3.5">
                 {/* Compression Slider */}
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-semibold text-slate-300">
+                    <span className="text-[11px] font-semibold text-[var(--hc-text)]">
                       More room for recent years
                     </span>
-                    <span className="text-[11px] font-mono-num text-sky-400 font-semibold">
+                    <span className="text-[11px] font-mono-num text-[var(--hc-accent)] font-semibold">
                       p = {story.p.toFixed(2)}
                     </span>
                   </div>
@@ -1078,10 +1080,10 @@ export function ShareModal({
                     step={0.01}
                     value={story.p}
                     onChange={(e) => onChangeP(parseFloat(e.target.value))}
-                    className="w-full h-1.5 bg-slate-800 rounded-lg cursor-pointer"
+                    className="w-full h-1.5 bg-[var(--hc-rule)] accent-[var(--hc-accent)] rounded-lg cursor-pointer"
                     aria-label="Timeline compression for recent years"
                   />
-                  <div className="flex justify-between text-[10px] text-slate-500">
+                  <div className="flex justify-between text-[10px] text-[var(--hc-text-secondary)]">
                     <span>More recent space</span>
                     <span>Standard log</span>
                   </div>
@@ -1089,10 +1091,10 @@ export function ShareModal({
 
                 {/* Y-Scale Mode */}
                 <div className="space-y-1.5">
-                  <span className="text-[11px] font-semibold text-slate-300">
+                  <span className="text-[11px] font-semibold text-[var(--hc-text)]">
                     Y-Axis Comparison
                   </span>
-                  <div className="grid grid-cols-3 gap-1 p-0.5 rounded-lg bg-[#070C18] border border-slate-800">
+                  <div className="grid grid-cols-3 gap-1 p-0.5 rounded-lg bg-[var(--hc-surface)] border border-[var(--hc-rule)]">
                     {STUDIO_Y_MODES.map((m) => (
                       <button
                         key={m.id}
@@ -1100,8 +1102,8 @@ export function ShareModal({
                         onClick={() => onChangeYMode(m.id)}
                         className={
                           story.yMode === m.id
-                            ? "py-1 rounded-md text-[11px] font-semibold bg-slate-800 text-white cursor-pointer"
-                            : "py-1 rounded-md text-[11px] font-medium text-slate-400 hover:text-slate-100 cursor-pointer"
+                            ? "py-1 rounded-md text-[11px] font-semibold bg-[var(--hc-text)] text-[var(--hc-bg)] cursor-pointer"
+                            : "py-1 rounded-md text-[11px] font-medium text-[var(--hc-text-secondary)] hover:text-[var(--hc-text)] cursor-pointer"
                         }
                       >
                         {m.label}
@@ -1114,10 +1116,10 @@ export function ShareModal({
                 {story.yMode === "multi" && activeTrends.length > 0 && (
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between">
-                      <span className="text-[11px] font-semibold text-slate-300">
+                      <span className="text-[11px] font-semibold text-[var(--hc-text)]">
                         Visible Scales &amp; Curve Position
                       </span>
-                      <span className="text-[10px] text-slate-500">
+                      <span className="text-[10px] text-[var(--hc-text-secondary)]">
                         1:1 fair decades
                       </span>
                     </div>
@@ -1128,14 +1130,14 @@ export function ShareModal({
                         return (
                           <div
                             key={t.id}
-                            className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-[#0B1221] border border-slate-800"
+                            className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-[var(--hc-surface)] border border-[var(--hc-rule)]"
                           >
                             <div className="flex items-center gap-1.5 min-w-0">
                               <span
                                 className="w-2 h-2 rounded-full shrink-0"
                                 style={{ backgroundColor: t.color }}
                               />
-                              <span className="text-xs text-slate-200 truncate">
+                              <span className="text-xs text-[var(--hc-text)] truncate">
                                 {t.name}
                               </span>
                             </div>
@@ -1146,8 +1148,8 @@ export function ShareModal({
                                 onClick={() => onTogglePinScale(t.id)}
                                 className={
                                   isPinned
-                                    ? "px-1.5 py-0.5 rounded text-[10px] font-mono-num font-bold text-slate-950 cursor-pointer"
-                                    : "px-1.5 py-0.5 rounded text-[10px] font-mono-num bg-slate-800 text-slate-400 hover:text-white cursor-pointer"
+                                    ? "px-1.5 py-0.5 rounded text-[10px] font-mono-num font-bold text-white cursor-pointer"
+                                    : "px-1.5 py-0.5 rounded text-[10px] font-mono-num bg-[var(--hc-subtle)] border border-[var(--hc-rule)] text-[var(--hc-text-secondary)] hover:text-[var(--hc-text)] cursor-pointer"
                                 }
                                 style={
                                   isPinned ? { backgroundColor: t.color } : undefined
@@ -1157,17 +1159,17 @@ export function ShareModal({
                                 {isPinned ? "Axis ON" : "Axis"}
                               </button>
                               {activeTrends.length >= 2 && (
-                                <div className="inline-flex items-center rounded bg-slate-900 border border-slate-700 overflow-hidden">
+                                <div className="inline-flex items-center rounded bg-[var(--hc-subtle)] border border-[var(--hc-rule)] overflow-hidden">
                                   <button
                                     type="button"
                                     onClick={() => onShiftTrendOffset(t.id, 1)}
-                                    className="px-1.5 py-0.5 text-[10px] text-slate-300 hover:bg-slate-800 hover:text-white cursor-pointer"
+                                    className="px-1.5 py-0.5 text-[10px] text-[var(--hc-text)] hover:bg-[var(--hc-surface)] cursor-pointer"
                                     title="Shift curve up by 1 whole decade (10×)"
                                     aria-label={`Shift ${t.name} up one decade`}
                                   >
                                     ▲
                                   </button>
-                                  <span className="px-1 text-[10px] font-mono-num text-slate-400">
+                                  <span className="px-1 text-[10px] font-mono-num text-[var(--hc-text-secondary)]">
                                     {offset === 0
                                       ? "0"
                                       : `${offset > 0 ? "+" : ""}${offset}`}
@@ -1175,7 +1177,7 @@ export function ShareModal({
                                   <button
                                     type="button"
                                     onClick={() => onShiftTrendOffset(t.id, -1)}
-                                    className="px-1.5 py-0.5 text-[10px] text-slate-300 hover:bg-slate-800 hover:text-white cursor-pointer"
+                                    className="px-1.5 py-0.5 text-[10px] text-[var(--hc-text)] hover:bg-[var(--hc-surface)] cursor-pointer"
                                     title="Shift curve down by 1 whole decade (10×)"
                                     aria-label={`Shift ${t.name} down one decade`}
                                   >
@@ -1192,13 +1194,13 @@ export function ShareModal({
                 )}
 
                 {/* Theme & Credit Toggles */}
-                <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-800">
+                <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[var(--hc-rule)]">
                   <div className="space-y-1">
-                    <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--hc-text-secondary)]">
                       Card Theme
                     </span>
-                    <div className="grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-[#070C18] border border-slate-800">
-                      {(["dark", "light"] as const).map((t) => (
+                    <div className="grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-[var(--hc-surface)] border border-[var(--hc-rule)]">
+                      {(["light", "dark"] as const).map((t) => (
                         <button
                           key={t}
                           type="button"
@@ -1208,8 +1210,8 @@ export function ShareModal({
                           }}
                           className={
                             story.theme === t
-                              ? "py-1 rounded-md text-[11px] font-semibold bg-sky-400 text-slate-950 capitalize cursor-pointer"
-                              : "py-1 rounded-md text-[11px] font-medium text-slate-400 hover:text-white capitalize cursor-pointer"
+                              ? "py-1 rounded-md text-[11px] font-semibold bg-[var(--hc-text)] text-[var(--hc-bg)] capitalize cursor-pointer"
+                              : "py-1 rounded-md text-[11px] font-medium text-[var(--hc-text-secondary)] hover:text-[var(--hc-text)] capitalize cursor-pointer"
                           }
                         >
                           {t}
@@ -1219,17 +1221,17 @@ export function ShareModal({
                   </div>
 
                   <div className="space-y-1">
-                    <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--hc-text-secondary)]">
                       Author Credit
                     </span>
-                    <div className="grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-[#070C18] border border-slate-800">
+                    <div className="grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-[var(--hc-surface)] border border-[var(--hc-rule)]">
                       <button
                         type="button"
                         onClick={() => onChangeShowCredit(true)}
                         className={
                           story.showCredit
-                            ? "py-1 rounded-md text-[11px] font-semibold bg-sky-400 text-slate-950 cursor-pointer"
-                            : "py-1 rounded-md text-[11px] font-medium text-slate-400 hover:text-white cursor-pointer"
+                            ? "py-1 rounded-md text-[11px] font-semibold bg-[var(--hc-text)] text-[var(--hc-bg)] cursor-pointer"
+                            : "py-1 rounded-md text-[11px] font-medium text-[var(--hc-text-secondary)] hover:text-[var(--hc-text)] cursor-pointer"
                         }
                       >
                         On
@@ -1239,8 +1241,8 @@ export function ShareModal({
                         onClick={() => onChangeShowCredit(false)}
                         className={
                           !story.showCredit
-                            ? "py-1 rounded-md text-[11px] font-semibold bg-sky-400 text-slate-950 cursor-pointer"
-                            : "py-1 rounded-md text-[11px] font-medium text-slate-400 hover:text-white cursor-pointer"
+                            ? "py-1 rounded-md text-[11px] font-semibold bg-[var(--hc-text)] text-[var(--hc-bg)] cursor-pointer"
+                            : "py-1 rounded-md text-[11px] font-medium text-[var(--hc-text-secondary)] hover:text-[var(--hc-text)] cursor-pointer"
                         }
                       >
                         Off
@@ -1251,13 +1253,13 @@ export function ShareModal({
               </div>
             )}
 
-            {/* Primary Share CTA (Desktop inline; mobile gets sticky footer bar below!) */}
-            <div className="hidden lg:block pt-1 border-t border-slate-800 space-y-2">
+            {/* Secondary Platform Helper CTA (X / LinkedIn / Instagram / Threads) */}
+            <div className="hidden lg:block pt-1 border-t border-[var(--hc-rule)] space-y-2">
               <button
                 type="button"
                 disabled={!imageBlob}
                 onClick={handleSharePrimary}
-                className={`ui-btn w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl text-sm font-bold shadow-md disabled:opacity-50 cursor-pointer ${primaryBtnStyles}`}
+                className={`ui-btn w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold disabled:opacity-50 cursor-pointer ${primaryBtnStyles}`}
               >
                 <PlatformIcon platform={platform} />
                 <span>{primaryBtnLabel}</span>
@@ -1267,17 +1269,17 @@ export function ShareModal({
             {feedback && (
               <div
                 role="status"
-                className="px-3 py-2 rounded-xl bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 text-xs font-medium space-y-1"
+                className="px-3 py-2 rounded-xl bg-[#1F7A4D]/10 border border-[#1F7A4D]/30 text-[#1F7A4D] text-xs font-medium space-y-1"
               >
                 <div>{feedback}</div>
-                {showFollowToast && (
-                  <div className="text-[11px] text-slate-300 pt-1 border-t border-emerald-400/20">
+                {showFollowToast && story.presetId && (
+                  <div className="text-[11px] text-[var(--hc-text-secondary)] pt-1 border-t border-[#1F7A4D]/20">
                     Thanks!{" "}
                     <a
                       href="https://x.com/GaspardBelgium?utm_source=hucurve"
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="text-sky-400 hover:underline font-semibold"
+                      className="text-[var(--hc-accent)] hover:underline font-semibold"
                     >
                       Follow @GaspardBelgium for new curves ↗
                     </a>
@@ -1288,16 +1290,22 @@ export function ShareModal({
           </div>
         </div>
 
-        {/* Sticky Bottom Share Bar on Phones/Tablets (<1024px) so primary CTA is always 1 tap away */}
-        <div className="lg:hidden px-4 py-3 border-t border-slate-800 bg-[#0B1221] flex items-center gap-2 shrink-0">
+        {/* Sticky Bottom Share Bar on Phones/Tablets (<1024px) */}
+        <div className="lg:hidden px-4 py-3 border-t border-[var(--hc-rule)] bg-[var(--hc-subtle)] flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => void handleCopyLink()}
+            className="ui-btn flex-1 px-3 py-2.5 rounded-xl text-xs font-semibold bg-[var(--hc-accent)] text-white cursor-pointer"
+          >
+            Send link
+          </button>
           <button
             type="button"
             disabled={!imageBlob}
-            onClick={handleSharePrimary}
-            className={`ui-btn flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold shadow-md disabled:opacity-50 cursor-pointer ${primaryBtnStyles}`}
+            onClick={handleDownloadPng}
+            className="ui-btn flex-1 px-3 py-2.5 rounded-xl text-xs font-semibold border border-[var(--hc-text)] bg-[var(--hc-surface)] text-[var(--hc-text)] disabled:opacity-50 cursor-pointer"
           >
-            <PlatformIcon platform={platform} />
-            <span>{primaryBtnLabel}</span>
+            Save image
           </button>
         </div>
       </div>

@@ -19,7 +19,7 @@ export function HelpModal({ open, onClose }: HelpModalProps) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-[3px]"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/45 backdrop-blur-[2px]"
       role="dialog"
       aria-modal="true"
       aria-labelledby="help-modal-title"
@@ -27,11 +27,11 @@ export function HelpModal({ open, onClose }: HelpModalProps) {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-xl bg-[#0F172A] rounded-2xl shadow-2xl border border-slate-800 overflow-hidden flex flex-col max-h-[90vh]">
+      <div className="w-full max-w-xl bg-[var(--hc-surface)] text-[var(--hc-text)] rounded-2xl shadow-2xl border border-[var(--hc-rule)] overflow-hidden flex flex-col max-h-[90vh]">
         {/* Header */}
-        <div className="px-5 py-4 border-b border-slate-800 flex items-center justify-between bg-[#0B1221]">
+        <div className="px-5 py-4 border-b border-[var(--hc-rule)] flex items-center justify-between bg-[var(--hc-subtle)]">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-xl bg-[#070C18] border border-slate-700 text-white flex items-center justify-center shrink-0">
+            <div className="w-8 h-8 rounded-xl bg-[var(--hc-surface)] border border-[var(--hc-rule)] text-[var(--hc-text)] flex items-center justify-center shrink-0">
               <svg
                 width="16"
                 height="16"
@@ -43,20 +43,20 @@ export function HelpModal({ open, onClose }: HelpModalProps) {
                 strokeLinejoin="round"
                 aria-hidden="true"
               >
-                <path d="M3 20h18" stroke="#475569" />
-                <path d="M3 20V4" stroke="#475569" />
-                <path d="M5 17c5 0 9-1 11-4s3-7 4-9" stroke="#38BDF8" />
-                <circle cx="19.5" cy="4.5" r="2.2" fill="#38BDF8" stroke="none" />
+                <path d="M3 20h18" stroke="#A3A8AF" />
+                <path d="M3 20V4" stroke="#A3A8AF" />
+                <path d="M5 17c5 0 9-1 11-4s3-7 4-9" stroke="#C2410C" />
+                <circle cx="19.5" cy="4.5" r="2.2" fill="#C2410C" stroke="none" />
               </svg>
             </div>
             <div>
               <h3
                 id="help-modal-title"
-                className="text-base font-bold text-slate-50 leading-tight"
+                className="text-base font-bold text-[var(--hc-text)] leading-tight"
               >
                 About Humanity Curve
               </h3>
-              <p className="text-xs text-slate-400">
+              <p className="text-xs text-[var(--hc-text-secondary)]">
                 2 million years of human progress, on one log scale
               </p>
             </div>
@@ -64,7 +64,7 @@ export function HelpModal({ open, onClose }: HelpModalProps) {
           <button
             type="button"
             onClick={onClose}
-            className="ui-btn p-1.5 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800 cursor-pointer"
+            className="ui-btn p-1.5 rounded-lg text-[var(--hc-text-secondary)] hover:text-[var(--hc-text)] hover:bg-[var(--hc-surface)] cursor-pointer"
             aria-label="Close help dialog"
           >
             <svg
@@ -82,20 +82,20 @@ export function HelpModal({ open, onClose }: HelpModalProps) {
         </div>
 
         {/* Body */}
-        <div className="p-5 overflow-y-auto custom-scroll space-y-4 text-xs sm:text-sm text-slate-300 leading-relaxed">
+        <div className="p-5 overflow-y-auto custom-scroll space-y-4 text-xs sm:text-sm text-[var(--hc-text-secondary)] leading-relaxed">
           {/* Why It's Cool */}
-          <div className="bg-sky-500/10 border border-sky-400/25 rounded-xl p-3.5">
-            <h4 className="text-xs font-bold uppercase tracking-wider text-sky-300 mb-1">
+          <div className="bg-[var(--hc-subtle)] border border-[var(--hc-rule)] rounded-xl p-3.5">
+            <h4 className="text-xs font-bold uppercase tracking-wider text-[var(--hc-accent)] mb-1">
               Why Humanity Curve?
             </h4>
-            <p className="text-xs sm:text-[13px] text-slate-200">
-              On normal charts, <strong className="text-white">99.9% of human history looks flat</strong>{" "}
+            <p className="text-xs sm:text-[13px] text-[var(--hc-text)]">
+              On normal charts, <strong>99.9% of human history looks flat</strong>{" "}
               and the last 100 years get crushed into a single pixel—while one
               breakthrough like nuclear power (10¹⁷ J) or modern computing (10¹⁸
               FLOPS) flattens every earlier invention to zero. Humanity Curve
               combines a{" "}
-              <strong className="text-white">non-linear reversed log timeline (2M ya → Present)</strong>{" "}
-              with <strong className="text-white">1:1 Locked Orders-of-Magnitude Y-axes</strong> so you
+              <strong>non-linear reversed log timeline (2M ya → Present)</strong>{" "}
+              with <strong>1:1 Locked Orders-of-Magnitude Y-axes</strong> so you
               can visually compare true exponential slopes across completely
               different units.
             </p>
@@ -103,18 +103,18 @@ export function HelpModal({ open, onClose }: HelpModalProps) {
 
           {/* How to Use */}
           <div className="space-y-2.5">
-            <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+            <h4 className="text-xs font-bold uppercase tracking-wider text-[var(--hc-text-secondary)]">
               How to Use
             </h4>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <div className="bg-[#0B1221] border border-slate-800 rounded-xl p-3">
-                <div className="font-semibold text-slate-100 text-xs mb-1">
+              <div className="bg-[var(--hc-subtle)] border border-[var(--hc-rule)] rounded-xl p-3">
+                <div className="font-semibold text-[var(--hc-text)] text-xs mb-1">
                   1. Toggle &amp; Pin Left Scales
                 </div>
-                <p className="text-xs text-slate-400">
+                <p className="text-xs text-[var(--hc-text-secondary)]">
                   Plot datasets from the library. Click the{" "}
-                  <span className="font-mono-num font-semibold text-slate-200">
+                  <span className="font-mono-num font-semibold text-[var(--hc-text)]">
                     Y
                   </span>{" "}
                   badge inside a plotted pill to pin up to 3 color-coded left
@@ -122,52 +122,52 @@ export function HelpModal({ open, onClose }: HelpModalProps) {
                 </p>
               </div>
 
-              <div className="bg-[#0B1221] border border-slate-800 rounded-xl p-3">
-                <div className="font-semibold text-slate-100 text-xs mb-1">
+              <div className="bg-[var(--hc-subtle)] border border-[var(--hc-rule)] rounded-xl p-3">
+                <div className="font-semibold text-[var(--hc-text)] text-xs mb-1">
                   2. Compare Honest Slopes
                 </div>
-                <p className="text-xs text-slate-400">
-                  Switch between <strong className="text-slate-200">Real values</strong> (Fair 1:1 scale),{" "}
-                  <strong className="text-slate-200">Growth</strong> (every curve anchored at 0), and{" "}
-                  <strong className="text-slate-200">Shape only</strong> (compare inflection shapes).
+                <p className="text-xs text-[var(--hc-text-secondary)]">
+                  Switch between <strong className="text-[var(--hc-text)]">Real values</strong> (Fair 1:1 scale),{" "}
+                  <strong className="text-[var(--hc-text)]">Growth</strong> (every curve anchored at 0), and{" "}
+                  <strong className="text-[var(--hc-text)]">Shape only</strong> (compare inflection shapes).
                 </p>
               </div>
 
-              <div className="bg-[#0B1221] border border-slate-800 rounded-xl p-3">
-                <div className="font-semibold text-slate-100 text-xs mb-1">
+              <div className="bg-[var(--hc-subtle)] border border-[var(--hc-rule)] rounded-xl p-3">
+                <div className="font-semibold text-[var(--hc-text)] text-xs mb-1">
                   3. Zoom &amp; Compress Time
                 </div>
-                <p className="text-xs text-slate-400">
-                  Use the <strong className="text-slate-200">Window</strong> pills (<code>2M ya</code> →{" "}
-                  <code>1900+</code>) and <strong className="text-slate-200">Compression (p)</strong> slider
+                <p className="text-xs text-[var(--hc-text-secondary)]">
+                  Use the <strong className="text-[var(--hc-text)]">Window</strong> pills (<code>2M ya</code> →{" "}
+                  <code>1900+</code>) and <strong className="text-[var(--hc-text)]">Compression (p)</strong> slider
                   to expand modern inflection points.
                 </p>
               </div>
 
-              <div className="bg-[#0B1221] border border-slate-800 rounded-xl p-3">
-                <div className="font-semibold text-slate-100 text-xs mb-1">
+              <div className="bg-[var(--hc-subtle)] border border-[var(--hc-rule)] rounded-xl p-3">
+                <div className="font-semibold text-[var(--hc-text)] text-xs mb-1">
                   4. Create Any Dataset with AI
                 </div>
-                <p className="text-xs text-slate-400">
+                <p className="text-xs text-[var(--hc-text-secondary)]">
                   Type any concept into the Datasets search bar (e.g.{" "}
-                  <em>&ldquo;Compute per Dollar&rdquo;</em>). Gemini researches
-                  milestones, checks for duplicates, and plots it live.
+                  <em>&ldquo;Tallest Human Structure&rdquo;</em>). AI finds authoritative
+                  sources, checks numbers, and plots it live.
                 </p>
               </div>
             </div>
           </div>
 
           {/* Author & Brand Card */}
-          <div className="bg-[#0B1221] border border-slate-800 rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="bg-[var(--hc-subtle)] border border-[var(--hc-rule)] rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-start gap-3 min-w-0">
-              <div className="w-10 h-10 rounded-full bg-gradient-to-br from-sky-400 to-indigo-500 text-slate-950 font-bold text-sm flex items-center justify-center shrink-0">
+              <div className="w-10 h-10 rounded-full bg-[var(--hc-text)] text-[var(--hc-bg)] font-bold text-sm flex items-center justify-center shrink-0">
                 GD
               </div>
               <div className="min-w-0">
-                <div className="text-xs sm:text-sm font-bold text-slate-50">
+                <div className="text-xs sm:text-sm font-bold text-[var(--hc-text)]">
                   Gaspard Dessy
                 </div>
-                <div className="text-[11px] font-medium text-sky-400">
+                <div className="text-[11px] font-medium text-[var(--hc-accent)]">
                   CEO of{" "}
                   <a
                     href="https://portcities.net/?utm_source=hucurve"
@@ -178,15 +178,15 @@ export function HelpModal({ open, onClose }: HelpModalProps) {
                     Portcities
                   </a>
                 </div>
-                <p className="text-[11px] sm:text-xs text-slate-400 mt-1 leading-snug">
-                  Humanity Curve is my personal project, so anyone can see 2 million years of acceleration without linear charts flattening history.
+                <p className="text-[11px] sm:text-xs text-[var(--hc-text-secondary)] mt-1 leading-snug">
+                  A personal project by Gaspard Dessy, CEO of Portcities — so anyone can see 2 million years of acceleration without linear charts flattening history.
                 </p>
                 <div className="flex flex-wrap items-center gap-2 mt-2">
                   <a
                     href="https://x.com/GaspardBelgium?utm_source=hucurve"
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="ui-btn inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-sky-400 text-slate-950 hover:bg-sky-300"
+                    className="ui-btn inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[var(--hc-accent)] text-white hover:opacity-95"
                   >
                     <span>Follow @GaspardBelgium for new curves ↗</span>
                   </a>
@@ -194,7 +194,7 @@ export function HelpModal({ open, onClose }: HelpModalProps) {
                     href="https://www.linkedin.com/in/gasparddessy/?utm_source=hucurve"
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="ui-btn inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium bg-slate-800 text-slate-200 hover:bg-slate-700"
+                    className="ui-btn inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium bg-[var(--hc-surface)] border border-[var(--hc-rule)] text-[var(--hc-text)] hover:border-[var(--hc-text)]"
                   >
                     <span>LinkedIn ↗</span>
                   </a>
@@ -202,7 +202,7 @@ export function HelpModal({ open, onClose }: HelpModalProps) {
                     href="https://portcities.net/?utm_source=hucurve"
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="ui-btn inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium bg-slate-800 text-slate-200 hover:bg-slate-700"
+                    className="ui-btn inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium bg-[var(--hc-surface)] border border-[var(--hc-rule)] text-[var(--hc-text)] hover:border-[var(--hc-text)]"
                   >
                     <span>Portcities ↗</span>
                   </a>
@@ -212,23 +212,23 @@ export function HelpModal({ open, onClose }: HelpModalProps) {
           </div>
 
           {/* Pro Tips */}
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800 text-[11px] text-slate-400">
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--hc-rule)] text-[11px] text-[var(--hc-text-secondary)]">
             <span>
               Tip: Hover or tap any point (or press{" "}
-              <span className="font-mono-num font-semibold text-slate-200">
+              <span className="font-mono-num font-semibold text-[var(--hc-text)]">
                 ← / →
               </span>
-              ) to inspect milestones · Use <strong className="text-slate-200">Share</strong> for X, LinkedIn, and Instagram cards.
+              ) to inspect milestones · Use <strong className="text-[var(--hc-text)]">Share</strong> for X, LinkedIn, and Instagram cards.
             </span>
           </div>
         </div>
 
         {/* Footer */}
-        <div className="px-5 py-3 border-t border-slate-800 bg-[#0B1221] flex justify-end">
+        <div className="px-5 py-3 border-t border-[var(--hc-rule)] bg-[var(--hc-subtle)] flex justify-end">
           <button
             type="button"
             onClick={onClose}
-            className="ui-btn px-4 py-1.5 rounded-xl bg-sky-400 text-slate-950 text-xs sm:text-sm font-semibold hover:bg-sky-300 cursor-pointer"
+            className="ui-btn px-4 py-1.5 rounded-xl bg-[var(--hc-text)] text-[var(--hc-bg)] text-xs sm:text-sm font-semibold hover:opacity-90 cursor-pointer"
           >
             Got it
           </button>
