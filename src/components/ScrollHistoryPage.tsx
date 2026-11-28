@@ -112,8 +112,8 @@ export function ScrollHistoryPage({
     ctx.save();
     ctx.scale(dpr, dpr);
 
-    // Background
-    ctx.fillStyle = "#070C18";
+    // Calm editorial light canvas background
+    ctx.fillStyle = "#FFFFFF";
     ctx.fillRect(0, 0, cssW, cssH);
 
     const padTop = 44;
@@ -136,7 +136,7 @@ export function ScrollHistoryPage({
       plotBottom - ((v - minVal) / valSpan) * (plotH - 12);
 
     // Baseline grid
-    ctx.strokeStyle = "#1E293B";
+    ctx.strokeStyle = "#E6E8EB";
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(0, plotBottom);
@@ -151,7 +151,7 @@ export function ScrollHistoryPage({
     for (const sp of SIGNPOSTS) {
       if (sp.ybp > viewLeftYbp + 200 || sp.ybp < viewRightYbp - 200) continue;
       const sx = ybpToX(sp.ybp);
-      ctx.strokeStyle = sp.ybp <= 100 ? "rgba(251, 113, 133, 0.55)" : "rgba(71, 85, 105, 0.45)";
+      ctx.strokeStyle = sp.ybp <= 100 ? "rgba(194, 65, 12, 0.55)" : "rgba(163, 168, 175, 0.45)";
       ctx.setLineDash([4, 4]);
       ctx.beginPath();
       ctx.moveTo(sx, padTop);
@@ -189,18 +189,18 @@ export function ScrollHistoryPage({
       }
       lastLabelRight = rightEdge;
 
-      ctx.fillStyle = sp.ybp <= 100 ? "#FB7185" : "#94A3B8";
+      ctx.fillStyle = sp.ybp <= 100 ? "#C2410C" : "#14161A";
       ctx.font = `600 ${isNarrow ? 11 : 12}px 'JetBrains Mono', monospace`;
       ctx.textAlign = align;
       ctx.fillText(sp.label, textX, plotBottom + 20);
 
-      ctx.fillStyle = "#64748B";
+      ctx.fillStyle = "#5B616B";
       ctx.font = `500 ${isNarrow ? 10 : 11}px Inter, sans-serif`;
       ctx.fillText(eraShort, textX, plotBottom + 38);
     }
 
-    // Draw true LINEAR curve across visible 1,000-year viewport (stays flat until the final wall!)
-    ctx.strokeStyle = primaryTrend.color;
+    // Draw true LINEAR curve across visible 1,000-year viewport (burnt vermilion #C2410C)
+    ctx.strokeStyle = "#C2410C";
     ctx.lineWidth = 3.5;
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
@@ -222,7 +222,7 @@ export function ScrollHistoryPage({
     const yearLabel =
       centerYear <= 0 ? `${Math.abs(centerYear) + 1} BCE` : `${centerYear} CE`;
     const curVal = interpolateTrendValueAtYbp(primaryTrend, Math.max(1, viewRightYbp));
-    ctx.fillStyle = "#CBD5E1";
+    ctx.fillStyle = "#5B616B";
     ctx.font = `600 ${isNarrow ? 11 : 13}px 'JetBrains Mono', monospace`;
     ctx.textAlign = "left";
     ctx.fillText(
@@ -233,7 +233,7 @@ export function ScrollHistoryPage({
       26
     );
 
-    ctx.fillStyle = primaryTrend.color;
+    ctx.fillStyle = "#C2410C";
     ctx.textAlign = "right";
     ctx.fillText(
       formatValueHuman(curVal, primaryTrend.shortUnit),
@@ -440,7 +440,7 @@ export function ScrollHistoryPage({
         </div>
 
         {/* Single-canvas viewport + wide invisible horizontal scroll track (10× screen width) */}
-        <div className="relative rounded-2xl border border-slate-800 overflow-hidden bg-[#070C18]">
+        <div className="relative rounded-2xl border border-[var(--hc-rule)] overflow-hidden bg-[var(--hc-surface)]">
           <canvas
             ref={canvasRef}
             className="w-full h-[340px] sm:h-[400px] block pointer-events-none"
@@ -458,14 +458,14 @@ export function ScrollHistoryPage({
         </div>
 
         {/* Progress meter + Jump-to-wall button */}
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--hc-text-secondary)]">
           <div className="flex items-center gap-2 flex-1 min-w-[200px]">
             <span className="font-mono-num text-[11px] shrink-0">
               {Math.round(scrollFrac * 100)}% of 10,000 years
             </span>
-            <div className="flex-1 h-1.5 rounded-full bg-slate-800 overflow-hidden">
+            <div className="flex-1 h-1.5 rounded-full bg-[var(--hc-rule)] overflow-hidden">
               <div
-                className="h-full bg-rose-400 rounded-full"
+                className="h-full bg-[var(--hc-accent)] rounded-full transition-[width] duration-75"
                 style={{ width: `${Math.round(scrollFrac * 100)}%` }}
               />
             </div>
@@ -483,7 +483,7 @@ export function ScrollHistoryPage({
                 }
               }
             }}
-            className="text-sky-400 hover:underline font-semibold cursor-pointer"
+            className="text-[var(--hc-accent)] hover:underline font-semibold cursor-pointer"
           >
             Jump to Present →
           </button>
@@ -491,19 +491,19 @@ export function ScrollHistoryPage({
 
         {/* Payoff Hook revealed at the wall */}
         {atTheWall && (
-          <div className="p-4 rounded-xl bg-sky-500/12 border border-sky-400/35 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="p-4 rounded-xl bg-[var(--hc-subtle)] border border-[var(--hc-rule)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
-              <div className="font-editorial text-lg sm:text-xl font-semibold text-slate-50">
+              <div className="font-editorial text-lg sm:text-xl font-medium text-[var(--hc-text)]">
                 {preset.hook}
               </div>
-              <p className="text-xs text-slate-300 mt-0.5">
+              <p className="text-xs text-[var(--hc-text-secondary)] mt-0.5">
                 You just scrolled 9.9 screens of flat line before everything erupted at the edge. That&apos;s why Humanity Curve uses a fair log scale.
               </p>
             </div>
             <button
               type="button"
               onClick={() => onOpenFairLogScale(preset)}
-              className="ui-btn px-4 py-2 rounded-xl text-xs font-bold bg-sky-400 text-slate-950 hover:bg-sky-300 shrink-0 cursor-pointer"
+              className="ui-btn px-4 py-2 rounded-xl text-xs font-semibold bg-[var(--hc-accent)] text-white hover:opacity-95 shrink-0 cursor-pointer"
             >
               See Every Era Clearly →
             </button>

@@ -1147,9 +1147,9 @@ export function LogChartSVG({
                 accentColor={palette.accent}
               />
             </h2>
-            <p className="text-[14px] sm:text-[15px] text-[var(--hc-text-secondary)] mt-2 leading-snug flex items-start gap-1.5">
+            <p className="text-[14px] sm:text-[15px] text-[var(--hc-text-secondary)] mt-1.5 leading-snug">
               {!hasPendingUnverified && (
-                <span className="inline-flex items-center gap-1 text-[#1F7A4D] font-semibold shrink-0">
+                <span className="text-[#1F7A4D] font-semibold mr-1.5">
                   <span aria-hidden="true">✓</span> Data-checked.
                 </span>
               )}

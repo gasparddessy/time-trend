@@ -840,90 +840,10 @@ export function drawStoryCardOnCanvas(
     }
     ctx.restore();
 
-    // Contrarian proof inset: "On a normal chart:" in upper-left empty corner
+    // Calm editorial cards omit the old "On a normal chart" inset box (matching docs/design/v1-card.png)
+    // so the key-moment callout (e.g. Aug 1945 / Atomic Bomb) has generous breathing room.
     const drawnCalloutRects: Array<{ x: number; y: number; w: number; h: number }> = [];
-    if (logAlpha > 0.95 && !isOg && plotW >= 380 && plotH >= 220) {
-      const insetW = isWide ? 182 : 226;
-      const insetH = isWide ? 98 : 122;
-      const insetX = plotLeft + 16;
-      const insetY = plotTop + 12;
-
-      // Reserve inset box so milestone callouts never collide with it
-      drawnCalloutRects.push({
-        x: insetX - 6,
-        y: insetY - 6,
-        w: insetW + 12,
-        h: insetH + 12,
-      });
-
-      ctx.save();
-      drawRoundedRect(ctx, insetX, insetY, insetW, insetH, 12);
-      ctx.fillStyle = isLight
-        ? "rgba(248, 250, 252, 0.95)"
-        : "rgba(7, 12, 24, 0.92)";
-      ctx.fill();
-      ctx.strokeStyle = isLight ? "#cbd5e1" : "#334155";
-      ctx.lineWidth = 1.4;
-      ctx.stroke();
-
-      ctx.textAlign = "left";
-      ctx.fillStyle = palette.textMuted;
-      ctx.font = `600 ${isWide ? 12 : 14}px ${SANS}`;
-      ctx.fillText("On a normal chart:", insetX + 12, insetY + (isWide ? 20 : 23));
-
-      const ipLeft = insetX + 12;
-      const ipRight = insetX + insetW - 14;
-      const ipTop = insetY + (isWide ? 30 : 34);
-      const ipBottom = insetY + insetH - (isWide ? 16 : 20);
-      const insetLayout: ChartLayout = {
-        width: insetW,
-        height: insetH,
-        padLeft: 12,
-        padRight: 14,
-        padTop: isWide ? 30 : 34,
-        padBottom: isWide ? 16 : 20,
-        railWidth: 0,
-      };
-
-      // Subtle axes inside inset
-      ctx.strokeStyle = isLight ? "#cbd5e1" : "#334155";
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(ipLeft, ipTop);
-      ctx.lineTo(ipLeft, ipBottom);
-      ctx.lineTo(ipRight, ipBottom);
-      ctx.stroke();
-
-      // Draw each active curve on true linear X and linear Y strictly clipped inside inset box
-      const insetMaxYbp = Math.max(
-        maxYbp,
-        ...activeTrends.map((t) => t.points[0]?.yearsBeforePresent ?? maxYbp)
-      );
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(ipLeft, ipTop - 2, ipRight - ipLeft + 2, ipBottom - ipTop + 4);
-      ctx.clip();
-      for (const trend of activeTrends) {
-        ctx.strokeStyle = trend.color;
-        ctx.lineWidth = 2;
-        ctx.lineJoin = "round";
-        ctx.beginPath();
-        trend.points.forEach((pt, idx) => {
-          const lx = insetX + xScaleLinear(pt.yearsBeforePresent, insetLayout, insetMaxYbp);
-          const ly = insetY + yScaleLinear(pt.value, trend, insetLayout);
-          if (idx === 0) ctx.moveTo(lx, ly);
-          else ctx.lineTo(lx, ly);
-        });
-        ctx.stroke();
-      }
-      ctx.restore();
-
-      ctx.textAlign = "left";
-      ctx.fillStyle = palette.cliffStroke;
-      ctx.font = `600 ${isWide ? 10 : 11.5}px ${MONO}`;
-      ctx.fillText("99.9% flat", ipLeft + 4, ipBottom - 6);
-      ctx.restore();
-    }
+    void drawnCalloutRects;
 
     // Calm Single Key-Moment Annotation + Inline Endpoint Labels (matching docs/design/v1-card.png)
     if (logAlpha > 0.01) {

@@ -1,7 +1,6 @@
 import { getTimeWindow } from "../src/data/builtinTrends.js";
-import { hashStoryKey } from "../src/data/stories.js";
-import type { AxisMode, TimeWindowId, Trend } from "../src/types/trend.js";
-import { extractStoryFacts } from "../src/utils/autoFit.js";
+import type { AxisMode, TimeWindowId, Trend } from "../src/types/trend";
+import type { ComputedStoryFacts } from "../src/utils/autoFit";
 import {
   computeComboScores,
   type ComboStatRow,
@@ -15,10 +14,78 @@ export const AUTO_STORY_SCORE_THRESHOLD = 30;
 
 const inFlightCombos = new Set<string>();
 
+function hashStoryKeyLocal(input: {
+  trendIds: string[];
+  timeWindow: TimeWindowId;
+  yMode: AxisMode;
+  p: number;
+}): string {
+  const canonical = `${[...input.trendIds].sort().join(",")}|${input.timeWindow}|${input.yMode}|${input.p.toFixed(2)}`;
+  let hash = 2166136261;
+  for (let i = 0; i < canonical.length; i++) {
+    hash ^= canonical.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return `c_${(hash >>> 0).toString(36)}`;
+}
+
+function extractMinimalFacts(
+  activeTrends: Trend[],
+  windowLabel: string
+): ComputedStoryFacts {
+  const trends = activeTrends.map((t) => {
+    const first = t.points[0];
+    const last = t.points[t.points.length - 1];
+    const startValue = Math.max(1e-12, first?.value ?? 1);
+    const endValue = Math.max(1e-12, last?.value ?? 1);
+    const multiplier = endValue / startValue;
+    const oomGain = Number(Math.log10(multiplier).toFixed(1));
+    let biggestJump: {
+      fromLabel: string;
+      toLabel: string;
+      milestone: string;
+      multiplier: number;
+      oomJump: number;
+    } | null = null;
+    for (let i = 1; i < t.points.length; i++) {
+      const a = t.points[i - 1];
+      const b = t.points[i];
+      const jumpMult = Math.max(1e-12, b.value) / Math.max(1e-12, a.value);
+      const oomJump = Number(Math.abs(Math.log10(jumpMult)).toFixed(1));
+      if (!biggestJump || oomJump > biggestJump.oomJump) {
+        biggestJump = {
+          fromLabel: a.timeLabel,
+          toLabel: b.timeLabel,
+          milestone: b.milestone,
+          multiplier: jumpMult,
+          oomJump,
+        };
+      }
+    }
+    return {
+      id: t.id,
+      name: t.name,
+      unit: t.unit,
+      shortUnit: t.shortUnit,
+      oomGain,
+      multiplier,
+      startLabel: first?.timeLabel ?? "",
+      startValue,
+      endLabel: last?.timeLabel ?? "",
+      endValue,
+      biggestJump,
+    };
+  });
+
+  return {
+    timeWindowLabel: windowLabel,
+    trends,
+  };
+}
+
 /**
  * Checks if a rising combination has passed the interest threshold (>= 30) and has no story yet.
- * If all of its datasets are approved, generates a verified Flash-Lite story and saves it as `auto`
- * so the gallery's Trending tab populates automatically.
+ * Self-contained server module (safe under Vercel Node ESM without transitive Vite imports).
  */
 export async function maybeGenerateAutoStoryForCombo(params: {
   supabase: SupabaseConfig;
@@ -54,7 +121,6 @@ export async function maybeGenerateAutoStoryForCombo(params: {
       return { generated: false };
     }
 
-    // Verify ALL datasets in this combination are approved before auto-publishing!
     const approved = await listTrendsFromDb(supabase, { status: "approved" });
     const trendById = new Map<string, Trend>(
       approved.trends.map((t) => [t.id, t])
@@ -62,23 +128,20 @@ export async function maybeGenerateAutoStoryForCombo(params: {
     const activeTrends: Trend[] = [];
     for (const id of combo.trend_ids) {
       const found = trendById.get(id);
-      if (!found) {
-        // Contains an unapproved/missing trend -> do not auto-publish
-        return { generated: false };
-      }
+      if (!found) return { generated: false };
       activeTrends.push(found);
     }
     if (activeTrends.length === 0) return { generated: false };
 
     const win = getTimeWindow(combo.time_window);
-    const facts = extractStoryFacts(activeTrends, win.label);
+    const facts = extractMinimalFacts(activeTrends, win.label);
     const generated = await generateAiStoryCopy({
       facts,
       apiKey: geminiApiKey,
       model: geminiModel || "gemini-2.5-flash-lite",
     });
 
-    const storyId = hashStoryKey({
+    const storyId = hashStoryKeyLocal({
       trendIds: combo.trend_ids,
       timeWindow: (combo.time_window as TimeWindowId) || "full",
       yMode: (combo.y_mode as AxisMode) || "multi",
@@ -99,7 +162,6 @@ export async function maybeGenerateAutoStoryForCombo(params: {
       status: "auto",
     });
 
-    // Link story_id back on combo_stats so we never regenerate for this combination
     await fetch(
       `${base}/rest/v1/combo_stats?combo_key=eq.${encodeURIComponent(comboKey)}`,
       {

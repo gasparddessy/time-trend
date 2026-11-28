@@ -262,26 +262,29 @@ export function StoryGallery({
                       )}
                     </div>
 
-                    <div className="pt-2 border-t border-slate-800/80 flex items-center justify-between gap-2">
+                    <div className="pt-2 border-t border-[var(--hc-rule)] flex items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        {preset.trendIds.map((id) => {
+                        {preset.trendIds.map((id, idx) => {
                           const t = trendById.get(id);
                           if (!t) return null;
                           return (
                             <span
                               key={id}
-                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-[#070C18] border border-slate-800 text-slate-300"
+                              className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-[var(--hc-subtle)] border border-[var(--hc-rule)] text-[var(--hc-text)]"
                             >
                               <span
                                 className="w-1.5 h-1.5 rounded-full"
-                                style={{ backgroundColor: t.color }}
+                                style={{
+                                  backgroundColor:
+                                    idx === 0 ? "var(--hc-accent)" : "#A3A8AF",
+                                }}
                               />
                               {t.name}
                             </span>
                           );
                         })}
                       </div>
-                      <span className="text-xs font-semibold text-sky-400 group-hover:translate-x-0.5 transition-transform shrink-0">
+                      <span className="text-xs font-semibold text-[var(--hc-accent)] group-hover:translate-x-0.5 transition-transform shrink-0">
                         Explore →
                       </span>
                     </div>
@@ -295,23 +298,23 @@ export function StoryGallery({
         /* Trending / Top / New Live Ranked Combinations + Auto AI Stories */
         <section className="space-y-3">
           {loading ? (
-            <div className="bg-[#0F172A] rounded-2xl border border-slate-800 p-6 text-center text-xs text-slate-400">
+            <div className="bg-[var(--hc-surface)] rounded-2xl border border-[var(--hc-rule)] p-6 text-center text-xs text-[var(--hc-text-secondary)]">
               Loading {tab} stories…
             </div>
           ) : combos.length === 0 ? (
-            <div className="bg-[#0F172A] rounded-2xl border border-slate-800 p-6 text-center space-y-2">
-              <p className="text-sm font-semibold text-slate-200">
+            <div className="bg-[var(--hc-surface)] rounded-2xl border border-[var(--hc-rule)] p-6 text-center space-y-2">
+              <p className="text-sm font-semibold text-[var(--hc-text)]">
                 Explore any combination for 5 seconds to seed {tab} rankings
               </p>
-              <p className="text-xs text-slate-400 max-w-md mx-auto">
+              <p className="text-xs text-[var(--hc-text-secondary)] max-w-md mx-auto">
                 Every combination people inspect or share is recorded automatically, and rising pairings receive verified AI headlines.
               </p>
               <button
                 type="button"
                 onClick={onSurpriseMe}
-                className="ui-btn mt-1 px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-sky-500/15 border border-sky-400/35 text-sky-300 hover:bg-sky-500/25 cursor-pointer"
+                className="ui-btn mt-1 px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-[var(--hc-accent)] text-white hover:opacity-95 cursor-pointer"
               >
-                🎲 Try a surprising pairing →
+                Try a surprising pairing →
               </button>
             </div>
           ) : (

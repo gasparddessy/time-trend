@@ -56,27 +56,27 @@ export function StoryCardPreview({
 
   return (
     <div
-      className={`rounded-xl border border-slate-800 bg-[#070C18] p-2.5 flex items-center justify-center ${className}`}
+      className={`rounded-xl border border-[var(--hc-rule)] bg-[var(--hc-subtle)] p-2 flex items-center justify-center ${className}`}
     >
       {rendering && !previewUrl && (
-        <div className="flex items-center gap-2 text-xs text-slate-400 py-16">
-          <span className="w-3.5 h-3.5 rounded-full border-2 border-slate-700 border-t-sky-400 animate-spin" />
+        <div className="flex items-center gap-2 text-xs text-[var(--hc-text-secondary)] py-16">
+          <span className="w-3.5 h-3.5 rounded-full border-2 border-[var(--hc-rule)] border-t-[var(--hc-accent)] animate-spin" />
           <span>Rendering {spec.shortLabel} card…</span>
         </div>
       )}
-      {error && <p className="text-xs text-rose-400 py-12">{error}</p>}
+      {error && <p className="text-xs text-rose-600 py-12">{error}</p>}
       {previewUrl && (
         <img
           src={previewUrl}
           alt={`Humanity Curve ${spec.label} card`}
           className={
             format === "story"
-              ? "max-h-[420px] w-auto rounded-lg shadow-xl border border-slate-800"
+              ? "max-h-[420px] w-auto rounded-lg shadow-xs border border-[var(--hc-rule)]"
               : format === "portrait"
-                ? "max-h-[400px] w-auto rounded-lg shadow-xl border border-slate-800"
+                ? "max-h-[400px] w-auto rounded-lg shadow-xs border border-[var(--hc-rule)]"
                 : format === "square"
-                  ? "max-h-[360px] w-auto rounded-lg shadow-xl border border-slate-800"
-                  : "w-full h-auto rounded-lg shadow-xl border border-slate-800"
+                  ? "max-h-[360px] w-auto rounded-lg shadow-xs border border-[var(--hc-rule)]"
+                  : "w-full h-auto rounded-lg shadow-xs border border-[var(--hc-rule)]"
           }
         />
       )}

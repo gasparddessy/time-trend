@@ -389,15 +389,15 @@ export function AiSidebar({
 
         {/* Compact AI Mode Selector: New card (clean auto-fitted card) vs Add to chart */}
         <div className="flex items-center justify-between gap-2 text-[11px]">
-          <div className="inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-[#080E1E] border border-slate-800">
+          <div className="inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-[var(--hc-subtle)] border border-[var(--hc-rule)]">
             <button
               type="button"
               aria-pressed={aiMode === "new_card"}
               onClick={() => setAiMode("new_card")}
               className={
                 aiMode === "new_card"
-                  ? "px-2 py-0.5 rounded-md font-semibold bg-sky-400/20 text-sky-300 cursor-pointer"
-                  : "px-2 py-0.5 rounded-md text-slate-400 hover:text-slate-200 cursor-pointer"
+                  ? "px-2.5 py-0.5 rounded-md font-semibold bg-[var(--hc-surface)] text-[var(--hc-text)] shadow-xs cursor-pointer"
+                  : "px-2.5 py-0.5 rounded-md text-[var(--hc-text-secondary)] hover:text-[var(--hc-text)] cursor-pointer"
               }
             >
               New card
@@ -408,14 +408,14 @@ export function AiSidebar({
               onClick={() => setAiMode("add")}
               className={
                 aiMode === "add"
-                  ? "px-2 py-0.5 rounded-md font-semibold bg-sky-400/20 text-sky-300 cursor-pointer"
-                  : "px-2 py-0.5 rounded-md text-slate-400 hover:text-slate-200 cursor-pointer"
+                  ? "px-2.5 py-0.5 rounded-md font-semibold bg-[var(--hc-surface)] text-[var(--hc-text)] shadow-xs cursor-pointer"
+                  : "px-2.5 py-0.5 rounded-md text-[var(--hc-text-secondary)] hover:text-[var(--hc-text)] cursor-pointer"
               }
             >
               Add to chart
             </button>
           </div>
-          <span className="text-[10px] text-slate-500 truncate">
+          <span className="text-[10px] text-[var(--hc-text-secondary)] truncate">
             {aiMode === "new_card" ? "Auto-fits clean 1–2 curves" : "Keeps active curves"}
           </span>
         </div>
@@ -861,13 +861,8 @@ export function AiSidebar({
                     onClick={() => onToggleTrend(trend.id)}
                     className={
                       trend.active
-                        ? "ui-btn px-2.5 py-1 rounded-full text-[11px] font-bold text-slate-950 cursor-pointer"
-                        : "ui-btn px-2.5 py-1 rounded-full text-[11px] font-medium bg-slate-800/90 text-slate-300 hover:bg-slate-700 hover:text-white cursor-pointer"
-                    }
-                    style={
-                      trend.active
-                        ? { backgroundColor: trend.color }
-                        : undefined
+                        ? "ui-btn px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[var(--hc-accent)] text-white cursor-pointer"
+                        : "ui-btn px-2.5 py-1 rounded-full text-[11px] font-medium bg-[var(--hc-subtle)] border border-[var(--hc-rule)] text-[var(--hc-text)] hover:border-[var(--hc-text)] cursor-pointer"
                     }
                   >
                     {trend.active ? "Plotted" : "+ Plot"}
@@ -880,9 +875,9 @@ export function AiSidebar({
 
         {/* Saved Custom Cards / Drafts (1-tap reload for marketing & repeat edits) */}
         {!trimmedQuery && savedCards.length > 0 && onLoadSavedCard && (
-          <div className="pt-2 border-t border-slate-800/80 space-y-1.5">
+          <div className="pt-2 border-t border-[var(--hc-rule)] space-y-1.5">
             <div className="flex items-center justify-between px-1">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--hc-text-secondary)]">
                 Saved Cards ({savedCards.length})
               </span>
             </div>
@@ -890,7 +885,7 @@ export function AiSidebar({
               {savedCards.slice(0, 5).map((card) => (
                 <div
                   key={card.id}
-                  className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-xl bg-[#080E1E] border border-slate-800/90 hover:border-sky-400/40"
+                  className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-[var(--hc-subtle)] border border-[var(--hc-rule)] hover:border-[var(--hc-accent)]"
                 >
                   <button
                     type="button"
@@ -900,10 +895,10 @@ export function AiSidebar({
                     }}
                     className="flex-1 min-w-0 text-left cursor-pointer"
                   >
-                    <div className="text-xs font-medium text-slate-100 truncate">
+                    <div className="text-xs font-medium text-[var(--hc-text)] truncate">
                       {card.story.hook}
                     </div>
-                    <div className="text-[10px] text-slate-500 font-mono-num">
+                    <div className="text-[10px] text-[var(--hc-text-secondary)] font-mono-num">
                       {card.story.trendIds.length} curve{card.story.trendIds.length === 1 ? "" : "s"} · {card.story.theme}
                     </div>
                   </button>
@@ -911,7 +906,7 @@ export function AiSidebar({
                     <button
                       type="button"
                       onClick={() => onDeleteSavedCard(card.id)}
-                      className="text-slate-500 hover:text-rose-400 text-xs px-1 cursor-pointer"
+                      className="text-[var(--hc-text-secondary)] hover:text-rose-600 text-xs px-1 cursor-pointer"
                       aria-label="Delete saved card"
                       title="Delete saved card"
                     >
@@ -929,7 +924,7 @@ export function AiSidebar({
           <button
             type="button"
             onClick={() => setShowAll((s) => !s)}
-            className="ui-btn w-full py-1.5 rounded-xl text-xs font-medium text-slate-400 hover:text-slate-100 hover:bg-slate-800/70 cursor-pointer"
+            className="ui-btn w-full py-2 rounded-xl text-xs font-medium text-[var(--hc-text-secondary)] hover:text-[var(--hc-text)] hover:bg-[var(--hc-subtle)] cursor-pointer"
           >
             {showAll
               ? "Show fewer"
@@ -940,16 +935,18 @@ export function AiSidebar({
 
       {/* Subtle Footer: One-Click New Ideas (only when idle & not searching) */}
       {!trimmedQuery && !hasAiActivity && (
-        <div className="px-4 py-2.5 border-t border-slate-800/80 bg-[#0B1221]/80">
+        <div className="px-4 py-2.5 border-t border-[var(--hc-rule)] bg-[var(--hc-subtle)]">
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-[11px] text-slate-500 mr-0.5">Try AI:</span>
+            <span className="text-[11px] font-medium text-[var(--hc-text-secondary)] mr-0.5">
+              Try AI:
+            </span>
             {STARTER_PROMPTS.slice(0, 3).map((chip) => (
               <button
                 key={chip.prompt}
                 type="button"
                 disabled={isLoading}
                 onClick={() => submitAiQuery(chip.prompt)}
-                className="ui-btn text-[11px] font-medium px-2 py-0.5 rounded-full bg-[#0F172A] border border-slate-800 text-slate-300 hover:border-sky-400/50 hover:text-sky-300 disabled:opacity-50 cursor-pointer"
+                className="ui-btn text-[11px] font-medium px-2.5 py-1 rounded-full bg-[var(--hc-surface)] border border-[var(--hc-rule)] text-[var(--hc-text)] hover:border-[var(--hc-accent)] disabled:opacity-50 cursor-pointer"
               >
                 {chip.label}
               </button>
