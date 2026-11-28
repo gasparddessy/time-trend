@@ -1079,158 +1079,54 @@ export function LogChartSVG({
       onMouseEnter={() => setCarouselHoverPaused(true)}
       onMouseLeave={() => setCarouselHoverPaused(false)}
     >
-      {/* Calm Segmented Story Progress Bar ("1 of 7", matching v1-story.png) */}
-      {!isEmbed && !isClassroom && (
-        <StoryCarouselBar
-          slides={carouselSlides}
-          activeIndex={carouselIndex}
-          stoppedPermanently={carouselStopped}
-          externalPaused={
-            carouselHoverPaused ||
-            shareOpen ||
-            mobileShareOpen ||
-            adjustOpen ||
-            playMenuOpen ||
-            lifetimeOpen ||
-            guessOpen
+      {/* WP9: Single column on mobile (<1024px), spacious 2-column editorial spread on desktop (>=1024px) */}
+      <div
+        className={
+          !isEmbed && !isClassroom
+            ? "flex flex-col lg:grid lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] lg:gap-x-10 lg:items-start"
+            : "flex flex-col"
+        }
+      >
+        {/* Left column on desktop (~60%): Progress bar + Chart + Intro caption + Legend */}
+        <div
+          className={
+            !isEmbed && !isClassroom
+              ? "contents lg:block lg:col-start-1 lg:min-w-0"
+              : "contents"
           }
-          onSelectIndex={handleSelectCarouselIndex}
-          onResumeCarousel={() => {
-            clearCarouselSessionInteracted();
-            setCarouselStopped(false);
-          }}
-          onPauseToggle={(paused) =>
-            trackEvent("carousel_paused", { paused, storyId: currentStory.id })
-          }
-        />
-      )}
-
-      {/* Calm Story Header: Category Label + Unverified Ribbon (Issue #2) + Animated Editorial Serif Hook + Subtitle */}
-      <div className="mb-2 sm:mb-3 min-w-0">
-        {!isClassroom && (
-          <div className="mb-1 flex items-center justify-between gap-2 flex-wrap">
-            <div className="flex items-center gap-2">
-              <span className="text-[11px] font-bold uppercase tracking-[0.08em] text-[var(--hc-accent)]">
-                {storyCategoryLabel}
-              </span>
-              {hasPendingUnverified && (
-                <span
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 border border-amber-300 text-amber-800"
-                  title="This AI-researched dataset is awaiting verification"
-                >
-                  Unverified data
-                </span>
-              )}
-            </div>
-            {currentStory.remixedFrom && (
-              <span className="text-[10px] font-mono-num text-[var(--hc-text-secondary)]">
-                remixed from hucurve.com/s/{currentStory.remixedFrom}
-              </span>
-            )}
-          </div>
-        )}
-
-        {editingHeader && !isClassroom && !isEmbed ? (
-          <div className="p-3 rounded-xl bg-[var(--hc-subtle)] border border-[var(--hc-rule)] space-y-2">
-            <textarea
-              rows={2}
-              value={chartHook}
-              onChange={(e) => onChangeHook(e.target.value)}
-              placeholder="Write a punchy editorial hook..."
-              className="w-full px-3 py-2 rounded-lg bg-[var(--hc-surface)] border border-[var(--hc-rule)] font-editorial text-lg font-medium text-[var(--hc-text)] focus:outline-none focus:border-[var(--hc-accent)] resize-none"
-              aria-label="Edit chart hook"
-            />
-            <textarea
-              rows={2}
-              value={chartHeadline}
-              onChange={(e) => onChangeHeadline(e.target.value)}
-              placeholder="Write a concise subtitle..."
-              className="w-full px-3 py-1.5 rounded-lg bg-[var(--hc-surface)] border border-[var(--hc-rule)] text-xs text-[var(--hc-text-secondary)] focus:outline-none focus:border-[var(--hc-accent)] resize-none"
-              aria-label="Edit chart subtitle"
-            />
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-              <div className="flex flex-wrap items-center gap-1.5">
-                {(["shocking", "optimistic", "contrarian"] as const).map((style) => (
-                  <button
-                    key={style}
-                    type="button"
-                    onClick={() => onChangeHook(inlineHookVariants[style])}
-                    className="ui-btn px-2.5 py-1 rounded-lg text-[11px] font-medium border border-[var(--hc-rule)] bg-[var(--hc-surface)] text-[var(--hc-text)] hover:border-[var(--hc-text)] capitalize cursor-pointer"
-                  >
-                    {style}
-                  </button>
-                ))}
-                <button
-                  type="button"
-                  onClick={() => {
-                    onApplyAutoFit("workspace");
-                    onChangeHook(inlineHookVariants.shocking);
-                    onChangeHeadline(null);
-                    showToast("Polished card layout and hook");
-                  }}
-                  className="ui-btn px-2.5 py-1 rounded-lg text-[11px] font-medium border border-[var(--hc-rule)] bg-[var(--hc-surface)] text-[var(--hc-accent)] cursor-pointer"
-                >
-                  Polish card
-                </button>
-              </div>
-              <div className="flex items-center gap-1.5">
-                {onSaveCard && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onSaveCard();
-                      showToast("Saved to My Cards");
-                    }}
-                    className="ui-btn px-2.5 py-1 rounded-lg text-[11px] font-medium border border-[var(--hc-rule)] text-[var(--hc-text)] cursor-pointer"
-                  >
-                    Save card
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setEditingHeader(false)}
-                  className="ui-btn px-3 py-1 rounded-lg text-[11px] font-semibold bg-[var(--hc-accent)] text-white cursor-pointer"
-                >
-                  Done
-                </button>
-              </div>
-            </div>
-          </div>
-        ) : (
-          <div
-            className={!isClassroom && !isEmbed ? "cursor-pointer" : undefined}
-            onClick={() => {
-              if (!isClassroom && !isEmbed) setEditingHeader(true);
-            }}
-            title={!isClassroom && !isEmbed ? "Tap to edit hook and subtitle" : undefined}
-          >
-            <h2
-              className={
-                isClassroom
-                  ? "font-editorial text-3xl sm:text-4xl font-medium text-[var(--hc-text)] leading-[1.14] tracking-tight"
-                  : "font-editorial text-[26px] sm:text-[32px] font-medium text-[var(--hc-text)] leading-[1.16] tracking-tight"
-              }
-            >
-              <AnimatedHookText
-                text={chartHook}
-                storyKey={`${currentStory.id}-${chartHook}`}
-                accentColor={palette.accent}
+        >
+          {/* Calm Segmented Story Progress Bar ("1 of 7") */}
+          {!isEmbed && !isClassroom && (
+            <div className="order-1">
+              <StoryCarouselBar
+                slides={carouselSlides}
+                activeIndex={carouselIndex}
+                stoppedPermanently={carouselStopped}
+                externalPaused={
+                  carouselHoverPaused ||
+                  shareOpen ||
+                  mobileShareOpen ||
+                  adjustOpen ||
+                  playMenuOpen ||
+                  lifetimeOpen ||
+                  guessOpen
+                }
+                onSelectIndex={handleSelectCarouselIndex}
+                onResumeCarousel={() => {
+                  clearCarouselSessionInteracted();
+                  setCarouselStopped(false);
+                }}
+                onPauseToggle={(paused) =>
+                  trackEvent("carousel_paused", { paused, storyId: currentStory.id })
+                }
               />
-            </h2>
-            <p className="text-[14px] sm:text-[15px] text-[var(--hc-text-secondary)] mt-1.5 leading-snug">
-              {!hasPendingUnverified && (
-                <span className="text-[#1F7A4D] font-semibold mr-1.5">
-                  <span aria-hidden="true">✓</span> Data-checked.
-                </span>
-              )}
-              <span>{chartHeadline}</span>
-            </p>
-          </div>
-        )}
-      </div>
+            </div>
+          )}
 
+          {/* Chart SVG + Intro Caption + 2-Line Legend (order-3 on mobile, left col below bar on desktop) */}
+          <div className="order-3 min-w-0">
       {statusToast && (
-        <div className="mb-2.5 px-3 py-1.5 rounded-xl bg-sky-400/15 border border-sky-400/30 text-sky-300 text-xs font-medium inline-flex items-center gap-2">
+        <div className="mb-2.5 px-3 py-1.5 rounded-xl bg-[var(--hc-subtle)] border border-[var(--hc-rule)] text-[var(--hc-text)] text-xs font-medium inline-flex items-center gap-2">
           <span>{statusToast}</span>
         </div>
       )}
@@ -1239,7 +1135,7 @@ export function LogChartSVG({
       {postPreviewMode && activeTrends.length > 0 ? (
         <div className="space-y-3 py-1">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="inline-flex p-0.5 rounded-lg bg-[#080E1E] border border-slate-800 gap-0.5">
+            <div className="inline-flex p-0.5 rounded-lg bg-[var(--hc-subtle)] border border-[var(--hc-rule)] gap-0.5">
               {(["portrait", "story", "landscape", "square"] as const).map(
                 (fmt) => (
                   <button
@@ -1248,8 +1144,8 @@ export function LogChartSVG({
                     onClick={() => setPostPreviewFormat(fmt)}
                     className={
                       postPreviewFormat === fmt
-                        ? "px-2.5 py-1 rounded-md text-[11px] font-semibold bg-sky-400 text-slate-950 cursor-pointer"
-                        : "px-2.5 py-1 rounded-md text-[11px] font-medium text-slate-400 hover:text-slate-100 cursor-pointer"
+                        ? "px-2.5 py-1 rounded-md text-[11px] font-semibold bg-[var(--hc-text)] text-[var(--hc-bg)] cursor-pointer"
+                        : "px-2.5 py-1 rounded-md text-[11px] font-medium text-[var(--hc-text-secondary)] hover:text-[var(--hc-text)] cursor-pointer"
                     }
                   >
                     {SHARE_FORMAT_SPECS[fmt].shortLabel}
@@ -1260,7 +1156,7 @@ export function LogChartSVG({
             <button
               type="button"
               onClick={() => setShareOpen(true)}
-              className="ui-btn px-3 py-1 rounded-lg text-xs font-bold bg-sky-400 text-slate-950 hover:bg-sky-300 cursor-pointer"
+              className="ui-btn px-3 py-1 rounded-lg text-xs font-semibold bg-[var(--hc-accent)] text-white hover:opacity-95 cursor-pointer"
             >
               Open Share Options →
             </button>
@@ -1836,7 +1732,7 @@ export function LogChartSVG({
                     markFirstInteraction("create_slide_surprise");
                     onSurpriseMe();
                   }}
-                  className="ui-btn px-4 py-2 rounded-xl text-xs font-semibold bg-indigo-500/20 border border-indigo-400/40 text-indigo-200 hover:bg-indigo-500/30 cursor-pointer"
+                  className="ui-btn px-4 py-2 rounded-xl text-xs font-semibold bg-[var(--hc-subtle)] border border-[var(--hc-rule)] text-[var(--hc-text)] hover:border-[var(--hc-text)] cursor-pointer"
                 >
                   🎲 Surprise me
                 </button>
@@ -1844,7 +1740,7 @@ export function LogChartSVG({
               <button
                 type="button"
                 onClick={() => setCreateSlideActive(false)}
-                className="ui-btn px-3 py-2 rounded-xl text-xs text-slate-400 hover:text-white cursor-pointer"
+                className="ui-btn px-3 py-2 rounded-xl text-xs text-[var(--hc-text-secondary)] hover:text-[var(--hc-text)] cursor-pointer"
               >
                 Back to chart
               </button>
@@ -2012,10 +1908,144 @@ export function LogChartSVG({
           );
         })}
       </div>
+          </div>
+        </div>
 
-      {/* Phase 11 v2: One-Tap Hope/Worry Reaction Split + Primary "What's your take?" & "Share" CTA (matching docs/design/v2-story.png) */}
+        {/* Right column on desktop (~40%): Category + Hook + Fact + Vote + CTAs + Takes + Play */}
+        <div
+          className={
+            !isEmbed && !isClassroom
+              ? "contents lg:block lg:col-start-2 lg:min-w-0 lg:pt-1"
+              : "contents"
+          }
+        >
+          {/* Calm Story Header: Category Label + Unverified Ribbon + Animated Editorial Serif Hook + Subtitle */}
+          <div className="order-2 mb-2 sm:mb-3 min-w-0">
+            {!isClassroom && (
+              <div className="mb-1 flex items-center justify-between gap-2 flex-wrap">
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] font-bold uppercase tracking-[0.08em] text-[var(--hc-accent)]">
+                    {storyCategoryLabel}
+                  </span>
+                  {hasPendingUnverified && (
+                    <span
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 border border-amber-300 text-amber-800"
+                      title="This AI-researched dataset is awaiting verification"
+                    >
+                      Unverified data
+                    </span>
+                  )}
+                </div>
+                {currentStory.remixedFrom && (
+                  <span className="text-[10px] font-mono-num text-[var(--hc-text-secondary)]">
+                    remixed from hucurve.com/s/{currentStory.remixedFrom}
+                  </span>
+                )}
+              </div>
+            )}
+
+            {editingHeader && !isClassroom && !isEmbed ? (
+              <div className="p-3 rounded-xl bg-[var(--hc-subtle)] border border-[var(--hc-rule)] space-y-2">
+                <textarea
+                  rows={2}
+                  value={chartHook}
+                  onChange={(e) => onChangeHook(e.target.value)}
+                  placeholder="Write a punchy editorial hook..."
+                  className="w-full px-3 py-2 rounded-lg bg-[var(--hc-surface)] border border-[var(--hc-rule)] font-editorial text-lg font-medium text-[var(--hc-text)] focus:outline-none focus:border-[var(--hc-accent)] resize-none"
+                  aria-label="Edit chart hook"
+                />
+                <textarea
+                  rows={2}
+                  value={chartHeadline}
+                  onChange={(e) => onChangeHeadline(e.target.value)}
+                  placeholder="Write a concise subtitle..."
+                  className="w-full px-3 py-1.5 rounded-lg bg-[var(--hc-surface)] border border-[var(--hc-rule)] text-xs text-[var(--hc-text-secondary)] focus:outline-none focus:border-[var(--hc-accent)] resize-none"
+                  aria-label="Edit chart subtitle"
+                />
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {(["shocking", "optimistic", "contrarian"] as const).map((style) => (
+                      <button
+                        key={style}
+                        type="button"
+                        onClick={() => onChangeHook(inlineHookVariants[style])}
+                        className="ui-btn px-2.5 py-1 rounded-lg text-[11px] font-medium border border-[var(--hc-rule)] bg-[var(--hc-surface)] text-[var(--hc-text)] hover:border-[var(--hc-text)] capitalize cursor-pointer"
+                      >
+                        {style}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onApplyAutoFit("workspace");
+                        onChangeHook(inlineHookVariants.shocking);
+                        onChangeHeadline(null);
+                        showToast("Polished card layout and hook");
+                      }}
+                      className="ui-btn px-2.5 py-1 rounded-lg text-[11px] font-medium border border-[var(--hc-rule)] bg-[var(--hc-surface)] text-[var(--hc-accent)] cursor-pointer"
+                    >
+                      Polish card
+                    </button>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {onSaveCard && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onSaveCard();
+                          showToast("Saved to My Cards");
+                        }}
+                        className="ui-btn px-2.5 py-1 rounded-lg text-[11px] font-medium border border-[var(--hc-rule)] text-[var(--hc-text)] cursor-pointer"
+                      >
+                        Save card
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setEditingHeader(false)}
+                      className="ui-btn px-3 py-1 rounded-lg text-[11px] font-semibold bg-[var(--hc-accent)] text-white cursor-pointer"
+                    >
+                      Done
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div
+                className={!isClassroom && !isEmbed ? "cursor-pointer" : undefined}
+                onClick={() => {
+                  if (!isClassroom && !isEmbed) setEditingHeader(true);
+                }}
+                title={!isClassroom && !isEmbed ? "Tap to edit hook and subtitle" : undefined}
+              >
+                <h2
+                  className={
+                    isClassroom
+                      ? "font-editorial text-3xl sm:text-4xl font-medium text-[var(--hc-text)] leading-[1.14] tracking-tight"
+                      : "font-editorial text-[26px] sm:text-[32px] lg:text-[34px] font-medium text-[var(--hc-text)] leading-[1.14] tracking-tight"
+                  }
+                >
+                  <AnimatedHookText
+                    text={chartHook}
+                    storyKey={`${currentStory.id}-${chartHook}`}
+                    accentColor={palette.accent}
+                  />
+                </h2>
+                <p className="text-[14px] sm:text-[15px] text-[var(--hc-text-secondary)] mt-1.5 leading-snug">
+                  {!hasPendingUnverified && (
+                    <span className="text-[#1F7A4D] font-semibold mr-1.5">
+                      <span aria-hidden="true">✓</span> Data-checked.
+                    </span>
+                  )}
+                  <span>{chartHeadline}</span>
+                </p>
+              </div>
+            )}
+          </div>
+
+      {/* Phase 11 v2: One-Tap Hope/Worry Reaction Split + Primary "What's your take?" & "Share" CTA */}
       {!isEmbed && !isClassroom && activeTrends.length > 0 && (
-        <div className="mt-2.5 sm:mt-4 pt-3 border-t border-[var(--hc-rule)] space-y-2.5 sm:space-y-3.5">
+        <div className="order-4 mt-2.5 sm:mt-4 pt-3 border-t border-[var(--hc-rule)] space-y-2.5 sm:space-y-3.5">
           {/* Does this curve give you hope or worry? */}
           <div className="space-y-1.5">
             <div className="text-[13px] font-medium text-[var(--hc-text)]">
@@ -2256,6 +2286,8 @@ export function LogChartSVG({
           </div>
         </div>
       )}
+        </div>
+      </div>
 
       {/* Calm Play Menu Sheet (Why log?, Your lifetime, Guess the curve, Scroll, Surprise me) */}
       {playMenuOpen && (

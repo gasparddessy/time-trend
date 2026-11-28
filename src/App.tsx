@@ -404,11 +404,13 @@ export default function App() {
   return (
     <div
       className={`mx-auto px-4 sm:px-6 py-3 sm:py-5 min-h-screen transition-[max-width] duration-200 ${
-        sidebarOpen && !isStoriesRoute && !isScrollRoute
-          ? "max-w-[1140px]"
-          : isStoriesRoute || isScrollRoute
-            ? "max-w-[1040px]"
-            : "max-w-[680px]"
+        isWhyRoute || isTermsRoute
+          ? "max-w-[720px]"
+          : sidebarOpen && !isStoriesRoute && !isScrollRoute
+            ? "max-w-[1320px]"
+            : isStoriesRoute || isScrollRoute
+              ? "max-w-[1080px]"
+              : "max-w-[680px] lg:max-w-[1220px]"
       }`}
     >
       {/* Calm Editorial App Header (matching docs/design/v1-story.png) */}
@@ -662,15 +664,16 @@ export default function App() {
           </div>
         </section>
 
-        {/* RIGHT COLUMN on Desktop / BOTTOM SHEET on Mobile & Tablet (<1024px) */}
+        {/* Slide-Over Drawer on Desktop / Bottom Sheet on Mobile (<1024px) so 2-column chart stays full width */}
         {sidebarOpen && (
           <div
-            className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-[3px] flex items-end lg:static lg:inset-auto lg:z-auto lg:bg-transparent lg:backdrop-blur-none lg:block lg:w-[34%] xl:w-[32%] lg:shrink-0"
+            className="fixed inset-0 z-50 bg-black/40 backdrop-blur-[2px] flex items-end lg:items-center lg:justify-end lg:p-4"
             onClick={(e) => {
               if (e.target === e.currentTarget) setSidebarOpen(false);
             }}
           >
-            <Suspense fallback={<div className="p-6 text-xs text-slate-400">Loading datasets…</div>}>
+            <div className="w-full lg:w-[420px] lg:max-w-[92vw]">
+            <Suspense fallback={<div className="p-6 text-xs text-[var(--hc-text-secondary)]">Loading datasets…</div>}>
               <AiSidebar
                 trends={store.trends}
                 datasetRankOrder={datasetRankOrder}
@@ -697,6 +700,7 @@ export default function App() {
                 onDeleteSavedCard={handleDeleteSavedCard}
               />
             </Suspense>
+            </div>
           </div>
         )}
       </div>
