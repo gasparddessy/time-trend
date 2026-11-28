@@ -59,7 +59,7 @@ function renderFormattedText(text: string) {
             token.length > 4
           ) {
             return (
-              <strong key={tokenIdx} className="font-semibold text-slate-50">
+              <strong key={tokenIdx} className="font-semibold text-[var(--hc-text)]">
                 {token.slice(2, -2)}
               </strong>
             );
@@ -72,7 +72,7 @@ function renderFormattedText(text: string) {
             return (
               <code
                 key={tokenIdx}
-                className="font-mono-num text-[11px] bg-slate-800 text-sky-300 px-1 py-0.5 rounded"
+                className="font-mono-num text-[11px] bg-[var(--hc-subtle)] border border-[var(--hc-rule)] text-[var(--hc-accent)] px-1 py-0.5 rounded"
               >
                 {token.slice(1, -1)}
               </code>
@@ -89,16 +89,25 @@ function renderFormattedText(text: string) {
 function SourceList({ sources }: { sources: SourceCitation[] }) {
   if (sources.length === 0) return null;
   return (
-    <div className="mt-2 pt-2 border-t border-slate-800 flex flex-wrap items-center gap-1.5">
+    <div className="mt-2 pt-2 border-t border-[var(--hc-rule)] flex flex-wrap items-center gap-1.5">
       {sources.map((src) => (
         <a
           key={src.url}
           href={src.url}
           target="_blank"
           rel="noopener noreferrer"
-          className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-slate-900 border border-slate-700 text-[10px] font-medium text-slate-300 hover:text-sky-300 hover:border-sky-500/50"
+          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-medium ${
+            src.unverified
+              ? "bg-amber-50 border-amber-300 text-amber-900 hover:border-amber-500"
+              : "bg-[var(--hc-subtle)] border-[var(--hc-rule)] text-[var(--hc-text-secondary)] hover:text-[var(--hc-text)] hover:border-[var(--hc-text)]"
+          }`}
         >
           <span className="truncate max-w-[130px]">{src.title}</span>
+          {src.unverified && (
+            <span className="px-1 py-px rounded bg-amber-200/80 text-amber-900 text-[9px] font-semibold">
+              Unverified
+            </span>
+          )}
           <span aria-hidden="true">↗</span>
         </a>
       ))}
@@ -143,8 +152,24 @@ export function AiSidebar({
   const [showAll, setShowAll] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   const [highlightInput, setHighlightInput] = useState(false);
+  const [loadingStep, setLoadingStep] = useState<0 | 1 | 2>(0);
 
   const inputRef = useRef<HTMLInputElement>(null);
+
+  // WP6: Step progress while generating ("Finding sources" -> "Checking numbers" -> "Drawing")
+  useEffect(() => {
+    if (!isLoading) {
+      setLoadingStep(0);
+      return;
+    }
+    setLoadingStep(0);
+    const t1 = window.setTimeout(() => setLoadingStep(1), 2200);
+    const t2 = window.setTimeout(() => setLoadingStep(2), 4800);
+    return () => {
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+    };
+  }, [isLoading]);
 
   useEffect(() => {
     if (focusTrigger === 0) return;
@@ -440,8 +465,8 @@ export function AiSidebar({
                   }}
                   className={
                     selected
-                      ? "ui-btn px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-950 cursor-pointer"
-                      : "ui-btn px-2.5 py-1 rounded-full text-[11px] font-medium text-slate-400 hover:text-slate-100 hover:bg-slate-800/80 cursor-pointer"
+                      ? "ui-btn px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[var(--hc-text)] text-[var(--hc-bg)] cursor-pointer"
+                      : "ui-btn px-2.5 py-1 rounded-full text-[11px] font-medium text-[var(--hc-text-secondary)] hover:text-[var(--hc-text)] hover:bg-[var(--hc-subtle)] cursor-pointer"
                   }
                 >
                   {cat.label}
@@ -454,13 +479,13 @@ export function AiSidebar({
 
       {/* Config Warnings (only if something is actually misconfigured) */}
       {geminiConfigured === false && (
-        <div className="px-4 py-2 bg-amber-950/50 border-b border-amber-500/30 text-[11px] text-amber-200">
+        <div className="px-4 py-2 bg-amber-50 border-b border-amber-200 text-[11px] text-amber-900">
           Add <code className="font-mono-num">GEMINI_API_KEY</code> to create
           new datasets with AI.
         </div>
       )}
       {needsSchema && (
-        <div className="px-4 py-2 bg-sky-950/50 border-b border-sky-500/30 text-[11px] text-sky-200">
+        <div className="px-4 py-2 bg-[var(--hc-subtle)] border-b border-[var(--hc-rule)] text-[11px] text-[var(--hc-text)]">
           Run <code className="font-mono-num">supabase/schema.sql</code> to save
           datasets to Supabase.
         </div>
@@ -474,10 +499,10 @@ export function AiSidebar({
             type="button"
             disabled={isLoading}
             onClick={() => submitAiQuery(trimmedQuery)}
-            className="ui-btn w-full text-left px-3 py-2.5 rounded-xl bg-sky-500/10 hover:bg-sky-500/15 border border-sky-400/30 flex items-center justify-between gap-2.5 cursor-pointer disabled:opacity-50"
+            className="ui-btn w-full text-left px-3 py-2.5 rounded-xl bg-[var(--hc-accent)]/8 hover:bg-[var(--hc-accent)]/12 border border-[var(--hc-accent)]/30 flex items-center justify-between gap-2.5 cursor-pointer disabled:opacity-50"
           >
             <div className="flex items-center gap-2.5 min-w-0">
-              <span className="w-6 h-6 rounded-lg bg-sky-400 text-slate-950 flex items-center justify-center shrink-0">
+              <span className="w-6 h-6 rounded-lg bg-[var(--hc-accent)] text-white flex items-center justify-center shrink-0">
                 <svg
                   width="12"
                   height="12"
@@ -493,37 +518,58 @@ export function AiSidebar({
                 </svg>
               </span>
               <div className="min-w-0">
-                <div className="text-xs font-semibold text-slate-100 truncate">
+                <div className="text-xs font-semibold text-[var(--hc-text)] truncate">
                   Create &ldquo;{trimmedQuery}&rdquo; with AI
                 </div>
-                <div className="text-[11px] text-slate-400">
-                  Researches milestones, saves &amp; plots live
+                <div className="text-[11px] text-[var(--hc-text-secondary)]">
+                  Finds authoritative sources, checks numbers &amp; draws live
                 </div>
               </div>
             </div>
-            <span className="text-sky-400 text-xs font-semibold shrink-0">
+            <span className="text-[var(--hc-accent)] text-xs font-semibold shrink-0">
               →
             </span>
           </button>
         )}
 
-        {/* Inline AI Loading / Result Card */}
+        {/* Inline AI Loading / Step Progress Card (WP6) */}
         {isLoading && (
-          <div className="rounded-xl border border-sky-400/30 bg-sky-500/10 px-3.5 py-3 flex items-center gap-2.5">
-            <div className="flex items-center gap-1 shrink-0">
-              <span className="typing-dot w-1.5 h-1.5 rounded-full bg-sky-400 inline-block" />
-              <span className="typing-dot w-1.5 h-1.5 rounded-full bg-sky-400 inline-block" />
-              <span className="typing-dot w-1.5 h-1.5 rounded-full bg-sky-400 inline-block" />
+          <div className="rounded-xl border border-[var(--hc-accent)]/30 bg-[var(--hc-subtle)] px-3.5 py-3 space-y-2">
+            <div className="flex items-center gap-2.5">
+              <div className="flex items-center gap-1 shrink-0">
+                <span className="typing-dot w-1.5 h-1.5 rounded-full bg-[var(--hc-accent)] inline-block" />
+                <span className="typing-dot w-1.5 h-1.5 rounded-full bg-[var(--hc-accent)] inline-block" />
+                <span className="typing-dot w-1.5 h-1.5 rounded-full bg-[var(--hc-accent)] inline-block" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-[var(--hc-text)] truncate">
+                  {latestUserPrompt
+                    ? `Building “${latestUserPrompt}”…`
+                    : "Building your curve…"}
+                </div>
+              </div>
             </div>
-            <div className="min-w-0">
-              <div className="text-xs font-medium text-slate-100 truncate">
-                {latestUserPrompt
-                  ? `Researching “${latestUserPrompt}”…`
-                  : "Researching milestones…"}
-              </div>
-              <div className="text-[11px] text-slate-400">
-                Checking library &amp; grounding historical data
-              </div>
+            <div className="flex items-center gap-1.5 text-[11px]">
+              {(["Finding sources", "Checking numbers", "Drawing"] as const).map(
+                (stepLabel, idx) => {
+                  const active = loadingStep === idx;
+                  const done = loadingStep > idx;
+                  return (
+                    <span
+                      key={stepLabel}
+                      className={`px-2 py-0.5 rounded-full border ${
+                        active
+                          ? "border-[var(--hc-accent)] bg-[var(--hc-accent)]/10 text-[var(--hc-accent)] font-semibold"
+                          : done
+                            ? "border-[#1F7A4D]/30 bg-[#1F7A4D]/10 text-[#1F7A4D] font-medium"
+                            : "border-[var(--hc-rule)] text-[var(--hc-text-secondary)]"
+                      }`}
+                    >
+                      {done ? `✓ ${stepLabel}` : stepLabel}
+                    </span>
+                  );
+                }
+              )}
             </div>
           </div>
         )}
@@ -539,8 +585,8 @@ export function AiSidebar({
             <div
               className={`rounded-xl border p-3 text-xs leading-relaxed ${
                 latestReply.isError
-                  ? "bg-rose-950/40 border-rose-500/30 text-rose-200"
-                  : "bg-[#0B1221] border-slate-800 text-slate-300"
+                  ? "bg-rose-50 border-rose-200 text-rose-800"
+                  : "bg-[var(--hc-surface)] border-[var(--hc-rule)] text-[var(--hc-text)]"
               }`}
             >
               <div className="flex items-start justify-between gap-2 mb-1">
@@ -552,12 +598,12 @@ export function AiSidebar({
                         color={cardTrend.color}
                         size={10}
                       />
-                      <span className="font-semibold text-slate-50 truncate">
+                      <span className="font-semibold text-[var(--hc-text)] truncate">
                         {cardTrend.name}
                       </span>
                     </>
                   ) : (
-                    <span className="font-semibold text-slate-50">
+                    <span className="font-semibold text-[var(--hc-text)]">
                       {latestReply.title ?? "AI Answer"}
                     </span>
                   )}
@@ -568,14 +614,16 @@ export function AiSidebar({
                     <span
                       className={
                         isDuplicateCard
-                          ? "text-[10px] font-medium px-1.5 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-400/25"
-                          : "text-[10px] font-medium px-1.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-400/25"
+                          ? "text-[10px] font-medium px-1.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-300"
+                          : cardTrend.status === "pending"
+                            ? "text-[10px] font-medium px-1.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-300"
+                            : "text-[10px] font-medium px-1.5 py-0.5 rounded-full bg-[#1F7A4D]/10 text-[#1F7A4D] border border-[#1F7A4D]/30"
                       }
                     >
                       {isDuplicateCard
                         ? "Exists"
                         : cardTrend.status === "pending"
-                          ? "Pending review"
+                          ? "Unverified"
                           : latestReply.persistedToDb
                             ? "Saved"
                             : "Added"}
@@ -587,7 +635,7 @@ export function AiSidebar({
                       setShowHistory(false);
                       onClearChat();
                     }}
-                    className="text-slate-500 hover:text-slate-200 text-sm leading-none px-0.5 cursor-pointer"
+                    className="text-[var(--hc-text-secondary)] hover:text-[var(--hc-text)] text-sm leading-none px-0.5 cursor-pointer"
                     aria-label="Dismiss AI result"
                     title="Dismiss"
                   >
@@ -604,7 +652,7 @@ export function AiSidebar({
                   {latestReply.addedTrends.map((t) => (
                     <span
                       key={t.id}
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-900 border border-slate-700 text-slate-100"
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[var(--hc-subtle)] border border-[var(--hc-rule)] text-[var(--hc-text)]"
                     >
                       <MarkerIcon shape={t.marker} color={t.color} size={8} />
                       <span>{t.name}</span>
@@ -616,7 +664,7 @@ export function AiSidebar({
               {msgSources.length > 0 && <SourceList sources={msgSources} />}
 
               {/* 1-Tap Action Chips: never leave AI replies as a dead-end wall of text */}
-              <div className="mt-2.5 pt-2 border-t border-slate-800/80 flex flex-wrap items-center gap-1.5">
+              <div className="mt-2.5 pt-2 border-t border-[var(--hc-rule)] flex flex-wrap items-center gap-1.5">
                 {cardTrend && onClose && (
                   <button
                     type="button"

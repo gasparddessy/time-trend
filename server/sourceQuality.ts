@@ -6,6 +6,8 @@ import type { SourceCitation } from "../src/types/trend";
  */
 const BLOCKED_DOMAIN_PATTERNS: readonly string[] = [
   "quizlet.com",
+  "quiztimate.com",
+  "everything-everywhere.com",
   "brainly.",
   "chegg.com",
   "coursehero.com",
@@ -16,6 +18,10 @@ const BLOCKED_DOMAIN_PATTERNS: readonly string[] = [
   "listverse.com",
   "ranker.com",
   "boredpanda.com",
+  "brightside.me",
+  "mentalfloss.com",
+  "howstuffworks.com",
+  "facts.net",
   "quora.com",
   "reddit.com",
   "pinterest.",
@@ -35,6 +41,8 @@ const BLOCKED_DOMAIN_PATTERNS: readonly string[] = [
   "scribd.com",
   "prezi.com",
   "fandom.com",
+  "blogspot.",
+  "wordpress.com",
 ];
 
 const TRUSTED_DOMAIN_PATTERNS: readonly string[] = [
@@ -47,6 +55,8 @@ const TRUSTED_DOMAIN_PATTERNS: readonly string[] = [
   "imf.org",
   "oecd.org",
   "iea.org",
+  "ctbuh.org",
+  "skyscrapercenter.com",
   "nasa.gov",
   "noaa.gov",
   "usgs.gov",
@@ -55,6 +65,7 @@ const TRUSTED_DOMAIN_PATTERNS: readonly string[] = [
   "bls.gov",
   "cdc.gov",
   "nih.gov",
+  "loc.gov",
   "stlouisfed.org",
   "nature.com",
   "science.org",
@@ -73,6 +84,9 @@ const TRUSTED_DOMAIN_PATTERNS: readonly string[] = [
   "nuclearweaponarchive.org",
   "epoch.ai",
   "epochai.org",
+  "si.edu",
+  "ec.europa.eu",
+  "ecb.europa.eu",
   "stanford.edu",
   "mit.edu",
   "harvard.edu",
@@ -110,7 +124,9 @@ export function isTrustedSourceDomain(url: string): boolean {
 }
 
 /**
- * Filters out blocked quiz/listicle domains and sorts trusted academic/statistical sources first.
+ * Filters out blocked quiz/listicle domains, sorts trusted academic/statistical
+ * sources first, and explicitly tags any non-allowlist domain with `unverified: true`
+ * so the UI visibly badges outside sources.
  */
 export function filterTrustedSources(
   sources: SourceCitation[],
@@ -124,7 +140,11 @@ export function filterTrustedSources(
     const key = src.url.trim().toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);
-    clean.push({ src, trusted: isTrustedSourceDomain(src.url) });
+    const trusted = isTrustedSourceDomain(src.url);
+    clean.push({
+      src: trusted ? { title: src.title, url: src.url } : { title: src.title, url: src.url, unverified: true },
+      trusted,
+    });
   }
 
   clean.sort((a, b) => Number(b.trusted) - Number(a.trusted));
