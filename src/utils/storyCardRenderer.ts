@@ -16,6 +16,7 @@ import { formatValueHuman } from "./formatters";
 import {
   computeXAxisTicks,
   computeYScales,
+  getStoryKeyYear,
   lerp,
   xScale,
   xScaleLinear,
@@ -118,33 +119,15 @@ export function formatGrowthMultiplier(startValue: number, endValue: number): st
 }
 
 /**
- * Finds the sharpest inflection calendar year across active curves within maxYbp
- * so the share card X-axis always marks the key historical moment (e.g. "1945", "1969").
+ * WP7: Delegates directly to canonical `getStoryKeyYear` in scales.ts so the
+ * share card X-axis key year ALWAYS matches the live app key year.
  */
 export function findKeyMomentTick(
   activeTrends: Trend[],
   maxYbp: number
 ): { label: string; ybp: number } | null {
-  let bestJump = 0;
-  let best: { label: string; ybp: number } | null = null;
-  for (const trend of activeTrends) {
-    const pts = trend.points.filter((pt) => pt.yearsBeforePresent <= maxYbp * 1.001);
-    for (let i = 1; i < pts.length; i++) {
-      const prev = pts[i - 1];
-      const cur = pts[i];
-      const jump = Math.abs(
-        Math.log10(Math.max(1e-12, cur.value) / Math.max(1e-12, prev.value))
-      );
-      if (jump > bestJump) {
-        const yearMatch = cur.timeLabel.match(/\b(1[5-9]\d{2}|20[0-2]\d)\b/);
-        if (yearMatch) {
-          bestJump = jump;
-          best = { label: yearMatch[1], ybp: cur.yearsBeforePresent };
-        }
-      }
-    }
-  }
-  return bestJump >= 0.4 ? best : null;
+  const hit = getStoryKeyYear(activeTrends[0], maxYbp, activeTrends.slice(1));
+  return hit ? { label: hit.label, ybp: hit.ybp } : null;
 }
 
 function drawRoundedRect(
@@ -664,7 +647,14 @@ export function drawStoryCardOnCanvas(
       theme: story.theme,
     });
 
-    const xTicks = computeXAxisTicks(story.p, layout, false, maxYbp);
+    const keyMoment = findKeyMomentTick(activeTrends, maxYbp);
+    const xTicks = computeXAxisTicks(
+      story.p,
+      layout,
+      false,
+      maxYbp,
+      keyMoment?.label ?? null
+    );
 
     // Calm Horizontal Hairline Grid (era bands & red Last 100 Years band removed per Part D)
     for (const tk of scales.gridLines) {
@@ -765,12 +755,11 @@ export function drawStoryCardOnCanvas(
       ctx.restore();
     }
 
-    // X-Axis ticks (Log scale) — always marks the key historical moment (e.g. 1945, 1969)
+    // X-Axis ticks (Log scale) — always marks the canonical story key year
     if (logAlpha > 0.01) {
       ctx.save();
       ctx.globalAlpha = logAlpha;
 
-      const keyMoment = findKeyMomentTick(activeTrends, maxYbp);
       const cardTicks = [...xTicks];
       if (keyMoment) {
         const keyTx = xScale(keyMoment.ybp, story.p, layout, maxYbp);

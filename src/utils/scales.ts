@@ -601,11 +601,73 @@ function isFourDigitYear(label: string): boolean {
   return /^\d{4}$/.test(label);
 }
 
+export interface StoryKeyYear {
+  label: string;
+  year: number;
+  ybp: number;
+}
+
+/**
+ * WP7: Single canonical key-year finder shared by BOTH the live SVG chart
+ * and the Canvas share-card renderer.
+ * Finds the sharpest single-step logarithmic jump on the story's primary accent curve
+ * within `maxYbp`, falling back to secondary curves only if the primary curve has no
+ * calendar-year inflection in window.
+ */
+export function getStoryKeyYear(
+  accentTrend: Trend | null | undefined,
+  maxYbp: number,
+  fallbackTrends: Trend[] = []
+): StoryKeyYear | null {
+  const findOnTrend = (trend: Trend): { keyYear: StoryKeyYear; jump: number } | null => {
+    const pts = trend.points.filter((pt) => pt.yearsBeforePresent <= maxYbp * 1.001);
+    let bestJump = 0;
+    let best: StoryKeyYear | null = null;
+    for (let i = 1; i < pts.length; i++) {
+      const prev = pts[i - 1];
+      const cur = pts[i];
+      const jump = Math.abs(
+        Math.log10(Math.max(1e-12, cur.value) / Math.max(1e-12, prev.value))
+      );
+      if (jump > bestJump) {
+        const yearMatch =
+          cur.timeLabel.match(/\b(1[5-9]\d{2}|20[0-2]\d)\b/) ??
+          cur.milestone.match(/\b(1[5-9]\d{2}|20[0-2]\d)\b/);
+        if (yearMatch) {
+          const year = Number(yearMatch[1]);
+          bestJump = jump;
+          best = {
+            label: yearMatch[1],
+            year,
+            ybp: cur.yearsBeforePresent,
+          };
+        }
+      }
+    }
+    return best && bestJump >= 0.35 ? { keyYear: best, jump: bestJump } : null;
+  };
+
+  if (accentTrend) {
+    const primaryHit = findOnTrend(accentTrend);
+    if (primaryHit) return primaryHit.keyYear;
+  }
+
+  let bestFallback: { keyYear: StoryKeyYear; jump: number } | null = null;
+  for (const t of fallbackTrends) {
+    const hit = findOnTrend(t);
+    if (hit && (!bestFallback || hit.jump > bestFallback.jump)) {
+      bestFallback = hit;
+    }
+  }
+  return bestFallback?.keyYear ?? null;
+}
+
 export function computeXAxisTicks(
   p: number,
   layout: ChartLayout,
   isMobile: boolean,
-  maxYbp: number = MAX_YBP
+  maxYbp: number = MAX_YBP,
+  highlightYear?: string | null
 ): XAxisTickLayout[] {
   const plotLeft = layout.padLeft;
   const plotRight = layout.width - layout.padRight;
@@ -630,10 +692,12 @@ export function computeXAxisTicks(
     isFirst: boolean;
   }> = [];
 
+  const cleanHighlight = highlightYear ? highlightYear.trim() : "";
+
   for (let i = 0; i < rawTicks.length; i++) {
     const tk = rawTicks[i];
     const tx = xScale(tk.ybp, p, layout, maxYbp);
-    const isHighlight = tk.label === "1945" || tk.label === "1961";
+    const isHighlight = Boolean(cleanHighlight && tk.label === cleanHighlight);
     const isFirst = i === 0;
     const isAnchor = isFirst || tk.label === "Present" || isHighlight;
 

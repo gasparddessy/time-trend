@@ -43,13 +43,13 @@ import {
   computeYScales,
   easeInOutCubic,
   findNearestRenderedPoint,
+  getStoryKeyYear,
   lerp,
   xScale,
   xScaleLinear,
   yScaleLinear,
 } from "../utils/scales";
 import {
-  findKeyMomentTick,
   formatGrowthMultiplier,
   renderStoryCardBlob,
   SHARE_FORMAT_SPECS,
@@ -897,7 +897,7 @@ export function LogChartSVG({
   const isAnimatingMorph = morphT > 0.001 && morphT < 0.999;
   const palette = getEditorialPalette(currentStory.theme);
   const keyMomentTick = useMemo(
-    () => findKeyMomentTick(activeTrends, maxYbp),
+    () => getStoryKeyYear(activeTrends[0], maxYbp, activeTrends.slice(1)),
     [activeTrends, maxYbp]
   );
 
