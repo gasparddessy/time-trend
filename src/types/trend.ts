@@ -29,6 +29,18 @@ export interface Story {
   theme: StoryTheme;
   showCredit: boolean;
   source?: "human" | "ai" | "template";
+  /** Original story slug/id when created via Remix */
+  remixedFrom?: string;
+}
+
+export interface GuessCardOverlay {
+  trendId: string;
+  cutoffYbp: number;
+  guessPoints: Array<{ yearsBeforePresent: number; value: number }>;
+  errorOom: number;
+  direction: "under" | "over" | "spot_on";
+  trueEndValue: number;
+  guessEndValue: number;
 }
 
 export interface TimeWindowOption {

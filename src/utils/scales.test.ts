@@ -46,6 +46,12 @@ import {
   computeComboScores,
   rankCombos,
 } from "../../server/comboStats";
+import { AUTO_STORY_SCORE_THRESHOLD } from "../../server/autoStoryTrigger";
+import {
+  computeLifetimeSummary,
+  interpolateTrendValueAtYbp,
+} from "./lifetimeStats";
+import { computeGuessScore } from "./guessScoring";
 import {
   computeChartCallouts,
   computeEndpointBadges,
@@ -734,5 +740,43 @@ describe("Formatters, sanitization, export & rate limiting", () => {
     const repeat = resolveOpeningRotationStory({ storage: fakeStorage, random: () => 0.99 });
     expect(repeat.isNewAssignment).toBe(false);
     expect(repeat.preset.id).toBe(first.preset.id);
+  });
+
+  it("computes dataset-grounded lifetime statistics, Guess the Curve scores, and remix URL round-trips", () => {
+    const pop = BUILTIN_TRENDS.find((t) => t.id === "global_population")!;
+    const valAtBirth = interpolateTrendValueAtYbp(pop, 36); // ~1990
+    expect(valAtBirth).toBeGreaterThan(3_000_000_000);
+    expect(valAtBirth).toBeLessThan(8_200_000_000);
+
+    const life = computeLifetimeSummary([pop], 1990, 2026);
+    expect(life.birthYear).toBe(1990);
+    expect(life.primary?.linearGrowthSharePct).toBeGreaterThan(20);
+    expect(life.primary?.linearGrowthSharePct).toBeLessThan(80);
+    expect(life.hook).toContain("while I was alive");
+
+    const weapon = BUILTIN_TRENDS.find((t) => t.id === "weapon_power")!;
+    const guessUnder = computeGuessScore({
+      trend: weapon,
+      guessPoints: [{ yearsBeforePresent: 1, value: 1e6 }],
+    });
+    expect(guessUnder.direction).toBe("under");
+    expect(guessUnder.errorOom).toBeGreaterThan(10);
+    expect(guessUnder.hook).toContain("orders of magnitude");
+
+    const guessSpotOn = computeGuessScore({
+      trend: weapon,
+      guessPoints: [{ yearsBeforePresent: 1, value: 2.0e17 }],
+    });
+    expect(guessSpotOn.direction).toBe("spot_on");
+
+    // Remix URL parameter round-trip
+    const remixed = {
+      ...getStoryPresetById("weapons")!,
+      remixedFrom: "weapons",
+    };
+    const qs = encodeStoryQuery(remixed);
+    expect(qs).toContain("rf=weapons");
+    expect(decodeViewFromUrl("/", qs)?.remixedFrom).toBe("weapons");
+    expect(AUTO_STORY_SCORE_THRESHOLD).toBe(30);
   });
 });

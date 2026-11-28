@@ -27,6 +27,7 @@ export interface DecodedUrlView {
   theme?: StoryTheme;
   showCredit?: boolean;
   ogHash?: string;
+  remixedFrom?: string;
 }
 
 const VALID_WINDOWS = new Set<TimeWindowId>([
@@ -134,6 +135,8 @@ export function decodeViewFromUrl(
   const ogHash =
     params.get("og")?.trim() ||
     (slugFromPath && !candidatePreset ? slugFromPath : undefined);
+  const rawRf = params.get("rf")?.trim().toLowerCase() || "";
+  const remixedFrom = /^[a-z0-9_-]{2,40}$/i.test(rawRf) ? rawRf : undefined;
 
   if (
     !candidatePreset &&
@@ -161,6 +164,7 @@ export function decodeViewFromUrl(
     theme,
     showCredit,
     ogHash,
+    remixedFrom,
   };
 }
 
@@ -170,7 +174,12 @@ export function decodeViewFromUrl(
 export function encodeStoryQuery(story: Story): string {
   const params = new URLSearchParams();
 
-  if (story.presetId && story.theme === "dark" && story.showCredit) {
+  if (
+    story.presetId &&
+    story.theme === "dark" &&
+    story.showCredit &&
+    !story.remixedFrom
+  ) {
     params.set("s", story.presetId);
     return `?${params.toString()}`;
   }
@@ -202,6 +211,9 @@ export function encodeStoryQuery(story: Story): string {
   }
   if (!story.showCredit) {
     params.set("cr", "0");
+  }
+  if (story.remixedFrom) {
+    params.set("rf", story.remixedFrom);
   }
 
   const qs = params.toString();
@@ -235,7 +247,12 @@ export function buildStoryShareUrl(
   const resolvedSource = utmSource ?? platform;
   const resolvedMedium = utmMedium ?? "social";
 
-  if (story.presetId && story.theme === "dark" && story.showCredit) {
+  if (
+    story.presetId &&
+    story.theme === "dark" &&
+    story.showCredit &&
+    !story.remixedFrom
+  ) {
     const base = `${APP_PUBLIC_URL}/s/${story.presetId}`;
     if (!includeUtm || !resolvedSource) return base;
     return `${base}?utm_source=${encodeURIComponent(resolvedSource)}&utm_medium=${encodeURIComponent(resolvedMedium)}`;

@@ -22,7 +22,19 @@ export type AnalyticsEventName =
   | "adjust_opened"
   | "first_story_assigned"
   | "first_interaction"
-  | "combo_recorded";
+  | "combo_recorded"
+  // Phase 8 additions
+  | "carousel_advanced"
+  | "carousel_paused"
+  | "carousel_stopped"
+  | "remix_clicked"
+  | "surprise_me_clicked"
+  | "lifetime_calculated"
+  | "lifetime_shared"
+  | "guess_game_started"
+  | "guess_game_completed"
+  | "guess_result_shared"
+  | "gallery_tab_changed";
 
 let currentStoryId = "weapons";
 

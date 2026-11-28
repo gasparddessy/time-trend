@@ -1,0 +1,318 @@
+import { useEffect, useMemo, useState } from "react";
+import type { ShareFormat, Story, Trend } from "../types/trend";
+import { trackEvent } from "../utils/analytics";
+import { recordComboClientEvent } from "../utils/comboTracker";
+import { triggerDownload } from "../utils/exporters";
+import { formatValueHuman } from "../utils/formatters";
+import { computeLifetimeSummary } from "../utils/lifetimeStats";
+import { buildNativeImageSharePayload, classifyShareError } from "../utils/shareFlow";
+import { renderStoryCardBlob } from "../utils/storyCardRenderer";
+
+interface LifetimeModalProps {
+  open: boolean;
+  onClose: () => void;
+  story: Story;
+  activeTrends: Trend[];
+  allTrends: Trend[];
+  birthYear: number | null;
+  onApplyBirthYear: (year: number | null) => void;
+}
+
+const QUICK_YEARS = [1965, 1975, 1985, 1990, 1995, 2000, 2005];
+
+export function LifetimeModal({
+  open,
+  onClose,
+  story,
+  activeTrends,
+  allTrends,
+  birthYear,
+  onApplyBirthYear,
+}: LifetimeModalProps) {
+  const currentYear = new Date().getFullYear();
+  const [inputYear, setInputYear] = useState<string>(() =>
+    String(birthYear ?? 1990)
+  );
+  const [format, setFormat] = useState<ShareFormat>("portrait");
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [cardBlob, setCardBlob] = useState<Blob | null>(null);
+  const [status, setStatus] = useState<string | null>(null);
+
+  const parsedYear = useMemo(() => {
+    const n = Number(inputYear);
+    if (!Number.isFinite(n)) return 1990;
+    return Math.max(1900, Math.min(currentYear - 1, Math.round(n)));
+  }, [inputYear, currentYear]);
+
+  const summary = useMemo(
+    () => computeLifetimeSummary(activeTrends, parsedYear, currentYear),
+    [activeTrends, parsedYear, currentYear]
+  );
+
+  const lifetimeStory: Story = useMemo(
+    () => ({
+      ...story,
+      id: `${story.id}-born-${parsedYear}`,
+      presetId: undefined,
+      hook: summary.hook,
+      headline: summary.headline,
+    }),
+    [story, parsedYear, summary]
+  );
+
+  useEffect(() => {
+    if (!open) return;
+    trackEvent("lifetime_calculated", {
+      birthYear: parsedYear,
+      storyId: story.id,
+      sharePct: summary.primary?.linearGrowthSharePct ?? 0,
+    });
+  }, [open, parsedYear, story.id, summary.primary?.linearGrowthSharePct]);
+
+  useEffect(() => {
+    if (!open || activeTrends.length === 0) return;
+    let cancelled = false;
+    let objUrl: string | null = null;
+    renderStoryCardBlob({
+      story: lifetimeStory,
+      trends: allTrends,
+      format,
+      platform: "x",
+      lifetimeBirthYear: parsedYear,
+    })
+      .then((blob) => {
+        if (cancelled) return;
+        objUrl = URL.createObjectURL(blob);
+        setCardBlob(blob);
+        setPreviewUrl(objUrl);
+      })
+      .catch(() => {
+        // Ignore transient render error
+      });
+
+    return () => {
+      cancelled = true;
+      if (objUrl) URL.revokeObjectURL(objUrl);
+    };
+  }, [open, activeTrends.length, allTrends, lifetimeStory, format, parsedYear]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, onClose]);
+
+  if (!open) return null;
+
+  const filename = `hucurve-lifetime-${parsedYear}-${format}.png`;
+
+  const handleShareCard = () => {
+    if (!cardBlob) return;
+    trackEvent("lifetime_shared", { birthYear: parsedYear, format, storyId: story.id });
+    recordComboClientEvent({
+      trendIds: story.trendIds,
+      timeWindow: story.timeWindow,
+      yMode: story.yMode,
+      event: "share",
+      storyId: story.id,
+    });
+
+    const file = new File([cardBlob], filename, { type: "image/png" });
+    const nav = navigator as Navigator & {
+      canShare?: (data: ShareData) => boolean;
+    };
+    if (
+      typeof nav.share === "function" &&
+      typeof nav.canShare === "function" &&
+      nav.canShare({ files: [file] })
+    ) {
+      nav
+        .share(buildNativeImageSharePayload(lifetimeStory, file))
+        .then(() => setStatus("Shared! Follow @GaspardBelgium for new curves"))
+        .catch((err: unknown) => {
+          if (classifyShareError(err) === "abort") return;
+          triggerDownload(cardBlob, filename, "image/png");
+          setStatus(`Saved ${filename}`);
+        });
+      return;
+    }
+
+    triggerDownload(cardBlob, filename, "image/png");
+    setStatus(`Saved ${filename} — ready to share!`);
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/80 backdrop-blur-[3px]"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Your lifetime on the curve"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="w-full max-w-4xl bg-[#0F172A] rounded-2xl border border-slate-800 shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
+        <div className="px-4 sm:px-5 py-3.5 border-b border-slate-800 flex items-center justify-between bg-[#0B1221]">
+          <div>
+            <h3 className="text-base font-bold text-slate-50">
+              Your Lifetime on the Curve
+            </h3>
+            <p className="text-xs text-slate-400">
+              Enter your birth year to see how much of human history happened while you were alive.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="ui-btn px-2.5 py-1 rounded-lg text-xs font-medium text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
+          >
+            Close
+          </button>
+        </div>
+
+        <div className="p-4 sm:p-5 overflow-y-auto custom-scroll grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          {/* Left: Birth Year Controls & Exact Breakdown */}
+          <div className="lg:col-span-5 space-y-4">
+            <div className="p-3.5 rounded-xl bg-[#080E1E] border border-slate-800 space-y-2.5">
+              <label
+                htmlFor="lifetime-birth-year"
+                className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400"
+              >
+                Birth Year (1900–{currentYear - 1})
+              </label>
+              <div className="flex items-center gap-2">
+                <input
+                  id="lifetime-birth-year"
+                  type="number"
+                  min={1900}
+                  max={currentYear - 1}
+                  value={inputYear}
+                  onChange={(e) => setInputYear(e.target.value)}
+                  className="w-28 rounded-xl border border-slate-700 bg-[#0B1221] px-3 py-2 text-base font-mono-num font-bold text-sky-300 focus:border-sky-400 outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    onApplyBirthYear(parsedYear);
+                    onClose();
+                  }}
+                  className="ui-btn flex-1 px-3 py-2 rounded-xl text-xs font-semibold bg-sky-500/15 border border-sky-400/35 text-sky-300 hover:bg-sky-500/25 cursor-pointer"
+                >
+                  Shade on live chart
+                </button>
+                {birthYear !== null && (
+                  <button
+                    type="button"
+                    onClick={() => onApplyBirthYear(null)}
+                    className="ui-btn px-2.5 py-2 rounded-xl text-xs text-slate-400 hover:text-white bg-slate-800 cursor-pointer"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {QUICK_YEARS.map((yr) => (
+                  <button
+                    key={yr}
+                    type="button"
+                    onClick={() => setInputYear(String(yr))}
+                    className={
+                      parsedYear === yr
+                        ? "px-2 py-0.5 rounded-full text-[11px] font-mono-num font-bold bg-sky-400 text-slate-950 cursor-pointer"
+                        : "px-2 py-0.5 rounded-full text-[11px] font-mono-num bg-slate-900 border border-slate-800 text-slate-400 hover:text-white cursor-pointer"
+                    }
+                  >
+                    {yr}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Per-Curve Calculated Stats */}
+            <div className="space-y-2">
+              {summary.breakdowns.map((b) => (
+                <div
+                  key={b.trendId}
+                  className="p-3 rounded-xl bg-[#080E1E] border border-slate-800 space-y-1"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-100">
+                      <span
+                        className="w-2 h-2 rounded-full"
+                        style={{ backgroundColor: b.color }}
+                      />
+                      {b.trendName}
+                    </span>
+                    <span className="text-sm font-mono-num font-bold text-sky-400">
+                      {b.linearGrowthSharePct}% in your lifetime
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-slate-400 font-mono-num">
+                    {parsedYear}: {formatValueHuman(b.valueAtBirth, b.shortUnit)} → Today:{" "}
+                    {formatValueHuman(b.currentValue, b.shortUnit)}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {status && (
+              <div
+                role="status"
+                className="px-3 py-2 rounded-xl bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 text-xs font-medium"
+              >
+                {status}
+              </div>
+            )}
+          </div>
+
+          {/* Right: Shareable 4:5 / 9:16 Personal Lifetime Card */}
+          <div className="lg:col-span-7 space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="inline-flex p-0.5 rounded-lg bg-[#070C18] border border-slate-800 gap-0.5">
+                {(["portrait", "story"] as const).map((fmt) => (
+                  <button
+                    key={fmt}
+                    type="button"
+                    onClick={() => setFormat(fmt)}
+                    className={
+                      format === fmt
+                        ? "px-2.5 py-1 rounded-md text-xs font-semibold bg-sky-400 text-slate-950 cursor-pointer"
+                        : "px-2.5 py-1 rounded-md text-xs font-medium text-slate-400 hover:text-white cursor-pointer"
+                    }
+                  >
+                    {fmt === "portrait" ? "4:5 Feed" : "9:16 Story"}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                disabled={!cardBlob}
+                onClick={handleShareCard}
+                className="ui-btn px-4 py-1.5 rounded-xl text-xs font-bold bg-sky-400 text-slate-950 hover:bg-sky-300 disabled:opacity-40 cursor-pointer shadow-md"
+              >
+                Share My Lifetime Card
+              </button>
+            </div>
+
+            <div className="rounded-2xl border border-slate-800 bg-[#070C18] p-3 flex items-center justify-center min-h-[300px]">
+              {previewUrl ? (
+                <img
+                  src={previewUrl}
+                  alt={lifetimeStory.hook}
+                  className="max-h-[420px] w-auto object-contain rounded-xl shadow-xl"
+                />
+              ) : (
+                <span className="text-xs text-slate-400">
+                  Rendering your lifetime card…
+                </span>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
