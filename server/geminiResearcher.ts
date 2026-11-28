@@ -12,6 +12,10 @@ import type {
   Trend,
 } from "../src/types/trend";
 import { findSimilarTrend } from "../src/utils/trendSanitizer.js";
+import {
+  formatCanonicalMultiplier,
+  verifyTextMultipliers,
+} from "../src/utils/multiplierMath.js";
 import { filterTrustedSources } from "./sourceQuality.js";
 
 const SYSTEM_INSTRUCTION = `You are Humanity Curve AI, an expert data journalist, historian of technology, and evolutionary quantitative researcher embedded inside the Humanity Curve multi-dataset logarithmic comparator web app.
@@ -23,8 +27,8 @@ Your three roles:
 2. BUILDING CARDS (1 CURVE BY DEFAULT): Plot ONE newly researched curve unless the user explicitly asks to compare or pair two metrics (e.g. "compare X vs Y" or "alongside population"). Call \`build_card\` with:
    - \`trends\`: 1 newly researched dataset by default (2 only if the user explicitly asks to compare two new metrics), 7 to 11 historically grounded milestones each, strictly positive numeric \`value > 0\`, sorted oldest to newest from earliest relevant era down to 1 "Present".
    - \`existingDatasetIds\`: ONLY include an existing library dataset ID if the user explicitly asked to pair/compare against it; otherwise leave empty \`[]\`.
-   - \`suggestedHook\`: one punchy editorial hook (<= 110 chars) grounded strictly in the new dataset's computed numbers.
-   - \`suggestedHeadline\`: one crisp subtitle (<= 120 chars) naming the exact start-to-end jump.
+   - \`suggestedHook\`: one concise sentence-case editorial hook (< 10 words, calm preset tone, no exclamation marks) grounded strictly in the new dataset's computed numbers.
+   - \`suggestedHeadline\`: one crisp subtitle (<= 120 chars) naming the exact start-to-end jump using the ratio \`lastValue / firstValue\`.
    - \`insight\`: crisp 1-2 sentence analytical takeaway.
    (For a single straightforward dataset addition, \`add_trend\` is also fine.)
 3. PURE ANALYTICAL QUESTIONS: Only if the user asks a pure conceptual question about the curves already on screen without asking for any new metric, answer concisely in 2-4 sentences.`;
@@ -198,6 +202,186 @@ export interface GeminiServerConfig {
 export interface ResearchHandlerResult {
   status: number;
   body: ResearchTrendApiResponse;
+}
+
+const KEEP_UPPERCASE_WORDS = new Set([
+  "AI",
+  "DNA",
+  "GDP",
+  "CO2",
+  "US",
+  "UK",
+  "UN",
+  "EU",
+  "NASA",
+  "FLOPS",
+  "LED",
+  "CPU",
+  "GPU",
+  "WWII",
+  "WWI",
+  "BCE",
+  "CE",
+  "AD",
+  "BC",
+  "Earth",
+  "Voyager",
+  "Hiroshima",
+  "Burj",
+  "Khalifa",
+  "Giza",
+  "Humanity",
+]);
+
+/**
+ * WP6: Enforces concise sentence-case editorial hooks (< 10 words, calm preset tone).
+ */
+export function normalizeEditorialHook(
+  rawHook: string | undefined,
+  fallbackName: string,
+  canonicalMult?: string
+): string {
+  const cleaned = (rawHook || "")
+    .replace(/[!]+/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  if (!cleaned) {
+    return canonicalMult
+      ? `${fallbackName} grew ${canonicalMult} across history`
+      : `How ${fallbackName.toLowerCase()} changed across history`;
+  }
+
+  let words = cleaned.split(" ").filter(Boolean);
+  if (words.length >= 10) {
+    words = words.slice(0, 9);
+    // Avoid dangling prepositions/articles at the end
+    while (
+      words.length > 4 &&
+      /^(a|an|the|of|to|in|on|for|with|and|or|by|as|at|from)$/i.test(
+        words[words.length - 1].replace(/[.,;:—–-]+$/, "")
+      )
+    ) {
+      words.pop();
+    }
+  }
+
+  const normalized = words.map((w, idx) => {
+    const bare = w.replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g, "");
+    if (idx === 0) {
+      if (KEEP_UPPERCASE_WORDS.has(bare)) return w;
+      return w.charAt(0).toUpperCase() + w.slice(1).toLowerCase();
+    }
+    if (KEEP_UPPERCASE_WORDS.has(bare) || /\d/.test(bare)) return w;
+    // If word looks like Title Case (Capital + lowercase letters) or ALL CAPS, lowercase it
+    if (/^[A-Z][a-z]+$/.test(bare) || /^[A-Z]{2,}$/.test(bare)) {
+      return w.toLowerCase();
+    }
+    return w;
+  });
+
+  return normalized.join(" ").replace(/[.,;:—–-]+$/, "").trim();
+}
+
+function formatCompactRawValue(v: number, shortUnit: string): string {
+  const abs = Math.abs(v);
+  let numStr: string;
+  if (abs >= 1e9) numStr = `${Number((v / 1e9).toFixed(1))}B`;
+  else if (abs >= 1e6) numStr = `${Number((v / 1e6).toFixed(1))}M`;
+  else if (abs >= 1000) numStr = Math.round(v).toLocaleString("en-US");
+  else if (abs >= 10) numStr = `${Math.round(v)}`;
+  else numStr = `${Number(v.toPrecision(2))}`;
+  return shortUnit ? `${numStr} ${shortUnit}` : numStr;
+}
+
+/**
+ * WP6: Computes ONE canonical growth figure (`last ÷ first`) directly from the
+ * plotted points and ensures hook, headline, and insight NEVER contradict it.
+ */
+export function enforceCanonicalAiCardCopy(params: {
+  rawTrend: RawTrendInput;
+  suggestedHook?: string;
+  suggestedHeadline?: string;
+  insight?: string;
+}): {
+  canonicalMultiplier: string;
+  ratio: number | null;
+  suggestedHook: string;
+  suggestedHeadline: string;
+  insight: string;
+} {
+  const validPts = (params.rawTrend.points ?? [])
+    .map((p) => ({
+      ybp: Number(p.yearsBeforePresent),
+      value: Number(p.value),
+      timeLabel: String(p.timeLabel ?? "").trim(),
+    }))
+    .filter((p) => Number.isFinite(p.ybp) && p.ybp > 0 && Number.isFinite(p.value) && p.value > 0)
+    .sort((a, b) => b.ybp - a.ybp);
+
+  if (validPts.length < 2) {
+    const hook = normalizeEditorialHook(params.suggestedHook, params.rawTrend.name);
+    return {
+      canonicalMultiplier: "×1",
+      ratio: null,
+      suggestedHook: hook,
+      suggestedHeadline: params.suggestedHeadline?.trim() || params.rawTrend.description || params.rawTrend.name,
+      insight: params.insight?.trim() || `Added **${params.rawTrend.name}** to your chart.`,
+    };
+  }
+
+  const first = validPts[0];
+  const last = validPts[validPts.length - 1];
+  const ratio = last.value / first.value;
+  const canonicalRatios = [ratio];
+  const canonicalMultiplier = formatCanonicalMultiplier(ratio);
+  const shortUnit = (params.rawTrend.shortUnit || params.rawTrend.unit || "").trim();
+  const startLabel = first.timeLabel || `${Math.round(first.ybp).toLocaleString("en-US")} ya`;
+  const endLabel = last.timeLabel || "today";
+  const canonicalFact = `${params.rawTrend.name}: ${formatCompactRawValue(first.value, shortUnit)} (${startLabel}) to ${formatCompactRawValue(last.value, shortUnit)} (${endLabel}) — ${canonicalMultiplier}.`;
+
+  // Check if LLM hook contains contradictory multipliers or percentages
+  let hookCandidate = params.suggestedHook;
+  if (
+    hookCandidate &&
+    (!verifyTextMultipliers(hookCandidate, canonicalRatios).ok ||
+      /\d[\d,.]*\s*%/.test(hookCandidate))
+  ) {
+    hookCandidate = `${params.rawTrend.name} grew ${canonicalMultiplier} since ${startLabel}`;
+  }
+  const suggestedHook = normalizeEditorialHook(
+    hookCandidate,
+    params.rawTrend.name,
+    canonicalMultiplier
+  );
+
+  // Check if LLM headline contradicts computed multiplier or injects misleading %
+  const rawHeadline = (params.suggestedHeadline || "").trim();
+  const headlineContradicts =
+    !rawHeadline ||
+    !verifyTextMultipliers(rawHeadline, canonicalRatios).ok ||
+    /\d[\d,.]*\s*%/.test(rawHeadline);
+  const suggestedHeadline = headlineContradicts
+    ? canonicalFact.slice(0, 150)
+    : rawHeadline.slice(0, 150);
+
+  // Check if LLM insight contradicts computed multiplier or injects misleading %
+  const rawInsight = (params.insight || "").trim();
+  const insightContradicts =
+    !rawInsight ||
+    !verifyTextMultipliers(rawInsight, canonicalRatios).ok ||
+    /\d[\d,.]*\s*%/.test(rawInsight);
+  const insight = insightContradicts
+    ? `${canonicalFact} Plotted on a logarithmic scale so every era stays readable.`
+    : rawInsight;
+
+  return {
+    canonicalMultiplier,
+    ratio,
+    suggestedHook,
+    suggestedHeadline,
+    insight,
+  };
 }
 
 function extractUserPromptText(lastUserText: string): string {
@@ -563,22 +747,36 @@ export async function handleResearchTrendRequest(
         }
       }
 
-      const insight = typeof args.insight === "string" ? args.insight.trim() : "";
-      const suggestedHook =
+      const rawInsight = typeof args.insight === "string" ? args.insight.trim() : "";
+      const rawHook =
         typeof args.suggestedHook === "string" && args.suggestedHook.trim()
           ? args.suggestedHook.trim().slice(0, 140)
           : undefined;
-      const suggestedHeadline =
+      const rawHeadline =
         typeof args.suggestedHeadline === "string" && args.suggestedHeadline.trim()
           ? args.suggestedHeadline.trim().slice(0, 160)
           : undefined;
+
+      const primaryForCopy = addedTrends[0];
+      const enforced = primaryForCopy
+        ? enforceCanonicalAiCardCopy({
+            rawTrend: primaryForCopy,
+            suggestedHook: rawHook,
+            suggestedHeadline: rawHeadline,
+            insight: rawInsight,
+          })
+        : null;
+
+      const suggestedHook = enforced?.suggestedHook ?? (rawHook ? normalizeEditorialHook(rawHook, matchedExisting[0]?.name || "Curve") : undefined);
+      const suggestedHeadline = enforced?.suggestedHeadline ?? rawHeadline;
 
       const names = [
         ...addedTrends.map((t) => t.name),
         ...matchedExisting.map((t) => t.name),
       ];
       const replyText =
-        insight ||
+        enforced?.insight ||
+        rawInsight ||
         (names.length > 0
           ? `Built a new card comparing **${names.join("** & **")}**.`
           : "Updated your chart.");
@@ -657,16 +855,21 @@ export async function handleResearchTrendRequest(
         };
       }
 
-      const insight = typeof args.insight === "string" ? args.insight.trim() : "";
-      const replyText = insight || `Added **${addedTrend.name}** to your chart.`;
+      const rawInsight = typeof args.insight === "string" ? args.insight.trim() : "";
+      const enforced = enforceCanonicalAiCardCopy({
+        rawTrend: addedTrend,
+        insight: rawInsight,
+      });
 
       return {
         status: 200,
         body: {
-          replyText,
+          replyText: enforced.insight,
           addedTrend,
           addedTrends: [addedTrend],
           replaceActive,
+          suggestedHook: enforced.suggestedHook,
+          suggestedHeadline: enforced.suggestedHeadline,
           sources: sources.length > 0 ? sources : undefined,
           grounded,
           model: config.model,

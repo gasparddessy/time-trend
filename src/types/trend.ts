@@ -55,6 +55,8 @@ export interface TimeWindowOption {
 export interface SourceCitation {
   title: string;
   url: string;
+  /** True when the domain is not blocked, but outside our verified academic/statistical allowlist */
+  unverified?: boolean;
 }
 
 export interface MilestonePoint {
