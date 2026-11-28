@@ -9,13 +9,6 @@ import type {
 } from "../types/trend";
 import { buildActiveChartContext } from "../utils/trendSanitizer";
 
-const WELCOME_MESSAGE: ChatUiMessage = {
-  id: "welcome",
-  role: "model",
-  title: "Welcome to LogScale AI",
-  text: "Name any historical or technological dataset (e.g., \"Add Compute per Dollar (FLOPS per $)\") and I will research milestones, save it to your Supabase library, and plot the curve.",
-};
-
 interface UseGeminiResearcherOptions {
   activeTrends: Trend[];
   yMode: AxisMode;
@@ -33,7 +26,7 @@ export function useGeminiResearcher({
   onAddAiTrend,
   onActivateExistingTrend,
 }: UseGeminiResearcherOptions) {
-  const [messages, setMessages] = useState<ChatUiMessage[]>([WELCOME_MESSAGE]);
+  const [messages, setMessages] = useState<ChatUiMessage[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [geminiConfigured, setGeminiConfigured] = useState<boolean | null>(null);
   const [supabaseConfigured, setSupabaseConfigured] = useState<boolean | null>(
@@ -171,14 +164,7 @@ export function useGeminiResearcher({
 
   const clearChat = useCallback(() => {
     historyRef.current = [];
-    setMessages([
-      {
-        id: `cleared_${Date.now()}`,
-        role: "model",
-        title: "Chat Cleared",
-        text: "Click a quick-add chip below or name any dataset to research and plot it automatically.",
-      },
-    ]);
+    setMessages([]);
   }, []);
 
   return {
