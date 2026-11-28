@@ -49,6 +49,7 @@ import {
   listImprovementSuggestions,
   listTakesForCard,
   moderateCommunityTake,
+  moderateImprovementSuggestion,
   recordCardReaction,
   reportCommunityTake,
   type ImprovementKind,
@@ -767,10 +768,30 @@ function logscaleApiPlugin(mode: string): Plugin {
           return;
         }
         const body = (await readJsonBody(req)) as Record<string, unknown>;
+        if (typeof body.improvementId === "string" && body.improvementId.trim()) {
+          const impStatus =
+            body.status === "approved" || body.status === "rejected"
+              ? body.status
+              : null;
+          if (!impStatus) {
+            sendJson(res, 400, { ok: false, error: "Invalid improvement status." });
+            return;
+          }
+          const r = await moderateImprovementSuggestion(
+            cfg.supabase,
+            body.improvementId.trim(),
+            impStatus
+          );
+          sendJson(res, r.ok ? 200 : 404, r);
+          return;
+        }
         const r = await moderateCommunityTake(
           cfg.supabase,
           String(body.takeId ?? ""),
-          body.status as TakeStatus
+          typeof body.status === "string" ? (body.status as TakeStatus) : undefined,
+          typeof body.featuredInCarousel === "boolean"
+            ? body.featuredInCarousel
+            : undefined
         );
         sendJson(res, r.ok ? 200 : 404, r);
         return;

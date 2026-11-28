@@ -1015,14 +1015,20 @@ export async function reportCommunityTake(
 export async function moderateCommunityTake(
   supabase: SupabaseConfig,
   takeId: string,
-  status: TakeStatus
+  status?: TakeStatus,
+  featuredInCarousel?: boolean
 ): Promise<{ ok: boolean }> {
   const mem = memoryTakes.find((t) => t.id === takeId);
   if (mem) {
-    mem.status = status;
-    if (status === "published") {
-      mem.holdReason = undefined;
-      takeReporters.delete(takeId);
+    if (status) {
+      mem.status = status;
+      if (status === "published") {
+        mem.holdReason = undefined;
+        takeReporters.delete(takeId);
+      }
+    }
+    if (typeof featuredInCarousel === "boolean") {
+      mem.featuredInCarousel = featuredInCarousel;
     }
   }
   if (status === "published") {
@@ -1032,14 +1038,47 @@ export async function moderateCommunityTake(
 
   if (hasSupabase(supabase) && takeId) {
     try {
-      const patch: Record<string, unknown> = { status };
-      if (status === "published") patch.hold_reason = null;
+      const patch: Record<string, unknown> = {};
+      if (status) {
+        patch.status = status;
+        if (status === "published") patch.hold_reason = null;
+      }
+      if (typeof featuredInCarousel === "boolean") {
+        patch.featured_in_carousel = featuredInCarousel;
+      }
       const res = await fetch(
         `${supabase.url.replace(/\/+$/, "")}/rest/v1/takes?id=eq.${encodeURIComponent(takeId)}`,
         {
           method: "PATCH",
           headers: sbHeaders(supabase),
           body: JSON.stringify(patch),
+        }
+      );
+      if (res.ok) return { ok: true };
+    } catch {
+      // Fall through
+    }
+  }
+
+  return { ok: Boolean(mem) };
+}
+
+export async function moderateImprovementSuggestion(
+  supabase: SupabaseConfig,
+  improvementId: string,
+  status: "approved" | "rejected"
+): Promise<{ ok: boolean }> {
+  const mem = memoryImprovements.find((i) => i.id === improvementId);
+  if (mem) mem.status = status;
+
+  if (hasSupabase(supabase) && improvementId) {
+    try {
+      const res = await fetch(
+        `${supabase.url.replace(/\/+$/, "")}/rest/v1/card_improvements?id=eq.${encodeURIComponent(improvementId)}`,
+        {
+          method: "PATCH",
+          headers: sbHeaders(supabase),
+          body: JSON.stringify({ status }),
         }
       );
       if (res.ok) return { ok: true };

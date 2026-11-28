@@ -24,6 +24,7 @@ interface TakeComposerModalProps {
   initialMode?: "take" | "improve";
   initialStance?: "optimistic" | "worried" | "contrarian" | "neutral";
   initialShareTake?: UiCommunityTake | null;
+  initialSplitPair?: { hope: UiCommunityTake; worry: UiCommunityTake } | null;
   onClose: () => void;
   story: Story;
   trends: Trend[];
@@ -38,6 +39,7 @@ export function TakeComposerModal({
   initialMode = "take",
   initialStance = "neutral",
   initialShareTake = null,
+  initialSplitPair = null,
   onClose,
   story,
   trends,
@@ -161,24 +163,46 @@ export function TakeComposerModal({
   }, [open, initialMode, initialStance, initialShareTake, story.id, story.label, story.headline, computedRatios]);
 
   useEffect(() => {
-    if (!publishedTake) return;
+    if (!publishedTake && !initialSplitPair) return;
     let cancelled = false;
     let url: string | null = null;
     const sourceLine = activeTrends[0]?.sources?.[0]?.title || "Curated historical records";
 
+    const targetFormat: ShareFormat =
+      initialSplitPair && cardFormat === "story" ? "portrait" : cardFormat;
+
     renderStoryCardBlob({
       story,
       trends,
-      format: cardFormat,
+      format: targetFormat,
       platform: "x",
-      takeOverlay: {
-        quote: publishedTake.text,
-        authorName: publishedTake.authorName,
-        authorHandle: publishedTake.authorHandle,
-        dataChecked: publishedTake.dataChecked,
-        factLine: story.headline,
-        sourceLine,
-      },
+      takeOverlay: publishedTake
+        ? {
+            quote: publishedTake.text,
+            authorName: publishedTake.authorName,
+            authorHandle: publishedTake.authorHandle,
+            dataChecked: publishedTake.dataChecked,
+            factLine: story.headline,
+            sourceLine,
+          }
+        : null,
+      splitTakeOverlay:
+        !publishedTake && initialSplitPair
+          ? {
+              left: {
+                quote: initialSplitPair.hope.text,
+                authorName: initialSplitPair.hope.authorName,
+                stanceLabel: "Hope",
+              },
+              right: {
+                quote: initialSplitPair.worry.text,
+                authorName: initialSplitPair.worry.authorName,
+                stanceLabel: "Worry",
+              },
+              dataChecked: !hasPendingDataset,
+              factLine: story.headline,
+            }
+          : null,
     })
       .then((blob) => {
         if (cancelled) return;
@@ -192,7 +216,7 @@ export function TakeComposerModal({
       cancelled = true;
       if (url) URL.revokeObjectURL(url);
     };
-  }, [publishedTake, cardFormat, story, trends, activeTrends]);
+  }, [publishedTake, initialSplitPair, cardFormat, story, trends, activeTrends, hasPendingDataset]);
 
   if (!open) return null;
 
@@ -361,22 +385,27 @@ export function TakeComposerModal({
         </div>
 
         {mode === "take" ? (
-          publishedTake ? (
+          publishedTake || initialSplitPair ? (
             <div className="space-y-3">
               <div className="text-xs font-semibold text-[#1F7A4D]">
-                {initialShareTake
-                  ? `Share take by ${publishedTake.authorName}`
-                  : "Your take is live! Share your signed take card:"}
+                {initialSplitPair && !publishedTake
+                  ? "Two opposing takes on one curve (Hope vs. Worry)"
+                  : initialShareTake
+                    ? `Share take by ${publishedTake!.authorName}`
+                    : "Your take is live! Share your signed take card:"}
               </div>
               {cardUrl && (
                 <img
                   src={cardUrl}
-                  alt="Signed take card"
+                  alt={initialSplitPair ? "Two takes split card" : "Signed take card"}
                   className="max-h-[260px] mx-auto rounded-xl border border-[var(--hc-rule)]"
                 />
               )}
               <div className="flex items-center justify-center gap-2">
-                {(["portrait", "story", "landscape"] as const).map((fmt) => (
+                {(initialSplitPair && !publishedTake
+                  ? (["portrait", "landscape"] as const)
+                  : (["portrait", "story", "landscape"] as const)
+                ).map((fmt) => (
                   <button
                     key={fmt}
                     type="button"
@@ -395,15 +424,20 @@ export function TakeComposerModal({
                 <button
                   type="button"
                   onClick={() => {
-                    const shareUrl = `${window.location.origin}/?s=${encodeURIComponent(story.presetId || story.id)}&take=${encodeURIComponent(publishedTake.id)}`;
-                    const textLine = `“${publishedTake.text}” — ${publishedTake.authorName}\n${shareUrl}`;
+                    const shareUrl = publishedTake
+                      ? `${window.location.origin}/?s=${encodeURIComponent(story.presetId || story.id)}&take=${encodeURIComponent(publishedTake.id)}`
+                      : `${window.location.origin}/?s=${encodeURIComponent(story.presetId || story.id)}`;
+                    const caption = publishedTake
+                      ? `“${publishedTake.text}” — ${publishedTake.authorName}`
+                      : `Two takes on ${story.label}: Hope vs. Worry`;
+                    const textLine = `${caption}\n${shareUrl}`;
                     if (typeof navigator !== "undefined" && navigator.share) {
                       void navigator
-                        .share({ title: story.label, text: `“${publishedTake.text}” — ${publishedTake.authorName}`, url: shareUrl })
+                        .share({ title: story.label, text: caption, url: shareUrl })
                         .catch(() => {});
                     } else if (navigator.clipboard?.writeText) {
                       void navigator.clipboard.writeText(textLine);
-                      setFeedback("Take link copied!");
+                      setFeedback("Link copied!");
                     }
                   }}
                   className="ui-btn py-2.5 rounded-xl text-sm font-semibold border border-[var(--hc-text)] text-[var(--hc-text)] cursor-pointer"
@@ -415,12 +449,13 @@ export function TakeComposerModal({
                   disabled={!cardBlob}
                   onClick={() => {
                     if (cardBlob) {
-                      triggerDownload(cardBlob, `hucurve-take-${story.id}-${cardFormat}.png`, "image/png");
+                      const prefix = initialSplitPair && !publishedTake ? "hucurve-two-takes" : "hucurve-take";
+                      triggerDownload(cardBlob, `${prefix}-${story.id}-${cardFormat}.png`, "image/png");
                     }
                   }}
                   className="ui-btn py-2.5 rounded-xl text-sm font-semibold bg-[var(--hc-accent)] text-white cursor-pointer"
                 >
-                  Save card
+                  {initialSplitPair && !publishedTake ? "Save split card" : "Save card"}
                 </button>
               </div>
               {feedback && (
