@@ -39,12 +39,15 @@ import {
 import { formatValueHuman, formatValueSci } from "../utils/formatters";
 import { buildHookStyleVariants } from "../utils/hookStyles";
 import {
+  computeCalmXAxisTicks,
+  computeInlineEndpointLabels,
   computeLayout,
   computeYScales,
   easeInOutCubic,
   findNearestRenderedPoint,
   getStoryKeyYear,
   lerp,
+  placeKeyAnnotation,
   xScale,
   xScaleLinear,
   yScaleLinear,
@@ -901,19 +904,33 @@ export function LogChartSVG({
     [activeTrends, maxYbp]
   );
 
-  // Single key-moment annotation on the primary curve (prefer iconic modern landmark like Aug 1945 Atomic bomb)
+  const inlineEndpointLayout = useMemo(
+    () =>
+      computeInlineEndpointLabels({
+        seriesPaths,
+        layout,
+        isMobile,
+      }),
+    [seriesPaths, layout, isMobile]
+  );
+
+  // WP10: Single key-moment annotation anchored to the SAME canonical key year as the X-axis,
+  // placed via bounding-box collision checks against curves, axes, and endpoint labels.
   const primaryKeyAnnotation = useMemo(() => {
     const primary = seriesPaths[0];
     if (!primary || primary.pts.length < 2) return null;
-    const iconic = primary.pts.find(
-      (pt) =>
-        pt.pt.yearsBeforePresent <= maxYbp * 1.001 &&
-        /\b(atomic bomb|fat man|vostok|apollo 10|voyager 1|white led|incandescent|gutenberg)\b/i.test(
-          pt.pt.milestone
-        )
-    );
-    let bestPt = iconic ?? primary.pts[primary.pts.length - 1];
-    if (!iconic) {
+
+    let bestPt =
+      keyMomentTick
+        ? primary.pts.find(
+            (pt) =>
+              pt.pt.yearsBeforePresent <= maxYbp * 1.001 &&
+              (Math.abs(pt.pt.yearsBeforePresent - keyMomentTick.ybp) < 0.5 ||
+                pt.pt.timeLabel.includes(keyMomentTick.label))
+          )
+        : undefined;
+
+    if (!bestPt) {
       let bestJump = 0;
       for (let i = 1; i < primary.pts.length; i++) {
         const prev = primary.pts[i - 1];
@@ -928,19 +945,26 @@ export function LogChartSVG({
         }
       }
     }
+    if (!bestPt) bestPt = primary.pts[primary.pts.length - 1];
     if (!bestPt) return null;
+
     const shortTitle = bestPt.pt.milestone
       .replace(/\s*\([^)]*\)/g, "")
       .replace(/^Fat Man\s+/i, "")
       .replace(/^Grand Slam\s+/i, "")
       .slice(0, 22);
-    return {
+
+    return placeKeyAnnotation({
       px: bestPt.x,
       py: bestPt.y,
       timeLabel: bestPt.pt.timeLabel,
       milestone: shortTitle,
-    };
-  }, [seriesPaths, maxYbp]);
+      seriesPaths,
+      endpointBoxes: inlineEndpointLayout.map((e) => e.box),
+      layout,
+      isMobile,
+    });
+  }, [seriesPaths, keyMomentTick, maxYbp, inlineEndpointLayout, layout, isMobile]);
 
   const storyCategoryLabel = (
     activeStory?.shortLabel ||
@@ -1344,7 +1368,7 @@ export function LogChartSVG({
               );
             })()}
 
-            {/* Calm Editorial X-Axis (exact 4 non-overlapping ticks matching v1-story.png) */}
+            {/* Calm Editorial X-Axis (WP10: >=16px clear spacing between every tick label) */}
             <g className="x-axis" opacity={logChromeOpacity}>
               <line
                 x1={plotLeft}
@@ -1354,56 +1378,26 @@ export function LogChartSVG({
                 stroke={palette.rule}
                 strokeWidth="1"
               />
-              {(() => {
-                const startLabel =
-                  maxYbp >= 1_000_000
-                    ? "2M ya"
-                    : maxYbp >= 9_000
-                      ? "10k ya"
-                      : maxYbp >= 180
-                        ? "1800"
-                        : "1900";
-                const midTick =
-                  maxYbp >= 1_000_000
-                    ? { label: "10k ya", ybp: 10_000 }
-                    : maxYbp >= 9_000
-                      ? { label: "1k ya", ybp: 1_000 }
-                      : null;
-                const keyTick = keyMomentTick
-                  ? { label: keyMomentTick.label, ybp: keyMomentTick.ybp, accent: true }
-                  : null;
-                const items: Array<{ label: string; x: number; accent?: boolean; anchor: "start" | "middle" | "end" }> = [
-                  { label: startLabel, x: plotLeft, anchor: "start" },
-                ];
-                if (midTick) {
-                  const mx = xScale(midTick.ybp, p, layout, maxYbp);
-                  if (mx > plotLeft + 52 && mx < plotRight - 90) {
-                    items.push({ label: midTick.label, x: mx, anchor: "middle" });
-                  }
-                }
-                if (keyTick) {
-                  const kx = xScale(keyTick.ybp, p, layout, maxYbp);
-                  const prevX = items[items.length - 1].x;
-                  if (kx > prevX + 46 && kx < plotRight - 46) {
-                    items.push({ label: keyTick.label, x: kx, accent: true, anchor: "middle" });
-                  }
-                }
-                items.push({ label: "Today", x: plotRight, anchor: "end" });
-                return items.map((tk) => (
-                  <text
-                    key={tk.label}
-                    x={tk.x}
-                    y={plotBottom + 18}
-                    textAnchor={tk.anchor}
-                    fill={tk.accent ? palette.accent : palette.textSecondary}
-                    fontSize={isMobile ? "10" : "11"}
-                    fontWeight={tk.accent ? "600" : "400"}
-                    className="font-mono-num"
-                  >
-                    {tk.label}
-                  </text>
-                ));
-              })()}
+              {computeCalmXAxisTicks({
+                maxYbp,
+                p,
+                layout,
+                keyMomentTick,
+                isMobile,
+              }).map((tk) => (
+                <text
+                  key={tk.label}
+                  x={tk.x}
+                  y={plotBottom + 18}
+                  textAnchor={tk.anchor}
+                  fill={tk.accent ? palette.accent : palette.textSecondary}
+                  fontSize={isMobile ? "10" : "11"}
+                  fontWeight={tk.accent ? "600" : "400"}
+                  className="font-mono-num"
+                >
+                  {tk.label}
+                </text>
+              ))}
             </g>
 
             {/* Linear Scale X-Axis Overlay (visible during Normal Linear mode) */}
@@ -1522,7 +1516,7 @@ export function LogChartSVG({
               })}
             </g>
 
-            {/* Single Calm Key-Moment Annotation (matching v1-story.png; others appear on tap/hover) */}
+            {/* Single Calm Key-Moment Annotation (WP10: collision-checked placement matching canonical key year) */}
             {primaryKeyAnnotation && logChromeOpacity > 0.6 && (
               <g
                 className="milestone-callouts"
@@ -1535,53 +1529,51 @@ export function LogChartSVG({
                   r={4.2}
                   fill={palette.accent}
                 />
-                {(() => {
-                  const placeLeft = primaryKeyAnnotation.px > plotLeft + plotW * 0.38;
-                  const lineEndX = placeLeft
-                    ? Math.max(plotLeft + 92, primaryKeyAnnotation.px - 42)
-                    : Math.min(plotRight - 92, primaryKeyAnnotation.px + 42);
-                  const textX = placeLeft ? lineEndX - 6 : lineEndX + 6;
-                  const anchor = placeLeft ? "end" : "start";
-                  return (
-                    <>
-                      <line
-                        x1={primaryKeyAnnotation.px + (placeLeft ? -6 : 6)}
-                        y1={primaryKeyAnnotation.py}
-                        x2={lineEndX}
-                        y2={primaryKeyAnnotation.py}
-                        stroke={palette.textSecondary}
-                        strokeWidth="1"
-                      />
-                      <text
-                        x={textX}
-                        y={primaryKeyAnnotation.py - 2}
-                        textAnchor={anchor}
-                        fill={palette.textPrimary}
-                        fontSize={isMobile ? "10.5" : "11.5"}
-                        fontWeight="600"
-                      >
-                        {primaryKeyAnnotation.timeLabel}
-                      </text>
-                      <text
-                        x={textX}
-                        y={primaryKeyAnnotation.py + 12}
-                        textAnchor={anchor}
-                        fill={palette.textSecondary}
-                        fontSize={isMobile ? "9.8" : "10.8"}
-                      >
-                        {primaryKeyAnnotation.milestone}
-                      </text>
-                    </>
-                  );
-                })()}
+                <line
+                  x1={primaryKeyAnnotation.lineStartX}
+                  y1={primaryKeyAnnotation.lineStartY}
+                  x2={primaryKeyAnnotation.lineEndX}
+                  y2={primaryKeyAnnotation.lineEndY}
+                  stroke={palette.textSecondary}
+                  strokeWidth="1"
+                />
+                <text
+                  x={primaryKeyAnnotation.textX}
+                  y={primaryKeyAnnotation.titleY}
+                  textAnchor={primaryKeyAnnotation.anchor}
+                  fill={palette.textPrimary}
+                  stroke={palette.bg}
+                  strokeWidth="3.5"
+                  paintOrder="stroke"
+                  fontSize={isMobile ? "10.5" : "11.5"}
+                  fontWeight="600"
+                >
+                  {primaryKeyAnnotation.timeLabel}
+                </text>
+                <text
+                  x={primaryKeyAnnotation.textX}
+                  y={primaryKeyAnnotation.subY}
+                  textAnchor={primaryKeyAnnotation.anchor}
+                  fill={palette.textSecondary}
+                  stroke={palette.bg}
+                  strokeWidth="3.5"
+                  paintOrder="stroke"
+                  fontSize={isMobile ? "9.8" : "10.8"}
+                >
+                  {primaryKeyAnnotation.milestone}
+                </text>
               </g>
             )}
 
-            {/* Direct Inline Right-Edge Endpoint Values Above Curves (no boxed pills, matching v1-story.png) */}
+            {/* Direct Inline Right-Edge Endpoint Values (WP10: collision-relaxed vertical spacing) */}
             <g className="endpoint-badges" opacity={logChromeOpacity}>
               {seriesPaths.map(({ trend, pts }, seriesIdx) => {
                 const latest = pts[pts.length - 1];
                 if (!latest) return null;
+                const relaxed = inlineEndpointLayout.find(
+                  (e) => e.trendId === trend.id
+                );
+                const labelY = relaxed?.y ?? Math.max(plotTop - 4, latest.y - 10);
                 const seriesColor =
                   seriesIdx === 0 ? palette.accent : palette.textSecondary;
                 const labelText =
@@ -1595,7 +1587,7 @@ export function LogChartSVG({
                   <text
                     key={`inline-end-${trend.id}`}
                     x={plotRight}
-                    y={Math.max(plotTop - 4, latest.y - 10)}
+                    y={labelY}
                     textAnchor="end"
                     fill={seriesColor}
                     stroke={palette.bg}

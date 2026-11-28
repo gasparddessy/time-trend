@@ -399,7 +399,8 @@ export function computeYScales(params: {
 
         // Clamp visible rail ticks to the trend's real data span (+ ~1 decade margin)
         if (e < clampedStartExp || e > clampedEndExp) continue;
-        if (Math.abs(lastTickY - y) < 24) continue;
+        // WP10: Maintain >= 28px center-to-center (~16px clear gap above 12px text) so powers like 10¹⁷/10¹⁸ never touch
+        if (Math.abs(lastTickY - y) < 28) continue;
         lastTickY = y;
 
         const label = formatTickPower(e, trend.shortUnit);
@@ -673,7 +674,7 @@ export function computeXAxisTicks(
   const plotRight = layout.width - layout.padRight;
   const plotBottom = layout.height - layout.padBottom;
   const charW = isMobile ? 5.6 : 6.6;
-  const gap = isMobile ? 6 : 9;
+  const gap = 16; // WP10: enforce >= 16px clear gap between adjacent X-axis tick labels
   const minYearMergeGap = isMobile ? 36 : 16;
 
   const isVeryNarrow = layout.width < 480;
@@ -996,4 +997,316 @@ export function computeChartCallouts(
   }
 
   return placed;
+}
+
+export interface RectBox {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface CalmXAxisTick {
+  label: string;
+  x: number;
+  accent?: boolean;
+  anchor: "start" | "middle" | "end";
+  box: RectBox;
+}
+
+/**
+ * WP10: Computes the calm live-chart X-axis ticks (start, optional mid, canonical key year, Today)
+ * and guarantees >= 16px clear horizontal gap between every pair of rendered tick bounding boxes.
+ */
+export function computeCalmXAxisTicks(params: {
+  maxYbp: number;
+  p: number;
+  layout: ChartLayout;
+  keyMomentTick: { label: string; ybp: number } | null;
+  isMobile: boolean;
+}): CalmXAxisTick[] {
+  const { maxYbp, p, layout, keyMomentTick, isMobile } = params;
+  const plotLeft = layout.padLeft;
+  const plotRight = layout.width - layout.padRight;
+  const plotBottom = layout.height - layout.padBottom;
+  const charW = isMobile ? 6.2 : 6.8;
+  const boxH = isMobile ? 12 : 14;
+  const minClearGap = 16;
+
+  const makeTick = (
+    label: string,
+    x: number,
+    anchor: "start" | "middle" | "end",
+    accent?: boolean
+  ): CalmXAxisTick => {
+    const w = Math.ceil(label.length * charW);
+    const bx =
+      anchor === "start" ? x : anchor === "end" ? x - w : x - w / 2;
+    return {
+      label,
+      x,
+      accent,
+      anchor,
+      box: { x: bx, y: plotBottom + 8, w, h: boxH },
+    };
+  };
+
+  const overlapsHoriz = (a: RectBox, b: RectBox) =>
+    a.x < b.x + b.w + minClearGap && a.x + a.w + minClearGap > b.x;
+
+  const startLabel =
+    maxYbp >= 1_000_000
+      ? "2M ya"
+      : maxYbp >= 9_000
+        ? "10k ya"
+        : maxYbp >= 180
+          ? "1800"
+          : "1900";
+
+  const startTick = makeTick(startLabel, plotLeft, "start");
+  const endTick = makeTick("Today", plotRight, "end");
+  const accepted: CalmXAxisTick[] = [startTick, endTick];
+
+  // Priority 1: Canonical key year (must never collide with start or Today)
+  if (keyMomentTick) {
+    const kx = xScale(keyMomentTick.ybp, p, layout, maxYbp);
+    const cand = makeTick(keyMomentTick.label, kx, "middle", true);
+    if (!accepted.some((t) => overlapsHoriz(cand.box, t.box))) {
+      accepted.push(cand);
+    }
+  }
+
+  // Priority 2: Midpoint era tick (only if >= 16px clear of start, key year, and Today)
+  const midDef =
+    maxYbp >= 1_000_000
+      ? { label: "10k ya", ybp: 10_000 }
+      : maxYbp >= 9_000
+        ? { label: "1k ya", ybp: 1_000 }
+        : null;
+  if (midDef) {
+    const mx = xScale(midDef.ybp, p, layout, maxYbp);
+    const cand = makeTick(midDef.label, mx, "middle");
+    if (!accepted.some((t) => overlapsHoriz(cand.box, t.box))) {
+      accepted.push(cand);
+    }
+  }
+
+  return accepted.sort((a, b) => a.x - b.x);
+}
+
+/**
+ * WP10: Relaxes inline right-edge endpoint labels so two curves ending near the
+ * same Y-height never collide (minimum 18px vertical separation).
+ */
+export function computeInlineEndpointLabels(params: {
+  seriesPaths: ReadonlyArray<{ trend: Trend; pts: RenderedPoint[] }>;
+  layout: ChartLayout;
+  isMobile: boolean;
+}): Array<{ trendId: string; y: number; box: RectBox }> {
+  const { seriesPaths, layout, isMobile } = params;
+  const plotTop = layout.padTop;
+  const plotBottom = layout.height - layout.padBottom;
+  const plotRight = layout.width - layout.padRight;
+  const minGap = isMobile ? 16 : 18;
+  const boxH = isMobile ? 13 : 14;
+  const estW = isMobile ? 64 : 78;
+
+  const items = seriesPaths
+    .map(({ trend, pts }) => {
+      const latest = pts[pts.length - 1];
+      if (!latest) return null;
+      const rawY = Math.max(plotTop + 4, Math.min(plotBottom - 8, latest.y - 10));
+      return { trendId: trend.id, y: rawY };
+    })
+    .filter((x): x is { trendId: string; y: number } => Boolean(x));
+
+  items.sort((a, b) => a.y - b.y);
+  for (let i = 1; i < items.length; i++) {
+    if (items[i].y - items[i - 1].y < minGap) {
+      items[i].y = items[i - 1].y + minGap;
+    }
+  }
+  if (items.length > 0 && items[items.length - 1].y > plotBottom - 6) {
+    items[items.length - 1].y = plotBottom - 6;
+    for (let i = items.length - 2; i >= 0; i--) {
+      if (items[i + 1].y - items[i].y < minGap) {
+        items[i].y = Math.max(plotTop + 2, items[i + 1].y - minGap);
+      }
+    }
+  }
+
+  return items.map((it) => ({
+    trendId: it.trendId,
+    y: it.y,
+    box: { x: plotRight - estW, y: it.y - boxH + 2, w: estW, h: boxH },
+  }));
+}
+
+function segmentIntersectsRect(
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  r: RectBox
+): boolean {
+  const minX = Math.min(x1, x2);
+  const maxX = Math.max(x1, x2);
+  const minY = Math.min(y1, y2);
+  const maxY = Math.max(y1, y2);
+  if (maxX < r.x || minX > r.x + r.w || maxY < r.y || minY > r.y + r.h) {
+    return false;
+  }
+  // Sample 8 points along the segment for fast exact-enough AABB collision check
+  for (let s = 0; s <= 8; s++) {
+    const t = s / 8;
+    const x = x1 + (x2 - x1) * t;
+    const y = y1 + (y2 - y1) * t;
+    if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export interface PlacedKeyAnnotation {
+  px: number;
+  py: number;
+  timeLabel: string;
+  milestone: string;
+  box: RectBox;
+  textX: number;
+  titleY: number;
+  subY: number;
+  anchor: "start" | "end";
+  lineStartX: number;
+  lineStartY: number;
+  lineEndX: number;
+  lineEndY: number;
+  curveHits: number;
+}
+
+/**
+ * WP10: Places the single key-moment annotation using bounding-box collision
+ * checks against all plotted curves, plot axes, and endpoint labels.
+ */
+export function placeKeyAnnotation(params: {
+  px: number;
+  py: number;
+  timeLabel: string;
+  milestone: string;
+  seriesPaths: ReadonlyArray<{ trend: Trend; pts: RenderedPoint[] }>;
+  endpointBoxes: ReadonlyArray<RectBox>;
+  layout: ChartLayout;
+  isMobile: boolean;
+}): PlacedKeyAnnotation {
+  const { px, py, timeLabel, milestone, seriesPaths, endpointBoxes, layout, isMobile } = params;
+  const plotLeft = layout.padLeft;
+  const plotRight = layout.width - layout.padRight;
+  const plotTop = layout.padTop;
+  const plotBottom = layout.height - layout.padBottom;
+  const charW = isMobile ? 5.9 : 6.5;
+  const maxChars = Math.max(timeLabel.length, milestone.length);
+  const boxW = Math.min(Math.round(maxChars * charW + 8), Math.max(88, Math.floor((plotRight - plotLeft) * 0.48)));
+  const boxH = isMobile ? 28 : 30;
+  const lead = isMobile ? 26 : 36;
+
+  const rectsOverlap = (a: RectBox, b: RectBox, pad = 4) =>
+    a.x < b.x + b.w + pad &&
+    a.x + a.w + pad > b.x &&
+    a.y < b.y + b.h + pad &&
+    a.y + a.h + pad > b.y;
+
+  const candidates: Array<{ dx: number; dy: number; side: "left" | "right" }> = [
+    { dx: -lead - boxW, dy: -boxH / 2, side: "left" },
+    { dx: -lead - boxW, dy: -boxH - 12, side: "left" },
+    { dx: -lead - boxW, dy: 12, side: "left" },
+    { dx: -lead - boxW, dy: -boxH - 34, side: "left" },
+    { dx: lead, dy: -boxH / 2, side: "right" },
+    { dx: lead, dy: -boxH - 12, side: "right" },
+    { dx: lead, dy: 12, side: "right" },
+    { dx: -boxW / 2, dy: -boxH - 22, side: "left" },
+  ];
+
+  let best: PlacedKeyAnnotation | null = null;
+  let bestPenalty = Infinity;
+
+  for (const cand of candidates) {
+    const rawX = px + cand.dx;
+    const rawY = py + cand.dy;
+    const boxX = Math.max(plotLeft + 6, Math.min(plotRight - boxW - 6, rawX));
+    const boxY = Math.max(plotTop + 4, Math.min(plotBottom - boxH - 6, rawY));
+    const box: RectBox = { x: boxX, y: boxY, w: boxW, h: boxH };
+
+    let penalty = 0;
+    // Penalize clamping displacement so natural placements win ties
+    penalty += Math.hypot(boxX - rawX, boxY - rawY) * 0.25;
+
+    // Heavy penalty if box covers the highlighted dot itself
+    if (
+      px >= boxX - 8 &&
+      px <= boxX + boxW + 8 &&
+      py >= boxY - 8 &&
+      py <= boxY + boxH + 8
+    ) {
+      penalty += 500;
+    }
+
+    // Heavy penalty for overlapping any endpoint label
+    for (const eb of endpointBoxes) {
+      if (rectsOverlap(box, eb, 4)) penalty += 600;
+    }
+
+    // Heavy penalty for crossing any plotted curve segment
+    let curveHits = 0;
+    const paddedBox: RectBox = { x: boxX - 2, y: boxY - 2, w: boxW + 4, h: boxH + 4 };
+    for (const { pts } of seriesPaths) {
+      for (let i = 1; i < pts.length; i++) {
+        if (
+          segmentIntersectsRect(
+            pts[i - 1].x,
+            pts[i - 1].y,
+            pts[i].x,
+            pts[i].y,
+            paddedBox
+          )
+        ) {
+          curveHits += 1;
+        }
+      }
+    }
+    penalty += curveHits * 220;
+
+    // Slight preference for left placement on right-heavy cliffs
+    if (px > plotLeft + (plotRight - plotLeft) * 0.45 && cand.side === "right") {
+      penalty += 15;
+    }
+
+    if (penalty < bestPenalty) {
+      bestPenalty = penalty;
+      const isLeft = boxX + boxW <= px + 2;
+      const anchor: "start" | "end" = isLeft ? "end" : "start";
+      const textX = isLeft ? boxX + boxW : boxX;
+      const lineEndX = isLeft ? boxX + boxW + 5 : boxX - 5;
+      const lineEndY = boxY + boxH * 0.48;
+      const lineStartX = px + (isLeft ? -6 : 6);
+      best = {
+        px,
+        py,
+        timeLabel,
+        milestone,
+        box,
+        textX,
+        titleY: boxY + (isMobile ? 11 : 12),
+        subY: boxY + (isMobile ? 24 : 26),
+        anchor,
+        lineStartX,
+        lineStartY: py,
+        lineEndX,
+        lineEndY,
+        curveHits,
+      };
+    }
+  }
+
+  return best!;
 }
