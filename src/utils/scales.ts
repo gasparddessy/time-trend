@@ -55,6 +55,20 @@ export interface XAxisTickLayout {
   isHighlight: boolean;
 }
 
+export interface ChartCallout {
+  id: string;
+  trendId: string;
+  pointIndex: number;
+  px: number;
+  py: number;
+  boxX: number;
+  boxY: number;
+  boxW: number;
+  boxH: number;
+  label: string;
+  color: string;
+}
+
 export interface ComputedChartScales {
   yMapByTrend: Map<string, (val: number) => number>;
   gridLines: GridLineTick[];
@@ -302,21 +316,19 @@ export function computeYScales(params: {
 
       for (let e = fullStartExp; e <= fullEndExp; e++) {
         const isStepTick =
-          step === 1 ||
-          Math.abs(e - Math.round(baseL)) % step === 0 ||
-          e === fullEndExp;
+          step === 1 || Math.abs(e - Math.round(baseL)) % step === 0;
         const isClampedEnd = e === clampedEndExp;
         if (!isStepTick && !isClampedEnd) continue;
 
         const y = yFn(Math.pow(10, e));
         if (y < plotTop - 4 || y > plotBottom + 4) continue;
 
-        if (isPrimary && isStepTick && Math.abs(lastGridY - y) >= 22) {
+        if (isPrimary && isStepTick && Math.abs(lastGridY - y) >= 24) {
           lastGridY = y;
           gridLines.push({
             y,
             label: formatTickPower(e, trend.shortUnit),
-            stroke: e === fullStartExp ? "#cbd5e1" : "#e2e8f0",
+            stroke: e === fullStartExp ? "#334155" : "#1E293B",
             strokeWidth: 1,
             labelColor: trend.color,
           });
@@ -324,7 +336,7 @@ export function computeYScales(params: {
 
         // Clamp visible rail ticks to the trend's real data span (+ ~1 decade margin)
         if (e < clampedStartExp || e > clampedEndExp) continue;
-        if (Math.abs(lastTickY - y) < 20) continue;
+        if (Math.abs(lastTickY - y) < 24) continue;
         lastTickY = y;
 
         const label = formatTickPower(e, trend.shortUnit);
@@ -385,10 +397,10 @@ export function computeYScales(params: {
       const tick: GridLineTick = {
         y,
         label: o === 0 ? "0 (1×)" : o > 0 ? `+${o}` : `${o}`,
-        stroke: o === 0 ? "#64748b" : "#e2e8f0",
+        stroke: o === 0 ? "#475569" : "#1E293B",
         strokeWidth: o === 0 ? 1.3 : 1,
         dashArray: o === 0 ? "4,3" : undefined,
-        labelColor: o === 0 ? "#0f172a" : "#475569",
+        labelColor: o === 0 ? "#F8FAFC" : "#94A3B8",
         bold: o === 0,
       };
       gridLines.push(tick);
@@ -397,7 +409,7 @@ export function computeYScales(params: {
 
     sharedAxisTitle = {
       text: "Relative Growth (+Orders of Magnitude)",
-      color: "#0f172a",
+      color: "#CBD5E1",
     };
   } else {
     for (const t of activeTrends) {
@@ -417,9 +429,9 @@ export function computeYScales(params: {
       const tick: GridLineTick = {
         y,
         label: `${pct}%`,
-        stroke: pct === 0 ? "#cbd5e1" : "#e2e8f0",
+        stroke: pct === 0 ? "#334155" : "#1E293B",
         strokeWidth: 1,
-        labelColor: "#475569",
+        labelColor: "#94A3B8",
       };
       gridLines.push(tick);
       sharedAxisTicks.push(tick);
@@ -427,7 +439,7 @@ export function computeYScales(params: {
 
     sharedAxisTitle = {
       text: "Normalized Log Span (0–100%)",
-      color: "#0f172a",
+      color: "#CBD5E1",
     };
   }
 
@@ -665,4 +677,196 @@ export function findNearestRenderedPoint(
     }
   }
   return best;
+}
+
+const LANDMARK_CALLOUT_MATCHERS: ReadonlyArray<{
+  pattern: RegExp;
+  shortLabel: string;
+  priority: number;
+}> = [
+  { pattern: /tsar bomba/i, shortLabel: "Tsar Bomba (1961)", priority: 100 },
+  { pattern: /fat man|atomic bomb/i, shortLabel: "Atomic Bomb (1945)", priority: 98 },
+  { pattern: /grand slam/i, shortLabel: "WWII Bombs", priority: 60 },
+  { pattern: /black powder|musket/i, shortLabel: "Gunpowder", priority: 74 },
+  { pattern: /agricultural village|agricultural biomass|cattle & pig/i, shortLabel: "Agriculture", priority: 92 },
+  { pattern: /gutenberg|printing press/i, shortLabel: "Printing Press", priority: 95 },
+  { pattern: /steam|coal & steam|first \$1t/i, shortLabel: "Industrial Rev.", priority: 90 },
+  { pattern: /voyager 1/i, shortLabel: "Voyager 1", priority: 96 },
+  { pattern: /v-2.*k[aá]rm[aá]n|v-2 ballistic/i, shortLabel: "V-2 Rocket", priority: 86 },
+  { pattern: /apollo 10/i, shortLabel: "Apollo 10", priority: 94 },
+  { pattern: /vostok 1/i, shortLabel: "Spaceflight (1961)", priority: 88 },
+  { pattern: /domesticated horse/i, shortLabel: "Horse", priority: 82 },
+  { pattern: /white led/i, shortLabel: "White LED", priority: 92 },
+  { pattern: /incandescent/i, shortLabel: "Electric Bulb", priority: 88 },
+  { pattern: /zettabyte|datasphere/i, shortLabel: "Zettabyte Era", priority: 92 },
+  { pattern: /digital surpasses/i, shortLabel: "Digital Age (2000)", priority: 86 },
+  { pattern: /2 billion/i, shortLabel: "2B People", priority: 78 },
+  { pattern: /controlled fire/i, shortLabel: "Fire", priority: 80 },
+  { pattern: /hand-axe|club/i, shortLabel: "Stone Tools", priority: 68 },
+];
+
+function shortMilestoneLabel(milestone: string, isMobile: boolean): string {
+  for (const m of LANDMARK_CALLOUT_MATCHERS) {
+    if (m.pattern.test(milestone)) {
+      return isMobile
+        ? m.shortLabel.replace(/\s*\(\d{4}\)/, "")
+        : m.shortLabel;
+    }
+  }
+  const clean = milestone.replace(/\s*\([^)]*\)\s*/g, "").trim();
+  const maxLen = isMobile ? 14 : 18;
+  return clean.length > maxLen ? `${clean.slice(0, maxLen - 1)}…` : clean;
+}
+
+function scoreLandmark(
+  pt: RenderedPoint,
+  seriesPts: RenderedPoint[]
+): number {
+  let score = 0;
+  for (const m of LANDMARK_CALLOUT_MATCHERS) {
+    if (m.pattern.test(pt.pt.milestone)) {
+      score = Math.max(score, m.priority);
+    }
+  }
+  // Reward sharp vertical inflection jumps (great for custom AI datasets too)
+  if (pt.pointIndex > 0) {
+    const prev = seriesPts[pt.pointIndex - 1];
+    if (prev && prev.pt.value > 0) {
+      const jump = Math.abs(
+        Math.log10(Math.max(1e-12, pt.pt.value) / Math.max(1e-12, prev.pt.value))
+      );
+      score += Math.min(45, jump * 9);
+    }
+  }
+  return score;
+}
+
+/**
+ * Places 3–5 non-overlapping direct on-chart milestone callouts so static screenshots
+ * and first-time viewers immediately see the historical turning points.
+ */
+export function computeChartCallouts(
+  seriesPaths: ReadonlyArray<{ trend: Trend; pts: RenderedPoint[] }>,
+  layout: ChartLayout,
+  maxYbp: number,
+  isMobile: boolean
+): ChartCallout[] {
+  const plotLeft = layout.padLeft;
+  const plotRight = layout.width - layout.padRight;
+  const plotTop = layout.padTop;
+  const plotBottom = layout.height - layout.padBottom;
+  const maxCount = isMobile ? 3 : 4;
+
+  const candidates: Array<{
+    rp: RenderedPoint;
+    label: string;
+    score: number;
+  }> = [];
+
+  for (const { pts } of seriesPaths) {
+    for (const rp of pts) {
+      // Skip endpoints (already labeled on right edge) and out-of-window points
+      if (rp.pt.yearsBeforePresent > maxYbp * 1.001) continue;
+      if (rp.pt.yearsBeforePresent <= 1.05) continue;
+      if (rp.x < plotLeft + 14 || rp.x > plotRight - 22) continue;
+      if (rp.y < plotTop + 8 || rp.y > plotBottom - 8) continue;
+
+      const score = scoreLandmark(rp, pts);
+      if (score >= 40) {
+        candidates.push({
+          rp,
+          label: shortMilestoneLabel(rp.pt.milestone, isMobile),
+          score,
+        });
+      }
+    }
+  }
+
+  candidates.sort((a, b) => b.score - a.score);
+
+  const placed: ChartCallout[] = [];
+  const usedLabels = new Set<string>();
+  const charW = isMobile ? 5.2 : 5.8;
+  const boxH = isMobile ? 16 : 18;
+
+  const overlaps = (
+    a: { x: number; y: number; w: number; h: number },
+    b: { x: number; y: number; w: number; h: number }
+  ) =>
+    a.x < b.x + b.w + 6 &&
+    a.x + a.w + 6 > b.x &&
+    a.y < b.y + b.h + 5 &&
+    a.y + a.h + 5 > b.y;
+
+  for (const cand of candidates) {
+    if (placed.length >= maxCount) break;
+    if (usedLabels.has(cand.label)) continue;
+
+    // Avoid crowding two callouts onto the exact same vertical slice
+    if (
+      placed.some(
+        (p) => Math.abs(p.px - cand.rp.x) < 28 && Math.abs(p.py - cand.rp.y) < 34
+      )
+    ) {
+      continue;
+    }
+
+    const boxW = Math.round(cand.label.length * charW + 12);
+    const { x: px, y: py } = cand.rp;
+
+    // On narrow mobile viewports, prefer placing cliff callouts into the open right space
+    // instead of straddling the vertical cliff line.
+    const offsets: Array<[number, number]> = isMobile
+      ? [
+          [10, -boxH / 2],
+          [10, -boxH - 6],
+          [10, 8],
+          [-boxW - 10, -boxH - 6],
+          [-boxW - 10, 8],
+        ]
+      : [
+          [-boxW - 10, -boxH - 8], // top-left (great for 1945/1961 cliff points!)
+          [10, -boxH - 8], // top-right
+          [-boxW / 2, -boxH - 12], // directly above
+          [10, 10], // bottom-right
+          [-boxW - 10, 10], // bottom-left
+        ];
+
+    for (const [dx, dy] of offsets) {
+      const boxX = Math.max(plotLeft + 4, Math.min(plotRight - boxW - 4, px + dx));
+      const boxY = Math.max(plotTop + 4, Math.min(plotBottom - boxH - 4, py + dy));
+      const rect = { x: boxX, y: boxY, w: boxW, h: boxH };
+
+      // Ensure box does not sit right on top of its own marker dot or cross the vertical cliff stem
+      const coversPoint =
+        px >= boxX - 5 &&
+        px <= boxX + boxW + 5 &&
+        py >= boxY - 5 &&
+        py <= boxY + boxH + 5;
+      if (coversPoint) continue;
+
+      const collidesExisting = placed.some((p) =>
+        overlaps(rect, { x: p.boxX, y: p.boxY, w: p.boxW, h: p.boxH })
+      );
+      if (collidesExisting) continue;
+
+      placed.push({
+        id: `${cand.rp.trendId}:${cand.rp.pointIndex}`,
+        trendId: cand.rp.trendId,
+        pointIndex: cand.rp.pointIndex,
+        px,
+        py,
+        boxX,
+        boxY,
+        boxW,
+        boxH,
+        label: cand.label,
+        color: cand.rp.trend.color,
+      });
+      usedLabels.add(cand.label);
+      break;
+    }
+  }
+
+  return placed;
 }

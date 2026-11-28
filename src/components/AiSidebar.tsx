@@ -48,7 +48,7 @@ function renderFormattedText(text: string) {
             token.length > 4
           ) {
             return (
-              <strong key={tokenIdx} className="font-semibold text-slate-900">
+              <strong key={tokenIdx} className="font-semibold text-slate-50">
                 {token.slice(2, -2)}
               </strong>
             );
@@ -61,7 +61,7 @@ function renderFormattedText(text: string) {
             return (
               <code
                 key={tokenIdx}
-                className="font-mono-num text-[11px] bg-slate-200/70 px-1 py-0.5 rounded"
+                className="font-mono-num text-[11px] bg-slate-800 text-sky-300 px-1 py-0.5 rounded"
               >
                 {token.slice(1, -1)}
               </code>
@@ -78,14 +78,14 @@ function renderFormattedText(text: string) {
 function SourceList({ sources }: { sources: SourceCitation[] }) {
   if (sources.length === 0) return null;
   return (
-    <div className="mt-2 pt-2 border-t border-slate-200/70 flex flex-wrap items-center gap-1.5">
+    <div className="mt-2 pt-2 border-t border-slate-800 flex flex-wrap items-center gap-1.5">
       {sources.map((src) => (
         <a
           key={src.url}
           href={src.url}
           target="_blank"
           rel="noopener noreferrer"
-          className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-white border border-slate-200 text-[10px] font-medium text-slate-600 hover:text-blue-700 hover:border-blue-300"
+          className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-slate-900 border border-slate-700 text-[10px] font-medium text-slate-300 hover:text-sky-300 hover:border-sky-500/50"
         >
           <span className="truncate max-w-[130px]">{src.title}</span>
           <span aria-hidden="true">↗</span>
@@ -199,20 +199,20 @@ export function AiSidebar({
   const trimmedQuery = query.trim();
 
   return (
-    <aside className="w-full bg-white rounded-t-3xl lg:rounded-2xl border border-slate-200/80 shadow-xl lg:shadow-xs flex flex-col overflow-hidden lg:sticky lg:top-4 max-h-[84vh] h-[84vh] lg:h-[calc(100vh-100px)] lg:max-h-none lg:min-h-[580px]">
+    <aside className="w-full bg-[#0F172A] rounded-t-3xl lg:rounded-2xl border border-slate-800/90 shadow-2xl lg:shadow-xs flex flex-col overflow-hidden lg:sticky lg:top-4 max-h-[84vh] h-[84vh] lg:h-[calc(100vh-100px)] lg:max-h-none lg:min-h-[580px]">
       {/* Mobile Sheet Handle */}
       <div className="pt-2 pb-0.5 flex justify-center lg:hidden">
-        <span className="w-10 h-1 rounded-full bg-slate-300" aria-hidden="true" />
+        <span className="w-10 h-1 rounded-full bg-slate-700" aria-hidden="true" />
       </div>
 
       {/* Pure, Minimal Header */}
-      <div className="px-4 pt-2.5 lg:pt-4 pb-3 space-y-3 border-b border-slate-100">
+      <div className="px-4 pt-2.5 lg:pt-4 pb-3 space-y-3 border-b border-slate-800/80">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <h2 className="text-sm font-semibold text-slate-900 tracking-tight">
+            <h2 className="text-sm font-semibold text-slate-50 tracking-tight">
               Datasets
             </h2>
-            <span className="text-[11px] font-mono-num text-slate-400">
+            <span className="text-[11px] font-mono-num text-slate-500">
               {trends.length}
             </span>
           </div>
@@ -225,7 +225,7 @@ export function AiSidebar({
                   setShowHistory(false);
                   onClearChat();
                 }}
-                className="text-[11px] font-medium text-slate-400 hover:text-slate-700 cursor-pointer"
+                className="text-[11px] font-medium text-slate-400 hover:text-slate-100 cursor-pointer"
               >
                 Clear AI
               </button>
@@ -234,7 +234,7 @@ export function AiSidebar({
               <button
                 type="button"
                 onClick={onClose}
-                className="lg:hidden ui-btn p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+                className="lg:hidden ui-btn p-1 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800 cursor-pointer"
                 aria-label="Close datasets sheet"
               >
                 <svg
@@ -261,10 +261,10 @@ export function AiSidebar({
               submitAiQuery(trimmedQuery);
             }
           }}
-          className={`flex items-center gap-2 bg-slate-50/80 focus-within:bg-white rounded-xl border px-3 py-2 transition-all ${
+          className={`flex items-center gap-2 bg-[#080E1E] focus-within:bg-[#0B1221] rounded-xl border px-3 py-2 transition-all ${
             highlightInput
-              ? "border-blue-500 ring-3 ring-blue-500/15 bg-white"
-              : "border-slate-200 focus-within:border-slate-400 focus-within:ring-3 focus-within:ring-slate-900/5"
+              ? "border-sky-400 ring-3 ring-sky-400/20"
+              : "border-slate-800 focus-within:border-sky-400/70 focus-within:ring-3 focus-within:ring-sky-400/15"
           }`}
         >
           <svg
@@ -276,7 +276,7 @@ export function AiSidebar({
             strokeWidth="2.2"
             strokeLinecap="round"
             strokeLinejoin="round"
-            className="text-slate-400 shrink-0"
+            className="text-slate-500 shrink-0"
             aria-hidden="true"
           >
             <circle cx="11" cy="11" r="7" />
@@ -289,7 +289,7 @@ export function AiSidebar({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search or create any dataset..."
-            className="flex-1 min-w-0 bg-transparent text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none"
+            className="flex-1 min-w-0 bg-transparent text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none"
             aria-label="Search existing datasets or create a new one with AI"
           />
 
@@ -297,7 +297,7 @@ export function AiSidebar({
             <button
               type="button"
               onClick={() => setQuery("")}
-              className="text-slate-400 hover:text-slate-600 text-sm leading-none px-1 cursor-pointer"
+              className="text-slate-500 hover:text-slate-200 text-sm leading-none px-1 cursor-pointer"
               aria-label="Clear search"
             >
               ×
@@ -308,7 +308,7 @@ export function AiSidebar({
             <button
               type="submit"
               disabled={isLoading}
-              className="ui-btn inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900 text-white text-[11px] font-semibold hover:bg-slate-800 disabled:opacity-40 cursor-pointer shrink-0"
+              className="ui-btn inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-400 text-slate-950 text-[11px] font-bold hover:bg-sky-300 disabled:opacity-40 cursor-pointer shrink-0"
               title="Research & create this dataset with AI"
             >
               <svg
@@ -349,8 +349,8 @@ export function AiSidebar({
                   }}
                   className={
                     selected
-                      ? "ui-btn px-2.5 py-1 rounded-full text-[11px] font-medium bg-slate-900 text-white cursor-pointer"
-                      : "ui-btn px-2.5 py-1 rounded-full text-[11px] font-medium text-slate-500 hover:text-slate-900 hover:bg-slate-100 cursor-pointer"
+                      ? "ui-btn px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-950 cursor-pointer"
+                      : "ui-btn px-2.5 py-1 rounded-full text-[11px] font-medium text-slate-400 hover:text-slate-100 hover:bg-slate-800/80 cursor-pointer"
                   }
                 >
                   {cat.label}
@@ -363,13 +363,13 @@ export function AiSidebar({
 
       {/* Config Warnings (only if something is actually misconfigured) */}
       {geminiConfigured === false && (
-        <div className="px-4 py-2 bg-amber-50 border-b border-amber-200/80 text-[11px] text-amber-800">
+        <div className="px-4 py-2 bg-amber-950/50 border-b border-amber-500/30 text-[11px] text-amber-200">
           Add <code className="font-mono-num">GEMINI_API_KEY</code> to create
           new datasets with AI.
         </div>
       )}
       {needsSchema && (
-        <div className="px-4 py-2 bg-blue-50 border-b border-blue-200/80 text-[11px] text-blue-800">
+        <div className="px-4 py-2 bg-sky-950/50 border-b border-sky-500/30 text-[11px] text-sky-200">
           Run <code className="font-mono-num">supabase/schema.sql</code> to save
           datasets to Supabase.
         </div>
@@ -383,10 +383,10 @@ export function AiSidebar({
             type="button"
             disabled={isLoading}
             onClick={() => submitAiQuery(trimmedQuery)}
-            className="ui-btn w-full text-left px-3 py-2.5 rounded-xl bg-blue-50/70 hover:bg-blue-50 border border-blue-200/80 flex items-center justify-between gap-2.5 cursor-pointer disabled:opacity-50"
+            className="ui-btn w-full text-left px-3 py-2.5 rounded-xl bg-sky-500/10 hover:bg-sky-500/15 border border-sky-400/30 flex items-center justify-between gap-2.5 cursor-pointer disabled:opacity-50"
           >
             <div className="flex items-center gap-2.5 min-w-0">
-              <span className="w-6 h-6 rounded-lg bg-blue-600 text-white flex items-center justify-center shrink-0">
+              <span className="w-6 h-6 rounded-lg bg-sky-400 text-slate-950 flex items-center justify-center shrink-0">
                 <svg
                   width="12"
                   height="12"
@@ -402,35 +402,35 @@ export function AiSidebar({
                 </svg>
               </span>
               <div className="min-w-0">
-                <div className="text-xs font-semibold text-slate-900 truncate">
+                <div className="text-xs font-semibold text-slate-100 truncate">
                   Create &ldquo;{trimmedQuery}&rdquo; with AI
                 </div>
-                <div className="text-[11px] text-slate-500">
-                  Researches milestones, saves to library &amp; plots
+                <div className="text-[11px] text-slate-400">
+                  Researches milestones, saves &amp; plots live
                 </div>
               </div>
             </div>
-            <span className="text-blue-600 text-xs font-semibold shrink-0">
+            <span className="text-sky-400 text-xs font-semibold shrink-0">
               →
             </span>
           </button>
         )}
 
-        {/* Inline AI Loading / Result Card (stays right inside the single UI) */}
+        {/* Inline AI Loading / Result Card */}
         {isLoading && (
-          <div className="rounded-xl border border-blue-200/70 bg-blue-50/40 px-3.5 py-3 flex items-center gap-2.5">
+          <div className="rounded-xl border border-sky-400/30 bg-sky-500/10 px-3.5 py-3 flex items-center gap-2.5">
             <div className="flex items-center gap-1 shrink-0">
-              <span className="typing-dot w-1.5 h-1.5 rounded-full bg-blue-600 inline-block" />
-              <span className="typing-dot w-1.5 h-1.5 rounded-full bg-blue-600 inline-block" />
-              <span className="typing-dot w-1.5 h-1.5 rounded-full bg-blue-600 inline-block" />
+              <span className="typing-dot w-1.5 h-1.5 rounded-full bg-sky-400 inline-block" />
+              <span className="typing-dot w-1.5 h-1.5 rounded-full bg-sky-400 inline-block" />
+              <span className="typing-dot w-1.5 h-1.5 rounded-full bg-sky-400 inline-block" />
             </div>
             <div className="min-w-0">
-              <div className="text-xs font-medium text-slate-800 truncate">
+              <div className="text-xs font-medium text-slate-100 truncate">
                 {latestUserPrompt
                   ? `Researching “${latestUserPrompt}”…`
                   : "Researching milestones…"}
               </div>
-              <div className="text-[11px] text-slate-500">
+              <div className="text-[11px] text-slate-400">
                 Checking library &amp; grounding historical data
               </div>
             </div>
@@ -448,8 +448,8 @@ export function AiSidebar({
             <div
               className={`rounded-xl border p-3 text-xs leading-relaxed ${
                 latestReply.isError
-                  ? "bg-rose-50/80 border-rose-200 text-rose-800"
-                  : "bg-slate-50/80 border-slate-200/80 text-slate-700"
+                  ? "bg-rose-950/40 border-rose-500/30 text-rose-200"
+                  : "bg-[#0B1221] border-slate-800 text-slate-300"
               }`}
             >
               <div className="flex items-start justify-between gap-2 mb-1">
@@ -461,12 +461,12 @@ export function AiSidebar({
                         color={cardTrend.color}
                         size={10}
                       />
-                      <span className="font-semibold text-slate-900 truncate">
+                      <span className="font-semibold text-slate-50 truncate">
                         {cardTrend.name}
                       </span>
                     </>
                   ) : (
-                    <span className="font-semibold text-slate-900">
+                    <span className="font-semibold text-slate-50">
                       {latestReply.title ?? "AI Answer"}
                     </span>
                   )}
@@ -477,8 +477,8 @@ export function AiSidebar({
                     <span
                       className={
                         isDuplicateCard
-                          ? "text-[10px] font-medium px-1.5 py-0.5 rounded-full bg-amber-100/80 text-amber-800"
-                          : "text-[10px] font-medium px-1.5 py-0.5 rounded-full bg-emerald-100/80 text-emerald-800"
+                          ? "text-[10px] font-medium px-1.5 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-400/25"
+                          : "text-[10px] font-medium px-1.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-400/25"
                       }
                     >
                       {isDuplicateCard
@@ -496,7 +496,7 @@ export function AiSidebar({
                       setShowHistory(false);
                       onClearChat();
                     }}
-                    className="text-slate-400 hover:text-slate-700 text-sm leading-none px-0.5 cursor-pointer"
+                    className="text-slate-500 hover:text-slate-200 text-sm leading-none px-0.5 cursor-pointer"
                     aria-label="Dismiss AI result"
                     title="Dismiss"
                   >
@@ -513,18 +513,18 @@ export function AiSidebar({
                 <button
                   type="button"
                   onClick={onSwitchToRelative}
-                  className="ui-btn mt-2 w-full py-1.5 px-2.5 rounded-lg bg-white hover:bg-blue-50 text-blue-700 border border-blue-200 text-[11px] font-medium cursor-pointer"
+                  className="ui-btn mt-2 w-full py-1.5 px-2.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-400/30 text-[11px] font-medium cursor-pointer"
                 >
                   Switch to +OoM mode to compare all curves
                 </button>
               )}
 
               {assistantMessages.length > 1 && (
-                <div className="mt-2 pt-2 border-t border-slate-200/70">
+                <div className="mt-2 pt-2 border-t border-slate-800">
                   <button
                     type="button"
                     onClick={() => setShowHistory((h) => !h)}
-                    className="text-[11px] font-medium text-slate-500 hover:text-slate-800 cursor-pointer"
+                    className="text-[11px] font-medium text-slate-400 hover:text-slate-200 cursor-pointer"
                   >
                     {showHistory
                       ? "Hide earlier replies ▴"
@@ -542,7 +542,7 @@ export function AiSidebar({
                         .map((msg) => (
                           <div
                             key={msg.id}
-                            className="p-2 rounded-lg bg-white border border-slate-200/70 text-[11px] text-slate-600"
+                            className="p-2 rounded-lg bg-[#0F172A] border border-slate-800 text-[11px] text-slate-400"
                           >
                             {renderFormattedText(msg.text)}
                           </div>
@@ -557,16 +557,16 @@ export function AiSidebar({
 
         {/* Clean Dataset List */}
         {visibleTrends.length === 0 ? (
-          <div className="py-6 text-center text-xs text-slate-400">
+          <div className="py-6 text-center text-xs text-slate-500">
             No dataset named &ldquo;{trimmedQuery}&rdquo; yet — press{" "}
-            <strong className="text-slate-700">Create</strong> above to add it.
+            <strong className="text-slate-200">Create</strong> above to add it.
           </div>
         ) : (
-          <div className="divide-y divide-slate-100">
+          <div className="divide-y divide-slate-800/70">
             {visibleTrends.map((trend) => (
               <div
                 key={trend.id}
-                className="group py-2 px-1.5 rounded-xl hover:bg-slate-50/80 flex items-center justify-between gap-2 transition-colors"
+                className="group py-2 px-1.5 rounded-xl hover:bg-slate-800/50 flex items-center justify-between gap-2 transition-colors"
               >
                 <button
                   type="button"
@@ -579,17 +579,17 @@ export function AiSidebar({
                     size={10}
                   />
                   <div className="min-w-0">
-                    <div className="text-[13px] font-medium text-slate-900 truncate leading-snug">
+                    <div className="text-[13px] font-medium text-slate-100 truncate leading-snug">
                       {trend.name}
                     </div>
                     <div className="text-[11px] text-slate-400 font-mono-num flex items-center gap-1.5">
                       <span>{trend.shortUnit}</span>
-                      <span>·</span>
+                      <span className="text-slate-600">·</span>
                       <span>{getOomGainText(trend)}</span>
                       {trend.status === "pending" && (
                         <>
-                          <span>·</span>
-                          <span className="text-amber-600 font-sans font-medium">
+                          <span className="text-slate-600">·</span>
+                          <span className="text-amber-400 font-sans font-medium">
                             Pending
                           </span>
                         </>
@@ -605,7 +605,7 @@ export function AiSidebar({
                       title={`Delete ${trend.name}`}
                       aria-label={`Delete ${trend.name} from library`}
                       onClick={() => onRemoveCustomTrend(trend.id)}
-                      className="ui-btn p-1 rounded-lg text-slate-300 opacity-0 group-hover:opacity-100 focus:opacity-100 hover:text-rose-600 hover:bg-rose-50 cursor-pointer transition-opacity"
+                      className="ui-btn p-1 rounded-lg text-slate-600 opacity-0 group-hover:opacity-100 focus:opacity-100 hover:text-rose-400 hover:bg-rose-500/15 cursor-pointer transition-opacity"
                     >
                       <svg
                         width="12"
@@ -630,8 +630,8 @@ export function AiSidebar({
                     onClick={() => onToggleTrend(trend.id)}
                     className={
                       trend.active
-                        ? "ui-btn px-2.5 py-1 rounded-full text-[11px] font-semibold text-white cursor-pointer"
-                        : "ui-btn px-2.5 py-1 rounded-full text-[11px] font-medium bg-slate-100 text-slate-600 hover:bg-slate-900 hover:text-white cursor-pointer"
+                        ? "ui-btn px-2.5 py-1 rounded-full text-[11px] font-bold text-slate-950 cursor-pointer"
+                        : "ui-btn px-2.5 py-1 rounded-full text-[11px] font-medium bg-slate-800/90 text-slate-300 hover:bg-slate-700 hover:text-white cursor-pointer"
                     }
                     style={
                       trend.active
@@ -652,7 +652,7 @@ export function AiSidebar({
           <button
             type="button"
             onClick={() => setShowAll((s) => !s)}
-            className="ui-btn w-full py-1.5 rounded-xl text-xs font-medium text-slate-500 hover:text-slate-900 hover:bg-slate-100/80 cursor-pointer"
+            className="ui-btn w-full py-1.5 rounded-xl text-xs font-medium text-slate-400 hover:text-slate-100 hover:bg-slate-800/70 cursor-pointer"
           >
             {showAll
               ? "Show fewer"
@@ -663,16 +663,16 @@ export function AiSidebar({
 
       {/* Subtle Footer: One-Click New Ideas (only when idle & not searching) */}
       {!trimmedQuery && !hasAiActivity && (
-        <div className="px-4 py-2.5 border-t border-slate-100 bg-slate-50/40">
+        <div className="px-4 py-2.5 border-t border-slate-800/80 bg-[#0B1221]/80">
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-[11px] text-slate-400 mr-0.5">Try AI:</span>
+            <span className="text-[11px] text-slate-500 mr-0.5">Try AI:</span>
             {STARTER_PROMPTS.slice(0, 3).map((chip) => (
               <button
                 key={chip.prompt}
                 type="button"
                 disabled={isLoading}
                 onClick={() => submitAiQuery(chip.prompt)}
-                className="ui-btn text-[11px] font-medium px-2 py-0.5 rounded-full bg-white border border-slate-200/80 text-slate-600 hover:border-slate-400 hover:text-slate-900 disabled:opacity-50 cursor-pointer"
+                className="ui-btn text-[11px] font-medium px-2 py-0.5 rounded-full bg-[#0F172A] border border-slate-800 text-slate-300 hover:border-sky-400/50 hover:text-sky-300 disabled:opacity-50 cursor-pointer"
               >
                 {chip.label}
               </button>

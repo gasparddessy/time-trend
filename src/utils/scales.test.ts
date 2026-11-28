@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { BUILTIN_TRENDS, yearsSinceYear } from "../data/builtinTrends";
+import {
+  BUILTIN_TRENDS,
+  resolveLuminousColor,
+  yearsSinceYear,
+} from "../data/builtinTrends";
 import { verifyAdminToken } from "../../server/adminAuth";
 import {
   formatRateLimitMessage,
@@ -12,6 +16,7 @@ import {
   buildTrendsJson,
 } from "./exporters";
 import {
+  computeChartCallouts,
   computeEndpointBadges,
   computeLayout,
   computeXAxisTicks,
@@ -325,5 +330,50 @@ describe("Formatters, sanitization, export & rate limiting", () => {
     expect(formatRateLimitMessage("global_day", 3600, 30)).toContain("resting until tomorrow");
     expect(formatRateLimitMessage("ip_day", 3600, 30)).toContain("30/day");
     expect(formatRateLimitMessage("ip_minute", 42, 30)).toContain("42s");
+  });
+
+  it("places 3-4 non-overlapping on-chart landmark callouts and upgrades legacy colors to luminous hues", () => {
+    expect(resolveLuminousColor("#2563eb")).toBe("#38BDF8");
+    expect(resolveLuminousColor("#16a34a")).toBe("#34D399");
+
+    const active = BUILTIN_TRENDS.filter((t) => t.active);
+    const deskLayout = computeLayout(920, 2, true);
+    const scales = computeYScales({
+      activeTrends: active,
+      yMode: "multi",
+      pinnedTrendIds: active.map((t) => t.id),
+      yRatio: 1.0,
+      layout: deskLayout,
+    });
+    const seriesPaths = active.map((trend) => {
+      const yFn = scales.yMapByTrend.get(trend.id)!;
+      return {
+        trend,
+        pts: trend.points.map((pt, pointIndex) => ({
+          x: xScale(pt.yearsBeforePresent, 0.55, deskLayout, 2_000_000),
+          y: yFn(pt.value),
+          trend,
+          pt,
+          trendId: trend.id,
+          pointIndex,
+        })),
+      };
+    });
+
+    const callouts = computeChartCallouts(seriesPaths, deskLayout, 2_000_000, false);
+    expect(callouts.length).toBeGreaterThanOrEqual(2);
+    expect(callouts.length).toBeLessThanOrEqual(4);
+    for (let i = 0; i < callouts.length; i++) {
+      for (let j = i + 1; j < callouts.length; j++) {
+        const a = callouts[i];
+        const b = callouts[j];
+        const overlaps =
+          a.boxX < b.boxX + b.boxW &&
+          a.boxX + a.boxW > b.boxX &&
+          a.boxY < b.boxY + b.boxH &&
+          a.boxY + a.boxH > b.boxY;
+        expect(overlaps).toBe(false);
+      }
+    }
   });
 });

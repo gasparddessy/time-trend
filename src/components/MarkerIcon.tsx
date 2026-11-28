@@ -71,7 +71,7 @@ export function PlotSvgMarker({
     return (
       <polygon
         points={points}
-        fill="#ffffff"
+        fill="#0B1221"
         stroke={color}
         strokeWidth={strokeWidth}
         filter={filter}
@@ -86,7 +86,7 @@ export function PlotSvgMarker({
     return (
       <polygon
         points={points}
-        fill="#ffffff"
+        fill="#0B1221"
         stroke={color}
         strokeWidth={strokeWidth}
         strokeLinejoin="round"
@@ -104,7 +104,7 @@ export function PlotSvgMarker({
         width={s}
         height={s}
         rx={1.6}
-        fill="#ffffff"
+        fill="#0B1221"
         stroke={color}
         strokeWidth={strokeWidth}
         filter={filter}
@@ -117,7 +117,7 @@ export function PlotSvgMarker({
       cx={cx}
       cy={cy}
       r={r}
-      fill="#ffffff"
+      fill="#0B1221"
       stroke={color}
       strokeWidth={strokeWidth}
       filter={filter}

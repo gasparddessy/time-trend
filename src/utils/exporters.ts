@@ -147,11 +147,12 @@ function serializeSvgElement(svgEl: SVGSVGElement): {
   clone.setAttribute("width", String(width));
   clone.setAttribute("height", String(height));
 
-  // Embed background rect + font style so exported SVG/PNG renders crisply standalone
+  // Embed Deep Time Dark background rect + crisp standalone font styles (no draw animation in static exports)
   const styleEl = document.createElementNS("http://www.w3.org/2000/svg", "style");
   styleEl.textContent = `
     text { font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
-    .font-mono-num { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .font-mono-num { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; }
+    .curve-path-draw { animation: none !important; stroke-dasharray: none !important; stroke-dashoffset: 0 !important; }
   `;
   clone.insertBefore(styleEl, clone.firstChild);
 
@@ -160,7 +161,7 @@ function serializeSvgElement(svgEl: SVGSVGElement): {
   bgRect.setAttribute("y", "0");
   bgRect.setAttribute("width", String(width));
   bgRect.setAttribute("height", String(height));
-  bgRect.setAttribute("fill", "#ffffff");
+  bgRect.setAttribute("fill", "#0F172A");
   clone.insertBefore(bgRect, styleEl.nextSibling);
 
   const serializer = new XMLSerializer();
@@ -201,7 +202,7 @@ export async function exportChartAsPng(
     const ctx = canvas.getContext("2d");
     if (!ctx) throw new Error("Canvas 2D context unavailable.");
 
-    ctx.fillStyle = "#ffffff";
+    ctx.fillStyle = "#0F172A";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.scale(scale, scale);
     ctx.drawImage(img, 0, 0, width, height);
@@ -314,14 +315,15 @@ export async function generateBrandedShareCardBlob(params: {
     const ctx = canvas.getContext("2d");
     if (!ctx) throw new Error("Canvas 2D context unavailable.");
 
-    // Outer subtle gradient canvas
+    // Deep Time Dark outer gradient canvas
     const bgGrad = ctx.createLinearGradient(0, 0, cardW, cardH);
-    bgGrad.addColorStop(0, "#f1f5f9");
-    bgGrad.addColorStop(1, "#e2e8f0");
+    bgGrad.addColorStop(0, "#070C18");
+    bgGrad.addColorStop(0.55, "#0B1326");
+    bgGrad.addColorStop(1, "#0E172E");
     ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, cardW, cardH);
 
-    // Inner white card
+    // Inner Deep Time Dark card
     const pad = aspect === "square" ? 30 : 18;
     const innerX = pad;
     const innerY = pad;
@@ -329,16 +331,16 @@ export async function generateBrandedShareCardBlob(params: {
     const innerH = cardH - pad * 2;
 
     ctx.save();
-    ctx.shadowColor = "rgba(15, 23, 42, 0.08)";
-    ctx.shadowBlur = 24;
-    ctx.shadowOffsetY = 8;
+    ctx.shadowColor = "rgba(0, 0, 0, 0.45)";
+    ctx.shadowBlur = 28;
+    ctx.shadowOffsetY = 10;
     drawRoundedRect(ctx, innerX, innerY, innerW, innerH, 20);
-    ctx.fillStyle = "#ffffff";
+    ctx.fillStyle = "#0F172A";
     ctx.fill();
     ctx.restore();
 
     drawRoundedRect(ctx, innerX, innerY, innerW, innerH, 20);
-    ctx.strokeStyle = "#e2e8f0";
+    ctx.strokeStyle = "#1E293B";
     ctx.lineWidth = 1.5;
     ctx.stroke();
 
@@ -348,9 +350,14 @@ export async function generateBrandedShareCardBlob(params: {
 
     // Brand badge icon
     drawRoundedRect(ctx, headerX, headerY, 38, 38, 10);
-    ctx.fillStyle = "#0f172a";
+    ctx.fillStyle = "#070C18";
     ctx.fill();
-    ctx.strokeStyle = "#60a5fa";
+    drawRoundedRect(ctx, headerX, headerY, 38, 38, 10);
+    ctx.strokeStyle = "#334155";
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    ctx.strokeStyle = "#38BDF8";
     ctx.lineWidth = 2.6;
     ctx.lineCap = "round";
     ctx.beginPath();
@@ -364,20 +371,20 @@ export async function generateBrandedShareCardBlob(params: {
       headerY + 10
     );
     ctx.stroke();
-    ctx.fillStyle = "#60a5fa";
+    ctx.fillStyle = "#38BDF8";
     ctx.beginPath();
     ctx.arc(headerX + 29, headerY + 10, 3, 0, Math.PI * 2);
     ctx.fill();
 
     // Heading & Subheading
-    ctx.fillStyle = "#0f172a";
+    ctx.fillStyle = "#F8FAFC";
     ctx.font = "700 21px Inter, -apple-system, BlinkMacSystemFont, sans-serif";
     const maxTitleW = innerW - 250;
     const clippedHeading =
       heading.length > 48 ? `${heading.slice(0, 47)}…` : heading;
     ctx.fillText(clippedHeading, headerX + 50, headerY + 18, maxTitleW);
 
-    ctx.fillStyle = "#64748b";
+    ctx.fillStyle = "#94A3B8";
     ctx.font = "500 13px Inter, -apple-system, BlinkMacSystemFont, sans-serif";
     ctx.fillText(subheading, headerX + 50, headerY + 37, maxTitleW);
 
@@ -387,9 +394,9 @@ export async function generateBrandedShareCardBlob(params: {
     const brandW = ctx.measureText(brandText).width + 24;
     const brandX = innerX + innerW - 28 - brandW;
     drawRoundedRect(ctx, brandX, headerY + 5, brandW, 28, 14);
-    ctx.fillStyle = "#f1f5f9";
+    ctx.fillStyle = "#1E293B";
     ctx.fill();
-    ctx.fillStyle = "#0f172a";
+    ctx.fillStyle = "#E2E8F0";
     ctx.fillText(brandText, brandX + 12, headerY + 23);
 
     // Chart area
@@ -408,7 +415,7 @@ export async function generateBrandedShareCardBlob(params: {
 
     // Footer divider
     const footerY = innerY + innerH - footerH;
-    ctx.strokeStyle = "#f1f5f9";
+    ctx.strokeStyle = "#1E293B";
     ctx.lineWidth = 1.5;
     ctx.beginPath();
     ctx.moveTo(innerX + 24, footerY);
@@ -428,7 +435,7 @@ export async function generateBrandedShareCardBlob(params: {
       const textW = ctx.measureText(label).width;
       const maxLegRight =
         aspect === "landscape"
-          ? innerX + innerW - 250
+          ? innerX + innerW - 210
           : innerX + innerW - 32;
       if (legX + textW + 20 > maxLegRight) {
         break;
@@ -439,12 +446,12 @@ export async function generateBrandedShareCardBlob(params: {
       ctx.arc(legX + 5, legY - 4, 5, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.fillStyle = "#334155";
+      ctx.fillStyle = "#CBD5E1";
       ctx.fillText(label, legX + 16, legY);
       legX += textW + 32;
     }
 
-    // URL pill on bottom-right (and centered cleanly on square)
+    // URL pill on bottom-right
     const urlText = APP_DISPLAY_DOMAIN;
     ctx.font = "600 14px 'JetBrains Mono', ui-monospace, Menlo, monospace";
     const urlW = ctx.measureText(urlText).width + 28;
@@ -452,17 +459,21 @@ export async function generateBrandedShareCardBlob(params: {
     const urlPillX = innerX + innerW - 28 - urlW;
 
     drawRoundedRect(ctx, urlPillX, urlPillY, urlW, 32, 16);
-    ctx.fillStyle = "#0f172a";
+    ctx.fillStyle = "#1E293B";
     ctx.fill();
-    ctx.fillStyle = "#ffffff";
+    drawRoundedRect(ctx, urlPillX, urlPillY, urlW, 32, 16);
+    ctx.strokeStyle = "#334155";
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    ctx.fillStyle = "#38BDF8";
     ctx.fillText(urlText, urlPillX + 14, urlPillY + 21);
 
     if (aspect === "square") {
-      ctx.fillStyle = "#64748b";
+      ctx.fillStyle = "#94A3B8";
       ctx.font = "500 13.5px Inter, -apple-system, BlinkMacSystemFont, sans-serif";
       ctx.fillText(
         "2 million years of human progress, on one log scale",
-        innerX + 32,
+        innerX + 28,
         urlPillY + 21
       );
     }

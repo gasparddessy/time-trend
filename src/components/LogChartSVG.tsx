@@ -16,6 +16,7 @@ import {
 } from "../utils/exporters";
 import { formatValueHuman, formatValueSci } from "../utils/formatters";
 import {
+  computeChartCallouts,
   computeEndpointBadges,
   computeLayout,
   computeXAxisTicks,
@@ -25,6 +26,7 @@ import {
 } from "../utils/scales";
 import { MarkerIcon, PlotSvgMarker } from "./MarkerIcon";
 import { ShareModal } from "./ShareModal";
+import { SvgPowerText } from "./SvgPowerText";
 
 interface LogChartSVGProps {
   activeTrends: Trend[];
@@ -209,6 +211,11 @@ export function LogChartSVG({
     visiblePts.sort((a, b) => a.x - b.x || a.y - b.y);
     return { seriesPaths: paths, renderedPoints: visiblePts };
   }, [activeTrends, layout, maxYbp, p, plotBottom, scales.yMapByTrend]);
+
+  const chartCallouts = useMemo(
+    () => computeChartCallouts(seriesPaths, layout, maxYbp, isMobile),
+    [seriesPaths, layout, maxYbp, isMobile]
+  );
 
   const hoveredPoint = useMemo(() => {
     if (!hover) return null;
@@ -398,14 +405,14 @@ export function LogChartSVG({
     Math.abs(yRatio - 1.0) < 0.02 ? "1:1 Locked" : `${yRatio.toFixed(2)}×`;
 
   return (
-    <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-3 sm:p-5">
+    <div className="bg-[#0F172A] rounded-2xl border border-slate-800/90 shadow-lg p-3 sm:p-5">
       {/* Unified Chart Card Header: Wrapping Title + Desktop Controls / Mobile Adjust + Share */}
       <div className="flex items-start justify-between gap-2.5 mb-2.5 sm:mb-3">
         <div className="min-w-0 flex-1">
-          <h2 className="text-[15px] sm:text-lg font-semibold text-slate-900 leading-snug">
+          <h2 className="text-[15px] sm:text-lg font-semibold text-slate-50 leading-snug">
             {chartHeading}
           </h2>
-          <p className="text-[11px] sm:text-xs text-slate-500 mt-0.5 leading-snug">
+          <p className="text-[11px] sm:text-xs text-slate-400 mt-0.5 leading-snug">
             {chartSubheading}
           </p>
         </div>
@@ -415,7 +422,7 @@ export function LogChartSVG({
           <button
             type="button"
             onClick={() => setAdjustOpen(true)}
-            className="ui-btn inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-medium bg-slate-100 border border-slate-200/80 text-slate-700 hover:bg-slate-200/70 cursor-pointer whitespace-nowrap"
+            className="ui-btn inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-medium bg-slate-800/90 border border-slate-700 text-slate-200 hover:bg-slate-800 cursor-pointer whitespace-nowrap"
             aria-label="Adjust chart scale, window, and export"
           >
             <svg
@@ -446,7 +453,7 @@ export function LogChartSVG({
             type="button"
             disabled={activeTrends.length === 0}
             onClick={() => setShareOpen(true)}
-            className="ui-btn inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-semibold bg-slate-900 text-white hover:bg-slate-800 disabled:opacity-40 cursor-pointer whitespace-nowrap"
+            className="ui-btn inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-semibold bg-slate-100 text-slate-950 hover:bg-white disabled:opacity-40 cursor-pointer whitespace-nowrap"
             aria-label="Share graph"
           >
             <svg
@@ -474,7 +481,7 @@ export function LogChartSVG({
         <div className="hidden md:flex flex-wrap items-center justify-end gap-1.5 shrink-0">
           {/* Y-Axis Mode Segmented Control */}
           <div
-            className="inline-flex p-0.5 rounded-xl bg-slate-100 border border-slate-200/80"
+            className="inline-flex p-0.5 rounded-xl bg-[#080E1E] border border-slate-800"
             role="tablist"
             aria-label="Y-Axis comparison mode"
           >
@@ -488,8 +495,8 @@ export function LogChartSVG({
                 onClick={() => onChangeYMode(m.id)}
                 className={
                   yMode === m.id
-                    ? "ui-btn px-2.5 py-1 rounded-lg text-[11px] font-medium bg-white text-slate-900 shadow-xs cursor-pointer"
-                    : "ui-btn px-2.5 py-1 rounded-lg text-[11px] font-medium text-slate-600 hover:text-slate-900 cursor-pointer"
+                    ? "ui-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-800 text-white shadow-xs cursor-pointer"
+                    : "ui-btn px-2.5 py-1 rounded-lg text-[11px] font-medium text-slate-400 hover:text-slate-100 cursor-pointer"
                 }
               >
                 {m.label}
@@ -504,7 +511,7 @@ export function LogChartSVG({
                 type="button"
                 aria-expanded={ratioOpen}
                 onClick={() => setRatioOpen((o) => !o)}
-                className="ui-btn inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-mono-num font-medium bg-emerald-50/80 border border-emerald-200/80 text-emerald-800 hover:bg-emerald-100/70 cursor-pointer whitespace-nowrap"
+                className="ui-btn inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-mono-num font-medium bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 hover:bg-emerald-500/25 cursor-pointer whitespace-nowrap"
                 title="Adjust secondary Y-axis scale ratio"
               >
                 <span>{ratioShortLabel}</span>
@@ -512,12 +519,12 @@ export function LogChartSVG({
               </button>
 
               {ratioOpen && (
-                <div className="absolute right-0 mt-1.5 w-64 bg-white rounded-xl border border-slate-200 shadow-xl p-3 z-40 space-y-2.5">
+                <div className="absolute right-0 mt-1.5 w-64 bg-[#0B1221] rounded-xl border border-slate-700 shadow-2xl p-3 z-40 space-y-2.5">
                   <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-semibold text-slate-700">
+                    <span className="text-[11px] font-semibold text-slate-200">
                       Y-Axis Scale Lock
                     </span>
-                    <span className="text-[11px] font-mono-num font-semibold text-emerald-700">
+                    <span className="text-[11px] font-mono-num font-semibold text-emerald-400">
                       {yRatio.toFixed(2)}×
                     </span>
                   </div>
@@ -531,8 +538,8 @@ export function LogChartSVG({
                           onClick={() => onChangeYRatio(preset.value)}
                           className={
                             match
-                              ? "ui-btn text-left px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-900 text-white cursor-pointer"
-                              : "ui-btn text-left px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:bg-slate-100 cursor-pointer"
+                              ? "ui-btn text-left px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-sky-400 text-slate-950 cursor-pointer"
+                              : "ui-btn text-left px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-300 hover:bg-slate-800 cursor-pointer"
                           }
                         >
                           {preset.label}
@@ -540,9 +547,9 @@ export function LogChartSVG({
                       );
                     })}
                   </div>
-                  <div className="pt-1 border-t border-slate-100">
+                  <div className="pt-1 border-t border-slate-800">
                     <label className="flex flex-col gap-1">
-                      <span className="text-[10px] text-slate-500">
+                      <span className="text-[10px] text-slate-400">
                         Stretch secondary scales (1.00× = true 1:1 OoM)
                       </span>
                       <input
@@ -554,7 +561,7 @@ export function LogChartSVG({
                         onChange={(e) =>
                           onChangeYRatio(parseFloat(e.target.value))
                         }
-                        className="w-full h-1.5 bg-slate-200 rounded-lg cursor-pointer"
+                        className="w-full h-1.5 bg-slate-800 rounded-lg cursor-pointer"
                         aria-label="Secondary Y-axis stretch ratio"
                       />
                     </label>
@@ -573,7 +580,7 @@ export function LogChartSVG({
               setRatioOpen(false);
               setShareOpen(true);
             }}
-            className="ui-btn inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-semibold bg-slate-900 text-white hover:bg-slate-800 disabled:opacity-40 cursor-pointer whitespace-nowrap shadow-xs"
+            className="ui-btn inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-semibold bg-slate-100 text-slate-950 hover:bg-white disabled:opacity-40 cursor-pointer whitespace-nowrap shadow-xs"
             title="Share graph image and draft post to X, LinkedIn, or Instagram"
           >
             <svg
@@ -602,7 +609,7 @@ export function LogChartSVG({
               type="button"
               onClick={() => setExportOpen((o) => !o)}
               aria-expanded={exportOpen}
-              className="ui-btn inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-medium bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 hover:border-slate-300 cursor-pointer whitespace-nowrap"
+              className="ui-btn inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-medium bg-[#080E1E] border border-slate-800 text-slate-300 hover:bg-slate-800 hover:text-white cursor-pointer whitespace-nowrap"
             >
               <svg
                 width="12"
@@ -622,12 +629,12 @@ export function LogChartSVG({
             </button>
 
             {exportOpen && (
-              <div className="absolute right-0 mt-1.5 w-48 bg-white rounded-xl border border-slate-200 shadow-lg py-1 z-40 text-xs">
+              <div className="absolute right-0 mt-1.5 w-48 bg-[#0B1221] rounded-xl border border-slate-700 shadow-2xl py-1 z-40 text-xs">
                 <button
                   type="button"
                   disabled={activeTrends.length === 0}
                   onClick={handleExportPng}
-                  className="w-full text-left px-3 py-1.5 hover:bg-slate-50 text-slate-700 disabled:opacity-40 cursor-pointer"
+                  className="w-full text-left px-3 py-1.5 hover:bg-slate-800 text-slate-200 disabled:opacity-40 cursor-pointer"
                 >
                   Download PNG (2× Retina)
                 </button>
@@ -635,22 +642,22 @@ export function LogChartSVG({
                   type="button"
                   disabled={activeTrends.length === 0}
                   onClick={handleExportSvg}
-                  className="w-full text-left px-3 py-1.5 hover:bg-slate-50 text-slate-700 disabled:opacity-40 cursor-pointer"
+                  className="w-full text-left px-3 py-1.5 hover:bg-slate-800 text-slate-200 disabled:opacity-40 cursor-pointer"
                 >
                   Download SVG Vector
                 </button>
-                <div className="my-1 border-t border-slate-100" />
+                <div className="my-1 border-t border-slate-800" />
                 <button
                   type="button"
                   onClick={handleExportCsv}
-                  className="w-full text-left px-3 py-1.5 hover:bg-slate-50 text-slate-700 cursor-pointer"
+                  className="w-full text-left px-3 py-1.5 hover:bg-slate-800 text-slate-200 cursor-pointer"
                 >
                   Export Active as CSV
                 </button>
                 <button
                   type="button"
                   onClick={handleExportJson}
-                  className="w-full text-left px-3 py-1.5 hover:bg-slate-50 text-slate-700 cursor-pointer"
+                  className="w-full text-left px-3 py-1.5 hover:bg-slate-800 text-slate-200 cursor-pointer"
                 >
                   Export Active as JSON
                 </button>
@@ -661,7 +668,7 @@ export function LogChartSVG({
       </div>
 
       {statusToast && (
-        <div className="mb-2.5 px-3 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-medium inline-flex items-center gap-2">
+        <div className="mb-2.5 px-3 py-1.5 rounded-xl bg-sky-400/15 border border-sky-400/30 text-sky-300 text-xs font-medium inline-flex items-center gap-2">
           <span>{statusToast}</span>
         </div>
       )}
@@ -685,8 +692,8 @@ export function LogChartSVG({
           >
             <defs>
               <linearGradient id="cliff-grad" x1="0%" y1="0%" x2="0%" y2="100%">
-                <stop offset="0%" stopColor="#ef4444" stopOpacity="0.10" />
-                <stop offset="100%" stopColor="#ef4444" stopOpacity="0.02" />
+                <stop offset="0%" stopColor="#FB7185" stopOpacity="0.18" />
+                <stop offset="100%" stopColor="#FB7185" stopOpacity="0.03" />
               </linearGradient>
 
               <filter
@@ -696,7 +703,21 @@ export function LogChartSVG({
                 width="220%"
                 height="220%"
               >
-                <feGaussianBlur stdDeviation="2.5" result="blur" />
+                <feGaussianBlur stdDeviation="3" result="blur" />
+                <feMerge>
+                  <feMergeNode in="blur" />
+                  <feMergeNode in="SourceGraphic" />
+                </feMerge>
+              </filter>
+
+              <filter
+                id="curve-glow"
+                x="-15%"
+                y="-15%"
+                width="130%"
+                height="130%"
+              >
+                <feGaussianBlur stdDeviation="2.2" result="blur" />
                 <feMerge>
                   <feMergeNode in="blur" />
                   <feMergeNode in="SourceGraphic" />
@@ -778,7 +799,7 @@ export function LogChartSVG({
                             fontWeight={isHoveredTrend ? "600" : "500"}
                             className="font-mono-num"
                           >
-                            {tk.label}
+                            <SvgPowerText text={tk.label} />
                           </text>
                         </g>
                       ))}
@@ -802,7 +823,7 @@ export function LogChartSVG({
                     fontWeight={tk.bold ? "600" : "400"}
                     className="font-mono-num"
                   >
-                    {tk.label}
+                    <SvgPowerText text={tk.label} />
                   </text>
                 ))}
                 {scales.sharedAxisTitle && (
@@ -837,16 +858,17 @@ export function LogChartSVG({
                   y1={plotTop}
                   x2={x100}
                   y2={plotBottom}
-                  stroke="#f87171"
+                  stroke="#FB7185"
                   strokeWidth="1.2"
                   strokeDasharray="4,3"
+                  opacity="0.75"
                 />
               )}
               <text
                 x={bandW < 140 ? plotRight : x100 + bandW / 2}
                 y={plotTop - 13}
                 textAnchor={bandW < 140 ? "end" : "middle"}
-                fill="#dc2626"
+                fill="#FB7185"
                 fontSize={isMobile ? "9.5" : "10.5"}
                 fontWeight="600"
               >
@@ -863,14 +885,14 @@ export function LogChartSVG({
                     y1={plotBottom}
                     x2={tk.tx}
                     y2={plotBottom + 5}
-                    stroke="#94a3b8"
+                    stroke="#475569"
                     strokeWidth="1"
                   />
                   {tk.staggered && (
                     <polyline
                       points={`${tk.tx.toFixed(1)},${(plotBottom + 5).toFixed(1)} ${tk.tx.toFixed(1)},${(plotBottom + 12).toFixed(1)} ${tk.lx.toFixed(1)},${(tk.ly - 11).toFixed(1)}`}
                       fill="none"
-                      stroke="#cbd5e1"
+                      stroke="#334155"
                       strokeWidth="1"
                     />
                   )}
@@ -878,9 +900,17 @@ export function LogChartSVG({
                     x={tk.lx}
                     y={tk.ly}
                     textAnchor="middle"
-                    fill={tk.isHighlight ? "#dc2626" : "#334155"}
+                    fill={
+                      tk.isHighlight
+                        ? "#FB7185"
+                        : tk.label === "Present"
+                          ? "#E2E8F0"
+                          : "#94A3B8"
+                    }
                     fontSize={isMobile ? "9.5" : "10.8"}
-                    fontWeight={tk.isHighlight ? "600" : "400"}
+                    fontWeight={
+                      tk.isHighlight || tk.label === "Present" ? "600" : "400"
+                    }
                     className="font-mono-num"
                   >
                     {tk.label}
@@ -891,7 +921,7 @@ export function LogChartSVG({
                 x={plotLeft + plotW / 2}
                 y={layout.height - 9}
                 textAnchor="middle"
-                fill="#64748b"
+                fill="#64748B"
                 fontSize={isMobile ? "10" : "11.5"}
                 fontWeight="500"
               >
@@ -905,7 +935,7 @@ export function LogChartSVG({
               y1={plotTop}
               x2={hoveredPoint ? hoveredPoint.x : 0}
               y2={plotBottom}
-              stroke="#94a3b8"
+              stroke="#64748B"
               strokeWidth="1.2"
               strokeDasharray="4,4"
               opacity={hoveredPoint ? 1 : 0}
@@ -920,17 +950,20 @@ export function LogChartSVG({
                   <g
                     key={trend.id}
                     data-trend-id={trend.id}
-                    opacity={isDimmed ? 0.42 : 1}
+                    opacity={isDimmed ? 0.32 : 1}
                   >
                     <path
                       d={d}
+                      pathLength={1}
                       fill="none"
                       stroke={trend.color}
                       strokeWidth={
-                        hoveredPoint?.trendId === trend.id ? "3" : "2.4"
+                        hoveredPoint?.trendId === trend.id ? "3.2" : "2.6"
                       }
                       strokeLinejoin="round"
                       strokeLinecap="round"
+                      filter="url(#curve-glow)"
+                      className="curve-path-draw"
                     />
                     {pts.map((pt) => {
                       if (pt.pt.yearsBeforePresent > maxYbp * 1.001) return null;
@@ -953,16 +986,70 @@ export function LogChartSVG({
               })}
             </g>
 
+            {/* Direct On-Chart Landmark Milestone Callouts */}
+            <g className="milestone-callouts" pointerEvents="none">
+              {chartCallouts.map((c) => {
+                const isDimmed =
+                  hoveredPoint !== null && hoveredPoint.trendId !== c.trendId;
+                const anchorX = Math.max(
+                  c.boxX + 4,
+                  Math.min(c.boxX + c.boxW - 4, c.px)
+                );
+                const anchorY =
+                  c.boxY + c.boxH < c.py ? c.boxY + c.boxH : c.boxY;
+                return (
+                  <g key={c.id} opacity={isDimmed ? 0.2 : 0.94}>
+                    <line
+                      x1={c.px}
+                      y1={c.py}
+                      x2={anchorX}
+                      y2={anchorY}
+                      stroke={c.color}
+                      strokeWidth="1"
+                      strokeDasharray="2,2"
+                      opacity="0.65"
+                    />
+                    <rect
+                      x={c.boxX}
+                      y={c.boxY}
+                      width={c.boxW}
+                      height={c.boxH}
+                      rx={5}
+                      fill="#070C18"
+                      fillOpacity="0.92"
+                      stroke={c.color}
+                      strokeOpacity="0.5"
+                      strokeWidth="0.9"
+                    />
+                    <text
+                      x={c.boxX + c.boxW / 2}
+                      y={c.boxY + c.boxH / 2 + 3.2}
+                      textAnchor="middle"
+                      fill="#E2E8F0"
+                      fontSize={isMobile ? "8.2" : "9.2"}
+                      fontWeight="500"
+                    >
+                      {c.label}
+                    </text>
+                  </g>
+                );
+              })}
+            </g>
+
             {/* Direct Right-Edge Endpoint Value Badges (Anti-Collision) */}
             <g className="endpoint-badges">
               {endpointBadges.map((badge) => {
                 const isHovered = hoveredPoint?.trendId === badge.trend.id;
                 const badgeX = plotRight + (isMobile ? 6 : 12);
                 const maxBadgeW = layout.padRight - (isMobile ? 8 : 16);
+                const badgeText =
+                  badge.text.length > (isMobile ? 11 : 15)
+                    ? `${badge.text.slice(0, isMobile ? 10 : 14)}…`
+                    : badge.text;
                 return (
                   <g
                     key={`badge-${badge.trend.id}`}
-                    opacity={hoveredPoint && !isHovered ? 0.45 : 1}
+                    opacity={hoveredPoint && !isHovered ? 0.4 : 1}
                   >
                     <line
                       x1={plotRight + 2}
@@ -971,7 +1058,7 @@ export function LogChartSVG({
                       y2={badge.labelY}
                       stroke={badge.color}
                       strokeWidth="1.1"
-                      opacity="0.55"
+                      opacity="0.6"
                     />
                     <rect
                       x={badgeX}
@@ -979,8 +1066,9 @@ export function LogChartSVG({
                       width={Math.max(44, maxBadgeW)}
                       height={19}
                       rx={6}
-                      fill="#ffffff"
+                      fill="#070C18"
                       stroke={badge.color}
+                      strokeOpacity={isHovered ? "1" : "0.7"}
                       strokeWidth={isHovered ? "1.6" : "1"}
                     />
                     <text
@@ -991,9 +1079,7 @@ export function LogChartSVG({
                       fontWeight="600"
                       className="font-mono-num"
                     >
-                      {badge.text.length > (isMobile ? 11 : 15)
-                        ? `${badge.text.slice(0, isMobile ? 10 : 14)}…`
-                        : badge.text}
+                      <SvgPowerText text={badgeText} />
                     </text>
                   </g>
                 );
@@ -1032,13 +1118,12 @@ export function LogChartSVG({
 
         {/* Empty State Overlay */}
         {activeTrends.length === 0 && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center bg-white/90 rounded-xl p-6 text-center">
-            <p className="text-sm font-semibold text-slate-700">
+          <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#0F172A]/95 rounded-xl p-6 text-center">
+            <p className="text-sm font-semibold text-slate-200">
               No datasets selected
             </p>
-            <p className="text-xs text-slate-500 mt-1">
-              Click any dataset pill above or ask the AI Researcher to add a new
-              dataset.
+            <p className="text-xs text-slate-400 mt-1">
+              Plot a dataset from the library or type any concept to create one with AI.
             </p>
           </div>
         )}
@@ -1046,7 +1131,7 @@ export function LogChartSVG({
         {/* Floating Tooltip Card (Desktop pointer only; touch/mobile uses bottom sheet below) */}
         <div
           ref={tooltipRef}
-          className={`tooltip-card absolute z-30 top-0 left-0 w-72 sm:w-80 bg-white/95 backdrop-blur-sm border border-slate-200/90 rounded-2xl shadow-xl p-3.5 text-left ${
+          className={`tooltip-card absolute z-30 top-0 left-0 w-72 sm:w-80 bg-[#0B1221]/95 backdrop-blur-md border border-slate-700/90 rounded-2xl shadow-2xl p-3.5 text-left ${
             !useTouchSheet && hoveredPoint
               ? "opacity-100 visible"
               : "opacity-0 invisible pointer-events-none"
@@ -1063,72 +1148,72 @@ export function LogChartSVG({
                       className="w-2.5 h-2.5 rounded-full shrink-0"
                       style={{ backgroundColor: hoveredPoint.trend.color }}
                     />
-                    <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 truncate">
+                    <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-400 truncate">
                       {hoveredPoint.trend.name}
                     </span>
                   </div>
-                  <div className="text-sm font-semibold text-slate-900 leading-tight mt-0.5">
+                  <div className="text-sm font-semibold text-slate-50 leading-tight mt-0.5">
                     {hoveredPoint.pt.era || hoveredPoint.pt.timeLabel}
                   </div>
                 </div>
-                <span className="text-[11px] font-mono-num font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 shrink-0">
+                <span className="text-[11px] font-mono-num font-semibold px-2 py-0.5 rounded-full bg-slate-800 text-slate-200 shrink-0">
                   {hoveredPoint.pt.timeLabel}
                 </span>
               </div>
 
-              <div className="text-xs font-medium text-slate-700 mb-2.5 pb-2 border-b border-slate-100">
-                <span className="text-slate-400 font-normal">Milestone:</span>
+              <div className="text-xs font-medium text-slate-200 mb-2.5 pb-2 border-b border-slate-800">
+                <span className="text-slate-500 font-normal">Milestone:</span>
                 <span className="ml-1">{hoveredPoint.pt.milestone}</span>
               </div>
 
               <div className="grid grid-cols-2 gap-2 mb-2.5">
-                <div className="bg-slate-50 rounded-xl p-2 border border-slate-100">
-                  <div className="text-[10px] uppercase tracking-wider font-semibold text-slate-400">
+                <div className="bg-[#0F172A] rounded-xl p-2 border border-slate-800">
+                  <div className="text-[10px] uppercase tracking-wider font-semibold text-slate-500">
                     Exact Value
                   </div>
-                  <div className="text-xs sm:text-sm font-bold text-slate-900 mt-0.5 font-mono-num">
+                  <div className="text-xs sm:text-sm font-bold text-slate-50 mt-0.5 font-mono-num">
                     {formatValueHuman(
                       hoveredPoint.pt.value,
                       hoveredPoint.trend.shortUnit
                     )}
                   </div>
-                  <div className="text-[10px] text-slate-500 font-mono-num">
+                  <div className="text-[10px] text-slate-400 font-mono-num">
                     {formatValueSci(
                       hoveredPoint.pt.value,
                       hoveredPoint.trend.unit
                     )}
                   </div>
                 </div>
-                <div className="bg-slate-50 rounded-xl p-2 border border-slate-100">
-                  <div className="text-[10px] uppercase tracking-wider font-semibold text-slate-400">
+                <div className="bg-[#0F172A] rounded-xl p-2 border border-slate-800">
+                  <div className="text-[10px] uppercase tracking-wider font-semibold text-slate-500">
                     Logarithmic Scale
                   </div>
-                  <div className="text-xs font-bold text-slate-800 mt-0.5 font-mono-num">
+                  <div className="text-xs font-bold text-slate-200 mt-0.5 font-mono-num">
                     {tooltipStats.logText}
                   </div>
-                  <div className="text-[11px] font-semibold text-blue-700 font-mono-num">
+                  <div className="text-[11px] font-semibold text-sky-400 font-mono-num">
                     {tooltipStats.oomText}
                   </div>
                 </div>
               </div>
 
               {hoveredPoint.pt.note && (
-                <div className="text-xs text-slate-600 leading-relaxed">
-                  <span className="font-medium text-slate-700">Context:</span>{" "}
+                <div className="text-xs text-slate-300 leading-relaxed">
+                  <span className="font-medium text-slate-400">Context:</span>{" "}
                   <span>{hoveredPoint.pt.note}</span>
                 </div>
               )}
 
               {hoveredPoint.trend.sources &&
                 hoveredPoint.trend.sources.length > 0 && (
-                  <div className="mt-2 pt-2 border-t border-slate-100 text-[10px] text-blue-700 flex items-center gap-1 flex-wrap">
-                    <span className="font-semibold uppercase tracking-wide text-slate-400">
+                  <div className="mt-2 pt-2 border-t border-slate-800 text-[10px] text-sky-300 flex items-center gap-1 flex-wrap">
+                    <span className="font-semibold uppercase tracking-wide text-slate-500">
                       Sources:
                     </span>
                     {hoveredPoint.trend.sources.slice(0, 2).map((s) => (
                       <span
                         key={s.url}
-                        className="px-1.5 py-0.5 rounded bg-blue-50 border border-blue-100 truncate max-w-[125px]"
+                        className="px-1.5 py-0.5 rounded bg-sky-500/15 border border-sky-400/25 truncate max-w-[125px]"
                       >
                         {s.title}
                       </span>
@@ -1141,14 +1226,14 @@ export function LogChartSVG({
       </div>
 
       {/* Inline Single-Row Time Axis Controls (Desktop >=768px; mobile uses Adjust sheet) */}
-      <div className="hidden md:flex mt-3 px-3 py-2 rounded-xl bg-slate-50/90 border border-slate-200/70 flex-wrap items-center justify-between gap-3">
+      <div className="hidden md:flex mt-3 px-3 py-2 rounded-xl bg-[#0B1221] border border-slate-800/90 flex-wrap items-center justify-between gap-3">
         {/* Time Window Zoom */}
         <div className="flex items-center gap-2">
-          <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+          <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
             Window
           </span>
           <div
-            className="inline-flex p-0.5 rounded-lg bg-slate-200/60 gap-0.5"
+            className="inline-flex p-0.5 rounded-lg bg-[#070C18] border border-slate-800 gap-0.5"
             role="group"
             aria-label="X-Axis time window zoom"
           >
@@ -1160,8 +1245,8 @@ export function LogChartSVG({
                 onClick={() => onChangeTimeWindow(win.id)}
                 className={
                   timeWindow === win.id
-                    ? "ui-btn px-2 py-0.5 rounded-md text-[11px] font-medium bg-white text-slate-900 shadow-xs cursor-pointer"
-                    : "ui-btn px-2 py-0.5 rounded-md text-[11px] font-medium text-slate-600 hover:text-slate-900 cursor-pointer"
+                    ? "ui-btn px-2 py-0.5 rounded-md text-[11px] font-semibold bg-slate-800 text-white shadow-xs cursor-pointer"
+                    : "ui-btn px-2 py-0.5 rounded-md text-[11px] font-medium text-slate-400 hover:text-slate-100 cursor-pointer"
                 }
               >
                 {win.shortLabel}
@@ -1173,12 +1258,12 @@ export function LogChartSVG({
         {/* Non-Linear Compression Exponent */}
         <div className="flex flex-wrap items-center gap-2">
           <span
-            className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 cursor-help"
+            className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 cursor-help"
             title="Power-transformed log X-axis: t = (log₁₀(ybp) / log₁₀(maxYbp))ᵖ. Lower p compresses ancient eras to inspect modern inflection points."
           >
             Compression ⓘ
           </span>
-          <div className="inline-flex p-0.5 rounded-lg bg-slate-200/60 gap-0.5">
+          <div className="inline-flex p-0.5 rounded-lg bg-[#070C18] border border-slate-800 gap-0.5">
             {X_PRESETS.map((preset) => {
               const match = Math.abs(preset.value - p) < 0.015;
               return (
@@ -1189,8 +1274,8 @@ export function LogChartSVG({
                   onClick={() => onChangeP(preset.value)}
                   className={
                     match
-                      ? "ui-btn px-1.5 py-0.5 rounded-md text-[11px] font-mono-num font-medium bg-white text-slate-900 shadow-xs cursor-pointer"
-                      : "ui-btn px-1.5 py-0.5 rounded-md text-[11px] font-mono-num font-medium text-slate-600 hover:text-slate-900 cursor-pointer"
+                      ? "ui-btn px-1.5 py-0.5 rounded-md text-[11px] font-mono-num font-semibold bg-slate-800 text-white shadow-xs cursor-pointer"
+                      : "ui-btn px-1.5 py-0.5 rounded-md text-[11px] font-mono-num font-medium text-slate-400 hover:text-slate-100 cursor-pointer"
                   }
                 >
                   {preset.label}
@@ -1205,17 +1290,17 @@ export function LogChartSVG({
             step={0.01}
             value={p}
             onChange={(e) => onChangeP(parseFloat(e.target.value))}
-            className="w-24 sm:w-28 h-1.5 bg-slate-200 rounded-lg cursor-pointer"
+            className="w-24 sm:w-28 h-1.5 bg-slate-800 rounded-lg cursor-pointer"
             aria-label="Timeline compression exponent"
           />
-          <span className="text-[11px] font-mono-num font-semibold text-slate-700 w-10 text-right">
+          <span className="text-[11px] font-mono-num font-semibold text-slate-300 w-10 text-right">
             p={p.toFixed(2)}
           </span>
         </div>
       </div>
 
       {/* Compact Legend & Keyboard Hint */}
-      <div className="mt-3 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-700">
+      <div className="mt-3 pt-3 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300">
         <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5">
           {activeTrends.map((t) => {
             let axisTag = "";
@@ -1232,8 +1317,8 @@ export function LogChartSVG({
             return (
               <div key={t.id} className="inline-flex items-center gap-1.5">
                 <MarkerIcon shape={t.marker} color={t.color} size={10} />
-                <span className="font-medium text-slate-800">{t.name}</span>
-                <span className="text-slate-400 font-mono-num text-[11px]">
+                <span className="font-medium text-slate-100">{t.name}</span>
+                <span className="text-slate-500 font-mono-num text-[11px]">
                   {t.shortUnit}
                   {axisTag}
                 </span>
@@ -1242,10 +1327,10 @@ export function LogChartSVG({
           })}
         </div>
 
-        <span className="hidden sm:inline text-[11px] text-slate-400">
-          Hover or use <span className="font-mono-num text-slate-500">← / →</span> to inspect
+        <span className="hidden sm:inline text-[11px] text-slate-500">
+          Hover or use <span className="font-mono-num text-slate-300">← / →</span> to inspect
         </span>
-        <span className="sm:hidden text-[11px] text-slate-400">
+        <span className="sm:hidden text-[11px] text-slate-500">
           Tap any point to inspect milestone
         </span>
       </div>
@@ -1257,7 +1342,7 @@ export function LogChartSVG({
           role="region"
           aria-label="Selected milestone details"
         >
-          <div className="pointer-events-auto max-w-lg mx-auto bg-white rounded-2xl border border-slate-200 shadow-2xl p-3.5 space-y-2.5">
+          <div className="pointer-events-auto max-w-lg mx-auto bg-[#0B1221] rounded-2xl border border-slate-700 shadow-2xl p-3.5 space-y-2.5">
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5">
@@ -1265,21 +1350,21 @@ export function LogChartSVG({
                     className="w-2.5 h-2.5 rounded-full shrink-0"
                     style={{ backgroundColor: hoveredPoint.trend.color }}
                   />
-                  <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 truncate">
+                  <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-400 truncate">
                     {hoveredPoint.trend.name}
                   </span>
-                  <span className="text-[11px] font-mono-num font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 shrink-0">
+                  <span className="text-[11px] font-mono-num font-semibold px-2 py-0.5 rounded-full bg-slate-800 text-slate-200 shrink-0">
                     {hoveredPoint.pt.timeLabel}
                   </span>
                 </div>
-                <div className="text-sm font-semibold text-slate-900 leading-snug mt-0.5">
+                <div className="text-sm font-semibold text-slate-50 leading-snug mt-0.5">
                   {hoveredPoint.pt.milestone}
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setHover(null)}
-                className="ui-btn p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer shrink-0"
+                className="ui-btn p-1 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800 cursor-pointer shrink-0"
                 aria-label="Close milestone sheet"
               >
                 <svg
@@ -1297,38 +1382,38 @@ export function LogChartSVG({
             </div>
 
             <div className="grid grid-cols-2 gap-2">
-              <div className="bg-slate-50 rounded-xl p-2 border border-slate-100">
-                <div className="text-[10px] uppercase tracking-wider font-semibold text-slate-400">
+              <div className="bg-[#0F172A] rounded-xl p-2 border border-slate-800">
+                <div className="text-[10px] uppercase tracking-wider font-semibold text-slate-500">
                   Exact Value
                 </div>
-                <div className="text-xs font-bold text-slate-900 mt-0.5 font-mono-num">
+                <div className="text-xs font-bold text-slate-50 mt-0.5 font-mono-num">
                   {formatValueHuman(
                     hoveredPoint.pt.value,
                     hoveredPoint.trend.shortUnit
                   )}
                 </div>
               </div>
-              <div className="bg-slate-50 rounded-xl p-2 border border-slate-100">
-                <div className="text-[10px] uppercase tracking-wider font-semibold text-slate-400">
+              <div className="bg-[#0F172A] rounded-xl p-2 border border-slate-800">
+                <div className="text-[10px] uppercase tracking-wider font-semibold text-slate-500">
                   Log Scale
                 </div>
-                <div className="text-xs font-bold text-blue-700 mt-0.5 font-mono-num">
+                <div className="text-xs font-bold text-sky-400 mt-0.5 font-mono-num">
                   {tooltipStats.oomText}
                 </div>
               </div>
             </div>
 
             {hoveredPoint.pt.note && (
-              <p className="text-xs text-slate-600 leading-relaxed">
+              <p className="text-xs text-slate-300 leading-relaxed">
                 {hoveredPoint.pt.note}
               </p>
             )}
 
-            <div className="flex items-center justify-between pt-1 border-t border-slate-100">
+            <div className="flex items-center justify-between pt-1 border-t border-slate-800">
               <button
                 type="button"
                 onClick={() => stepMilestone(-1)}
-                className="ui-btn px-3 py-1 rounded-lg text-xs font-medium bg-slate-100 text-slate-700 hover:bg-slate-200 cursor-pointer"
+                className="ui-btn px-3 py-1 rounded-lg text-xs font-medium bg-slate-800 text-slate-200 hover:bg-slate-700 cursor-pointer"
               >
                 ← Prev
               </button>
@@ -1338,7 +1423,7 @@ export function LogChartSVG({
               <button
                 type="button"
                 onClick={() => stepMilestone(1)}
-                className="ui-btn px-3 py-1 rounded-lg text-xs font-medium bg-slate-100 text-slate-700 hover:bg-slate-200 cursor-pointer"
+                className="ui-btn px-3 py-1 rounded-lg text-xs font-medium bg-slate-800 text-slate-200 hover:bg-slate-700 cursor-pointer"
               >
                 Next →
               </button>
@@ -1350,7 +1435,7 @@ export function LogChartSVG({
       {/* Mobile Adjust Drawer (Y-Mode, Scale Lock, Time Window, Compression, Export) */}
       {adjustOpen && (
         <div
-          className="fixed inset-0 z-50 md:hidden bg-slate-900/45 backdrop-blur-[2px] flex items-end"
+          className="fixed inset-0 z-50 md:hidden bg-slate-950/75 backdrop-blur-[3px] flex items-end"
           role="dialog"
           aria-modal="true"
           aria-label="Adjust chart settings"
@@ -1358,15 +1443,15 @@ export function LogChartSVG({
             if (e.target === e.currentTarget) setAdjustOpen(false);
           }}
         >
-          <div className="w-full bg-white rounded-t-3xl shadow-2xl border-t border-slate-200 p-4 pb-6 space-y-4 max-h-[85vh] overflow-y-auto">
+          <div className="w-full bg-[#0F172A] rounded-t-3xl shadow-2xl border-t border-slate-800 p-4 pb-6 space-y-4 max-h-[85vh] overflow-y-auto">
             <div className="flex flex-col items-center gap-2">
-              <span className="w-10 h-1 rounded-full bg-slate-300" aria-hidden="true" />
+              <span className="w-10 h-1 rounded-full bg-slate-700" aria-hidden="true" />
               <div className="w-full flex items-center justify-between">
-                <h3 className="text-sm font-bold text-slate-900">Adjust Chart</h3>
+                <h3 className="text-sm font-bold text-slate-50">Adjust Chart</h3>
                 <button
                   type="button"
                   onClick={() => setAdjustOpen(false)}
-                  className="ui-btn px-2.5 py-1 rounded-lg text-xs font-semibold text-slate-600 bg-slate-100 cursor-pointer"
+                  className="ui-btn px-2.5 py-1 rounded-lg text-xs font-semibold text-slate-950 bg-sky-400 cursor-pointer"
                 >
                   Done
                 </button>
@@ -1375,10 +1460,10 @@ export function LogChartSVG({
 
             {/* Y-Axis Mode */}
             <div className="space-y-1.5">
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                 Y-Axis Mode
               </div>
-              <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-slate-100">
+              <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-[#070C18] border border-slate-800">
                 {Y_MODES.map((m) => (
                   <button
                     key={m.id}
@@ -1386,8 +1471,8 @@ export function LogChartSVG({
                     onClick={() => onChangeYMode(m.id)}
                     className={
                       yMode === m.id
-                        ? "ui-btn py-2 rounded-lg text-xs font-semibold bg-white text-slate-900 shadow-xs cursor-pointer"
-                        : "ui-btn py-2 rounded-lg text-xs font-medium text-slate-600 cursor-pointer"
+                        ? "ui-btn py-2 rounded-lg text-xs font-semibold bg-slate-800 text-white cursor-pointer"
+                        : "ui-btn py-2 rounded-lg text-xs font-medium text-slate-400 cursor-pointer"
                     }
                   >
                     {m.label}
@@ -1400,10 +1485,10 @@ export function LogChartSVG({
             {yMode === "multi" && activeTrends.length >= 2 && (
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                     Y-Axis Scale Lock
                   </span>
-                  <span className="text-xs font-mono-num font-semibold text-emerald-700">
+                  <span className="text-xs font-mono-num font-semibold text-emerald-400">
                     {yRatio.toFixed(2)}×
                   </span>
                 </div>
@@ -1417,8 +1502,8 @@ export function LogChartSVG({
                         onClick={() => onChangeYRatio(preset.value)}
                         className={
                           match
-                            ? "ui-btn py-1.5 px-2 rounded-xl text-[11px] font-semibold bg-slate-900 text-white cursor-pointer"
-                            : "ui-btn py-1.5 px-2 rounded-xl text-[11px] font-medium bg-slate-100 text-slate-600 cursor-pointer"
+                            ? "ui-btn py-1.5 px-2 rounded-xl text-[11px] font-semibold bg-sky-400 text-slate-950 cursor-pointer"
+                            : "ui-btn py-1.5 px-2 rounded-xl text-[11px] font-medium bg-slate-800 text-slate-300 cursor-pointer"
                         }
                       >
                         {preset.value === 1 ? "1:1 Locked" : `${preset.value}:1`}
@@ -1433,7 +1518,7 @@ export function LogChartSVG({
                   step={0.05}
                   value={yRatio}
                   onChange={(e) => onChangeYRatio(parseFloat(e.target.value))}
-                  className="w-full h-1.5 bg-slate-200 rounded-lg cursor-pointer"
+                  className="w-full h-1.5 bg-slate-800 rounded-lg cursor-pointer"
                   aria-label="Secondary Y-axis stretch ratio"
                 />
               </div>
@@ -1441,10 +1526,10 @@ export function LogChartSVG({
 
             {/* Time Window */}
             <div className="space-y-1.5">
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                 Time Window
               </div>
-              <div className="grid grid-cols-4 gap-1.5 p-1 rounded-xl bg-slate-100">
+              <div className="grid grid-cols-4 gap-1.5 p-1 rounded-xl bg-[#070C18] border border-slate-800">
                 {TIME_WINDOWS.map((win) => (
                   <button
                     key={win.id}
@@ -1452,8 +1537,8 @@ export function LogChartSVG({
                     onClick={() => onChangeTimeWindow(win.id)}
                     className={
                       timeWindow === win.id
-                        ? "ui-btn py-1.5 rounded-lg text-xs font-semibold bg-slate-900 text-white cursor-pointer"
-                        : "ui-btn py-1.5 rounded-lg text-xs font-medium text-slate-600 cursor-pointer"
+                        ? "ui-btn py-1.5 rounded-lg text-xs font-semibold bg-sky-400 text-slate-950 cursor-pointer"
+                        : "ui-btn py-1.5 rounded-lg text-xs font-medium text-slate-400 cursor-pointer"
                     }
                   >
                     {win.shortLabel}
@@ -1465,10 +1550,10 @@ export function LogChartSVG({
             {/* Compression */}
             <div className="space-y-2">
               <div className="flex items-center justify-between">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                   Timeline Compression
                 </span>
-                <span className="text-xs font-mono-num font-semibold text-slate-700">
+                <span className="text-xs font-mono-num font-semibold text-slate-200">
                   p = {p.toFixed(2)}
                 </span>
               </div>
@@ -1482,8 +1567,8 @@ export function LogChartSVG({
                       onClick={() => onChangeP(preset.value)}
                       className={
                         match
-                          ? "ui-btn py-1.5 rounded-xl text-xs font-mono-num font-semibold bg-slate-900 text-white cursor-pointer"
-                          : "ui-btn py-1.5 rounded-xl text-xs font-mono-num font-medium bg-slate-100 text-slate-600 cursor-pointer"
+                          ? "ui-btn py-1.5 rounded-xl text-xs font-mono-num font-semibold bg-sky-400 text-slate-950 cursor-pointer"
+                          : "ui-btn py-1.5 rounded-xl text-xs font-mono-num font-medium bg-slate-800 text-slate-300 cursor-pointer"
                       }
                     >
                       p = {preset.label}
@@ -1498,14 +1583,14 @@ export function LogChartSVG({
                 step={0.01}
                 value={p}
                 onChange={(e) => onChangeP(parseFloat(e.target.value))}
-                className="w-full h-1.5 bg-slate-200 rounded-lg cursor-pointer"
+                className="w-full h-1.5 bg-slate-800 rounded-lg cursor-pointer"
                 aria-label="Timeline compression exponent"
               />
             </div>
 
             {/* Export Actions */}
-            <div className="space-y-1.5 pt-2 border-t border-slate-100">
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+            <div className="space-y-1.5 pt-2 border-t border-slate-800">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                 Export Data &amp; Image
               </div>
               <div className="grid grid-cols-2 gap-2">
@@ -1516,7 +1601,7 @@ export function LogChartSVG({
                     setAdjustOpen(false);
                     void handleExportPng();
                   }}
-                  className="ui-btn py-2 px-3 rounded-xl text-xs font-medium bg-slate-100 text-slate-700 disabled:opacity-40 cursor-pointer"
+                  className="ui-btn py-2 px-3 rounded-xl text-xs font-medium bg-slate-800 text-slate-200 disabled:opacity-40 cursor-pointer"
                 >
                   PNG (2× Retina)
                 </button>
@@ -1527,7 +1612,7 @@ export function LogChartSVG({
                     setAdjustOpen(false);
                     handleExportSvg();
                   }}
-                  className="ui-btn py-2 px-3 rounded-xl text-xs font-medium bg-slate-100 text-slate-700 disabled:opacity-40 cursor-pointer"
+                  className="ui-btn py-2 px-3 rounded-xl text-xs font-medium bg-slate-800 text-slate-200 disabled:opacity-40 cursor-pointer"
                 >
                   SVG Vector
                 </button>
@@ -1537,7 +1622,7 @@ export function LogChartSVG({
                     setAdjustOpen(false);
                     handleExportCsv();
                   }}
-                  className="ui-btn py-2 px-3 rounded-xl text-xs font-medium bg-slate-100 text-slate-700 cursor-pointer"
+                  className="ui-btn py-2 px-3 rounded-xl text-xs font-medium bg-slate-800 text-slate-200 cursor-pointer"
                 >
                   CSV Data
                 </button>
@@ -1547,7 +1632,7 @@ export function LogChartSVG({
                     setAdjustOpen(false);
                     handleExportJson();
                   }}
-                  className="ui-btn py-2 px-3 rounded-xl text-xs font-medium bg-slate-100 text-slate-700 cursor-pointer"
+                  className="ui-btn py-2 px-3 rounded-xl text-xs font-medium bg-slate-800 text-slate-200 cursor-pointer"
                 >
                   JSON Data
                 </button>

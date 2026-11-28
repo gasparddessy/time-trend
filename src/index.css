@@ -3,12 +3,13 @@
 @layer base {
   body {
     font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-    background-color: #f8fafc;
-    color: #0f172a;
+    background-color: #070C18;
+    color: #F8FAFC;
+    color-scheme: dark;
   }
 
   input[type="range"] {
-    accent-color: #2563eb;
+    accent-color: #38BDF8;
   }
 }
 
@@ -35,7 +36,31 @@
   transform: scale(0.98);
 }
 
-/* Custom subtle scrollbars for chat and modals */
+/* Smooth curve draw-in animation on load / dataset activation */
+@keyframes curveDrawIn {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.curve-path-draw {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+  animation: curveDrawIn 1.1s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .curve-path-draw {
+    animation: none;
+    stroke-dasharray: none;
+    stroke-dashoffset: 0;
+  }
+}
+
+/* Custom subtle dark scrollbars */
 .custom-scroll::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -46,12 +71,12 @@
 }
 
 .custom-scroll::-webkit-scrollbar-thumb {
-  background: #cbd5e1;
+  background: #334155;
   border-radius: 9999px;
 }
 
 .custom-scroll::-webkit-scrollbar-thumb:hover {
-  background: #94a3b8;
+  background: #475569;
 }
 
 /* Animated typing dots for AI loading state */

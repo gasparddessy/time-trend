@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { cloneBuiltinTrends, getTimeWindow } from "../data/builtinTrends";
+import {
+  cloneBuiltinTrends,
+  getTimeWindow,
+  resolveLuminousColor,
+} from "../data/builtinTrends";
 import type { AxisMode, RawTrendInput, TimeWindowId, Trend } from "../types/trend";
 import { MAX_PINNED_RAILS } from "../utils/scales";
 import { sanitizeTrendInput } from "../utils/trendSanitizer";
@@ -60,7 +64,12 @@ export function useTrendsStore() {
         ) => {
           if (cancelled || !data) return;
           if (Array.isArray(data.trends) && data.trends.length > 0) {
-            setTrends(data.trends);
+            setTrends(
+              data.trends.map((t) => ({
+                ...t,
+                color: resolveLuminousColor(t.color),
+              }))
+            );
           }
           setDbSource(data.source === "supabase" ? "supabase" : "fallback");
           setDbWarning(data.warning ?? null);
@@ -131,7 +140,12 @@ export function useTrendsStore() {
     (payload: Trend | RawTrendInput): Trend => {
       const created: Trend =
         "id" in payload && typeof payload.id === "string"
-          ? { ...payload, active: true, isCustom: true }
+          ? {
+              ...payload,
+              color: resolveLuminousColor(payload.color),
+              active: true,
+              isCustom: true,
+            }
           : sanitizeTrendInput(payload, trends);
 
       setTrends((prev) => {

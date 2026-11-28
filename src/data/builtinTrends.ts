@@ -24,15 +24,41 @@ export function getTimeWindow(id: string): TimeWindowOption {
 }
 
 export const COLOR_PALETTE: readonly string[] = [
-  "#e11d48", // Rose
-  "#0891b2", // Cyan
-  "#ea580c", // Orange
-  "#4f46e5", // Indigo
-  "#0d9488", // Teal
-  "#c026d3", // Fuchsia
-  "#65a30d", // Lime
-  "#be123c", // Crimson
+  "#38BDF8", // Luminous Cyan
+  "#34D399", // Luminous Emerald
+  "#FBBF24", // Solar Amber
+  "#F472B6", // Rose Pink
+  "#A78BFA", // Electric Violet
+  "#2DD4BF", // Bright Teal
+  "#FB923C", // Warm Tangerine
+  "#FB7185", // Luminous Coral
 ];
+
+/**
+ * Maps legacy light-mode hex colors (e.g. already stored in Supabase rows)
+ * onto high-contrast luminous hues verified >= 4.5:1 on Deep Time Dark (#0F172A).
+ */
+const LEGACY_TO_LUMINOUS: Record<string, string> = {
+  "#2563eb": "#38BDF8",
+  "#16a34a": "#34D399",
+  "#9333ea": "#A78BFA",
+  "#d97706": "#FB923C",
+  "#059669": "#2DD4BF",
+  "#4f46e5": "#818CF8",
+  "#ea580c": "#FBBF24",
+  "#ca8a04": "#FACC15",
+  "#0891b2": "#22D3EE",
+  "#be123c": "#FB7185",
+  "#e11d48": "#FB7185",
+  "#0d9488": "#2DD4BF",
+  "#c026d3": "#E879F9",
+  "#65a30d": "#A3E635",
+};
+
+export function resolveLuminousColor(rawColor: string): string {
+  const key = (rawColor || "").trim().toLowerCase();
+  return LEGACY_TO_LUMINOUS[key] ?? rawColor ?? "#38BDF8";
+}
 
 export const MARKER_SHAPES: readonly MarkerShape[] = [
   "circle",
@@ -55,7 +81,7 @@ export const BUILTIN_TRENDS: readonly Trend[] = [
     unit: "Joules",
     shortUnit: "J",
     description: "Peak single-use kinetic, chemical, or nuclear energy release",
-    color: "#2563eb",
+    color: "#38BDF8",
     marker: "circle",
     isCustom: false,
     active: true,
@@ -80,7 +106,7 @@ export const BUILTIN_TRENDS: readonly Trend[] = [
     unit: "People",
     shortUnit: "people",
     description: "Estimated total global human population across eras",
-    color: "#16a34a",
+    color: "#34D399",
     marker: "diamond",
     isCustom: false,
     active: true,
@@ -105,7 +131,7 @@ export const BUILTIN_TRENDS: readonly Trend[] = [
     unit: "km/h",
     shortUnit: "km/h",
     description: "Fastest sustained speed achieved by a living human",
-    color: "#9333ea",
+    color: "#A78BFA",
     marker: "triangle",
     isCustom: false,
     active: false,
@@ -126,7 +152,7 @@ export const BUILTIN_TRENDS: readonly Trend[] = [
     unit: "Meters",
     shortUnit: "m",
     description: "Maximum effective standoff distance of human weaponry",
-    color: "#d97706",
+    color: "#FB923C",
     marker: "square",
     isCustom: false,
     active: false,
@@ -148,7 +174,7 @@ export const BUILTIN_TRENDS: readonly Trend[] = [
     unit: "Animals",
     shortUnit: "animals",
     description: "Total domesticated farm animals (chickens, cattle, pigs, sheep, goats)",
-    color: "#059669",
+    color: "#2DD4BF",
     marker: "circle",
     isCustom: false,
     active: false,
@@ -170,7 +196,7 @@ export const BUILTIN_TRENDS: readonly Trend[] = [
     unit: "Bytes",
     shortUnit: "B",
     description: "Total human-recorded knowledge across art, print, analog, and digital media",
-    color: "#4f46e5",
+    color: "#818CF8",
     marker: "diamond",
     isCustom: false,
     active: false,
@@ -192,7 +218,7 @@ export const BUILTIN_TRENDS: readonly Trend[] = [
     unit: "Watts",
     shortUnit: "W",
     description: "Total continuous power harnessed by human civilization (Kardashev trajectory)",
-    color: "#ea580c",
+    color: "#FBBF24",
     marker: "triangle",
     isCustom: false,
     active: false,
@@ -214,7 +240,7 @@ export const BUILTIN_TRENDS: readonly Trend[] = [
     unit: "Lumen-hours",
     shortUnit: "lm·h",
     description: "Artificial illumination purchasable with 1 hour of average human labor (Nordhaus)",
-    color: "#ca8a04",
+    color: "#FACC15",
     marker: "square",
     isCustom: false,
     active: false,
@@ -235,7 +261,7 @@ export const BUILTIN_TRENDS: readonly Trend[] = [
     unit: "km from Earth",
     shortUnit: "km",
     description: "Maximum altitude or distance from Earth reached by a human-made artifact",
-    color: "#0891b2",
+    color: "#22D3EE",
     marker: "circle",
     isCustom: false,
     active: false,
@@ -256,7 +282,7 @@ export const BUILTIN_TRENDS: readonly Trend[] = [
     unit: "2011 USD (PPP)",
     shortUnit: "$",
     description: "Estimated total world economic output in constant international dollars",
-    color: "#be123c",
+    color: "#FB7185",
     marker: "diamond",
     isCustom: false,
     active: false,

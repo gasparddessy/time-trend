@@ -19,7 +19,7 @@ export function HelpModal({ open, onClose }: HelpModalProps) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-[3px]"
       role="dialog"
       aria-modal="true"
       aria-labelledby="help-modal-title"
@@ -27,11 +27,11 @@ export function HelpModal({ open, onClose }: HelpModalProps) {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-xl bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[90vh]">
+      <div className="w-full max-w-xl bg-[#0F172A] rounded-2xl shadow-2xl border border-slate-800 overflow-hidden flex flex-col max-h-[90vh]">
         {/* Header */}
-        <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
+        <div className="px-5 py-4 border-b border-slate-800 flex items-center justify-between bg-[#0B1221]">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-xl bg-slate-900 text-white flex items-center justify-center shrink-0">
+            <div className="w-8 h-8 rounded-xl bg-[#070C18] border border-slate-700 text-white flex items-center justify-center shrink-0">
               <svg
                 width="16"
                 height="16"
@@ -43,20 +43,20 @@ export function HelpModal({ open, onClose }: HelpModalProps) {
                 strokeLinejoin="round"
                 aria-hidden="true"
               >
-                <path d="M3 20h18" />
-                <path d="M3 20V4" />
-                <path d="M5 17c5 0 9-1 11-4s3-7 4-9" stroke="#60a5fa" />
-                <circle cx="19.5" cy="4.5" r="2" fill="#60a5fa" stroke="none" />
+                <path d="M3 20h18" stroke="#475569" />
+                <path d="M3 20V4" stroke="#475569" />
+                <path d="M5 17c5 0 9-1 11-4s3-7 4-9" stroke="#38BDF8" />
+                <circle cx="19.5" cy="4.5" r="2.2" fill="#38BDF8" stroke="none" />
               </svg>
             </div>
             <div>
               <h3
                 id="help-modal-title"
-                className="text-base font-bold text-slate-900 leading-tight"
+                className="text-base font-bold text-slate-50 leading-tight"
               >
                 About Humanity Curve
               </h3>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-slate-400">
                 2 million years of human progress, on one log scale
               </p>
             </div>
@@ -64,7 +64,7 @@ export function HelpModal({ open, onClose }: HelpModalProps) {
           <button
             type="button"
             onClick={onClose}
-            className="ui-btn p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+            className="ui-btn p-1.5 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800 cursor-pointer"
             aria-label="Close help dialog"
           >
             <svg
@@ -82,20 +82,20 @@ export function HelpModal({ open, onClose }: HelpModalProps) {
         </div>
 
         {/* Body */}
-        <div className="p-5 overflow-y-auto custom-scroll space-y-4 text-xs sm:text-sm text-slate-600 leading-relaxed">
+        <div className="p-5 overflow-y-auto custom-scroll space-y-4 text-xs sm:text-sm text-slate-300 leading-relaxed">
           {/* Why It's Cool */}
-          <div className="bg-blue-50/60 border border-blue-200/70 rounded-xl p-3.5">
-            <h4 className="text-xs font-bold uppercase tracking-wider text-blue-800 mb-1">
+          <div className="bg-sky-500/10 border border-sky-400/25 rounded-xl p-3.5">
+            <h4 className="text-xs font-bold uppercase tracking-wider text-sky-300 mb-1">
               Why Humanity Curve?
             </h4>
-            <p className="text-xs sm:text-[13px] text-slate-700">
-              On normal charts, <strong>99.9% of human history looks flat</strong>{" "}
+            <p className="text-xs sm:text-[13px] text-slate-200">
+              On normal charts, <strong className="text-white">99.9% of human history looks flat</strong>{" "}
               and the last 100 years get crushed into a single pixel—while one
               breakthrough like nuclear power (10¹⁷ J) or modern computing (10¹⁸
               FLOPS) flattens every earlier invention to zero. Humanity Curve
               combines a{" "}
-              <strong>non-linear reversed log timeline (2M ya → Present)</strong>{" "}
-              with <strong>1:1 Locked Orders-of-Magnitude Y-axes</strong> so you
+              <strong className="text-white">non-linear reversed log timeline (2M ya → Present)</strong>{" "}
+              with <strong className="text-white">1:1 Locked Orders-of-Magnitude Y-axes</strong> so you
               can visually compare true exponential slopes across completely
               different units.
             </p>
@@ -108,76 +108,73 @@ export function HelpModal({ open, onClose }: HelpModalProps) {
             </h4>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <div className="bg-slate-50 border border-slate-200/70 rounded-xl p-3">
-                <div className="font-semibold text-slate-900 text-xs mb-1">
+              <div className="bg-[#0B1221] border border-slate-800 rounded-xl p-3">
+                <div className="font-semibold text-slate-100 text-xs mb-1">
                   1. Toggle &amp; Pin Left Scales
                 </div>
-                <p className="text-xs text-slate-600">
-                  Click dataset pills to show or hide curves. Click the{" "}
-                  <span className="font-mono-num font-semibold text-slate-800">
+                <p className="text-xs text-slate-400">
+                  Plot datasets from the library. Click the{" "}
+                  <span className="font-mono-num font-semibold text-slate-200">
                     Y
                   </span>{" "}
-                  badge inside an active pill to pin up to 3 color-coded left
+                  badge inside a plotted pill to pin up to 3 color-coded left
                   Y-axis scales at once.
                 </p>
               </div>
 
-              <div className="bg-slate-50 border border-slate-200/70 rounded-xl p-3">
-                <div className="font-semibold text-slate-900 text-xs mb-1">
+              <div className="bg-[#0B1221] border border-slate-800 rounded-xl p-3">
+                <div className="font-semibold text-slate-100 text-xs mb-1">
                   2. Compare Honest Slopes
                 </div>
-                <p className="text-xs text-slate-600">
-                  Switch between <strong>Absolute</strong> (1:1 Locked True OoM),{" "}
-                  <strong>+OoM</strong> (every curve anchored at 0), and{" "}
-                  <strong>0–100%</strong> (compare inflection shapes).
+                <p className="text-xs text-slate-400">
+                  Switch between <strong className="text-slate-200">Absolute</strong> (1:1 Locked True OoM),{" "}
+                  <strong className="text-slate-200">+OoM</strong> (every curve anchored at 0), and{" "}
+                  <strong className="text-slate-200">0–100%</strong> (compare inflection shapes).
                 </p>
               </div>
 
-              <div className="bg-slate-50 border border-slate-200/70 rounded-xl p-3">
-                <div className="font-semibold text-slate-900 text-xs mb-1">
+              <div className="bg-[#0B1221] border border-slate-800 rounded-xl p-3">
+                <div className="font-semibold text-slate-100 text-xs mb-1">
                   3. Zoom &amp; Compress Time
                 </div>
-                <p className="text-xs text-slate-600">
-                  Use the <strong>Window</strong> pills (<code>2M ya</code> →{" "}
-                  <code>1900+</code>) and <strong>Compression (p)</strong> slider
-                  under the X-axis to expand modern inflection points.
+                <p className="text-xs text-slate-400">
+                  Use the <strong className="text-slate-200">Window</strong> pills (<code>2M ya</code> →{" "}
+                  <code>1900+</code>) and <strong className="text-slate-200">Compression (p)</strong> slider
+                  to expand modern inflection points.
                 </p>
               </div>
 
-              <div className="bg-slate-50 border border-slate-200/70 rounded-xl p-3">
-                <div className="font-semibold text-slate-900 text-xs mb-1">
-                  4. Research Any Dataset with AI
+              <div className="bg-[#0B1221] border border-slate-800 rounded-xl p-3">
+                <div className="font-semibold text-slate-100 text-xs mb-1">
+                  4. Create Any Dataset with AI
                 </div>
-                <p className="text-xs text-slate-600">
-                  Type any concept into the AI Researcher (e.g.{" "}
-                  <em>&ldquo;Compute per Dollar&rdquo;</em> or{" "}
-                  <em>&ldquo;Global GDP&rdquo;</em>). Gemini researches
-                  milestones, checks for duplicates, saves to the shared library,
-                  and plots it live.
+                <p className="text-xs text-slate-400">
+                  Type any concept into the Datasets search bar (e.g.{" "}
+                  <em>&ldquo;Compute per Dollar&rdquo;</em>). Gemini researches
+                  milestones, checks for duplicates, and plots it live.
                 </p>
               </div>
             </div>
           </div>
 
           {/* Pro Tips */}
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 text-[11px] text-slate-500">
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800 text-[11px] text-slate-400">
             <span>
-              Tip: Hover any curve or press{" "}
-              <span className="font-mono-num font-semibold text-slate-700">
+              Tip: Hover or tap any point (or press{" "}
+              <span className="font-mono-num font-semibold text-slate-200">
                 ← / →
-              </span>{" "}
-              to step through milestones · Use <strong>Export</strong> for 2×
-              PNG, SVG, CSV, or JSON.
+              </span>
+              ) to inspect milestones · Use <strong className="text-slate-200">Share</strong> for X, LinkedIn, and Instagram cards.
             </span>
           </div>
         </div>
 
         {/* Footer */}
-        <div className="px-5 py-3 border-t border-slate-100 bg-slate-50/50 flex justify-end">
+        <div className="px-5 py-3 border-t border-slate-800 bg-[#0B1221] flex justify-end">
           <button
             type="button"
             onClick={onClose}
-            className="ui-btn px-4 py-1.5 rounded-xl bg-slate-900 text-white text-xs sm:text-sm font-medium hover:bg-slate-800 cursor-pointer"
+            className="ui-btn px-4 py-1.5 rounded-xl bg-sky-400 text-slate-950 text-xs sm:text-sm font-semibold hover:bg-sky-300 cursor-pointer"
           >
             Got it
           </button>
