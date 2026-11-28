@@ -1,27 +1,17 @@
 import { useEffect, useState } from "react";
 import { STORY_PRESETS, type StoryPreset } from "../data/stories";
-import type { Story, TimeWindowId, Trend } from "../types/trend";
+import type { AxisMode, Story, TimeWindowId, Trend } from "../types/trend";
+import { trackEvent } from "../utils/analytics";
 import { StoryCardPreview } from "./StoryCardPreview";
+import type { RankedComboItem, StoredStorySummary } from "./TrendingShelf";
 
-interface CommunityStoryRow {
-  id: string;
-  trend_ids: string[];
-  time_window: string;
-  story_json: {
-    hook: string;
-    headline: string;
-    title?: string;
-    suggestedMode?: "multi" | "relative" | "normalized";
-  };
-  source: "curated" | "ai" | "template";
-  status: "auto" | "approved" | "featured" | "rejected";
-  share_count: number;
-}
+type GalleryTab = "featured" | "trending" | "top" | "new";
 
 interface StoryGalleryProps {
   trends: Trend[];
   onOpenStory: (story: StoryPreset | Story) => void;
   onBackToExplorer: () => void;
+  onSurpriseMe: () => void;
 }
 
 const VALID_WINDOWS = new Set<TimeWindowId>([
@@ -31,24 +21,44 @@ const VALID_WINDOWS = new Set<TimeWindowId>([
   "century",
 ]);
 
+const GALLERY_TABS: ReadonlyArray<{ id: GalleryTab; label: string }> = [
+  { id: "featured", label: "Featured" },
+  { id: "trending", label: "Trending" },
+  { id: "top", label: "Top" },
+  { id: "new", label: "New" },
+];
+
 export function StoryGallery({
   trends,
   onOpenStory,
   onBackToExplorer,
+  onSurpriseMe,
 }: StoryGalleryProps) {
-  const [community, setCommunity] = useState<CommunityStoryRow[]>([]);
+  const [tab, setTab] = useState<GalleryTab>("featured");
+  const [community, setCommunity] = useState<StoredStorySummary[]>([]);
+  const [combos, setCombos] = useState<RankedComboItem[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     let cancelled = false;
-    fetch("/api/stories")
+    setLoading(true);
+    const sortParam = tab === "featured" ? "trending" : tab;
+    fetch(`/api/stories?sort=${sortParam}`)
       .then((res) => (res.ok ? res.json() : null))
-      .then((data: { stories?: CommunityStoryRow[] } | null) => {
-        if (cancelled) return;
-        setCommunity(Array.isArray(data?.stories) ? data.stories : []);
-      })
+      .then(
+        (
+          data: {
+            stories?: StoredStorySummary[];
+            combos?: RankedComboItem[];
+          } | null
+        ) => {
+          if (cancelled) return;
+          setCommunity(Array.isArray(data?.stories) ? data.stories : []);
+          setCombos(Array.isArray(data?.combos) ? data.combos : []);
+        }
+      )
       .catch(() => {
-        // Gallery gracefully shows curated presets even offline
+        // Gallery gracefully shows curated presets offline
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -56,38 +66,65 @@ export function StoryGallery({
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [tab]);
 
   const trendById = new Map(trends.map((t) => [t.id, t]));
+  const storyById = new Map(community.map((s) => [s.id, s]));
 
-  const buildCommunityStoryObj = (row: CommunityStoryRow): Story => {
+  const buildComboStory = (row: RankedComboItem): Story | null => {
+    const matchedTrends = row.trend_ids
+      .map((id) => trendById.get(id))
+      .filter((t): t is Trend => Boolean(t));
+    if (matchedTrends.length === 0) return null;
+
+    const preset = row.story_id
+      ? STORY_PRESETS.find((p) => p.id === row.story_id)
+      : undefined;
+    if (preset) return preset;
+
+    const stored = row.story_id ? storyById.get(row.story_id) : undefined;
     const win: TimeWindowId = VALID_WINDOWS.has(row.time_window as TimeWindowId)
       ? (row.time_window as TimeWindowId)
       : "full";
-    const mode =
-      row.story_json.suggestedMode === "relative" ||
-      row.story_json.suggestedMode === "normalized"
-        ? row.story_json.suggestedMode
+    const mode: AxisMode =
+      row.y_mode === "relative" || row.y_mode === "normalized"
+        ? row.y_mode
         : "multi";
+
     return {
-      id: row.id,
-      label: row.story_json.title || "Community Story",
-      shortLabel: "Community",
-      trendIds: row.trend_ids,
-      pinnedTrendIds: row.trend_ids.slice(0, 2),
+      id: row.story_id || row.combo_key,
+      label:
+        stored?.story_json.title ||
+        matchedTrends.map((t) => t.name).join(" vs. "),
+      shortLabel: tab === "trending" ? "Trending" : "Community",
+      trendIds: matchedTrends.map((t) => t.id),
+      pinnedTrendIds: matchedTrends.slice(0, 2).map((t) => t.id),
       yOffsets: {},
       timeWindow: win,
       p: 0.55,
       yMode: mode,
       yRatio: 1.0,
-      hook: row.story_json.hook,
-      headline: row.story_json.headline,
+      hook:
+        stored?.story_json.hook ||
+        `${matchedTrends[0].name}${matchedTrends[1] ? ` vs. ${matchedTrends[1].name}` : ""}`,
+      headline:
+        stored?.story_json.headline ||
+        "Explored and ranked by the Humanity Curve community.",
       frameLine:
         "2 million years of human history on one fair log scale, where every era gets room.",
       theme: "dark",
       showCredit: true,
-      source: row.source === "ai" ? "ai" : "template",
+      source: stored ? "ai" : "template",
     };
+  };
+
+  // Show public counters only once a story passes 50 views or shares
+  const formatPublicCounter = (views: number, shares: number): string | null => {
+    if (views < 50 && shares < 50) return null;
+    const parts: string[] = [];
+    if (views >= 50) parts.push(`Viewed ${views.toLocaleString("en-US")} times`);
+    if (shares >= 50) parts.push(`shared ${shares.toLocaleString("en-US")} times`);
+    return parts.join(" · ");
   };
 
   return (
@@ -102,173 +139,226 @@ export function StoryGallery({
             Human progress in {STORY_PRESETS.length} moments — and community discoveries
           </h2>
           <p className="text-xs sm:text-sm text-slate-400 max-w-2xl">
-            Every card is rendered on Humanity Curve&apos;s fair 1:1 logarithmic scale. Click any story to explore its milestones live, compare datasets, or export a 4:5 card or 9:16 reveal video.
+            Every card uses Humanity Curve&apos;s fair 1:1 logarithmic scale. Browse Featured, Trending, Top, or New discoveries — 1 click into the live chart.
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={onBackToExplorer}
-          className="ui-btn inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold bg-sky-400 text-slate-950 hover:bg-sky-300 shadow-md shrink-0 cursor-pointer"
-        >
-          <span>← Open Interactive Explorer</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={onSurpriseMe}
+            className="ui-btn inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold bg-indigo-500/20 border border-indigo-400/40 text-indigo-200 hover:bg-indigo-500/30 cursor-pointer"
+          >
+            <span>🎲 Surprise me</span>
+          </button>
+          <button
+            type="button"
+            onClick={onBackToExplorer}
+            className="ui-btn inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold bg-sky-400 text-slate-950 hover:bg-sky-300 shadow-md cursor-pointer"
+          >
+            <span>← Interactive Explorer</span>
+          </button>
+        </div>
       </div>
 
-      {/* Curated Stories Grid */}
-      <section className="space-y-3">
-        <div className="flex items-center justify-between">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-            Curated Stories ({STORY_PRESETS.length})
-          </h3>
-          <span className="text-[11px] text-slate-500">
-            1-click into live chart &amp; Share Studio
-          </span>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {STORY_PRESETS.map((preset) => (
-            <article
-              key={preset.id}
-              className="group bg-[#0F172A] rounded-2xl border border-slate-800/90 hover:border-sky-400/50 transition-colors overflow-hidden flex flex-col shadow-lg"
-            >
+      {/* Gallery Tabs: Featured | Trending | Top | New */}
+      <div className="flex items-center justify-between gap-2 flex-wrap">
+        <div
+          className="inline-flex p-1 rounded-xl bg-[#0B1221] border border-slate-800 gap-1"
+          role="tablist"
+          aria-label="Filter stories by ranking"
+        >
+          {GALLERY_TABS.map((item) => {
+            const active = tab === item.id;
+            return (
               <button
+                key={item.id}
                 type="button"
-                onClick={() => onOpenStory(preset)}
-                className="text-left flex-1 flex flex-col cursor-pointer"
+                role="tab"
+                aria-selected={active}
+                onClick={() => {
+                  setTab(item.id);
+                  trackEvent("gallery_tab_changed", { tab: item.id });
+                }}
+                className={
+                  active
+                    ? "ui-btn px-3.5 py-1.5 rounded-lg text-xs font-bold bg-sky-400 text-slate-950 cursor-pointer"
+                    : "ui-btn px-3.5 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-white cursor-pointer"
+                }
               >
-                <div className="p-3 pb-0">
-                  <StoryCardPreview
-                    story={preset}
-                    trends={trends}
-                    format="landscape"
-                    platform="x"
-                    className="min-h-[180px]"
-                  />
-                </div>
-
-                <div className="p-4 space-y-2 flex-1 flex flex-col justify-between">
-                  <div className="space-y-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-semibold uppercase tracking-wider text-sky-400">
-                        {preset.label}
-                      </span>
-                      <span className="text-[11px] font-mono-num text-slate-500">
-                        {preset.subheading}
-                      </span>
-                    </div>
-                    <h4 className="text-base font-bold text-slate-50 leading-snug group-hover:text-sky-300 transition-colors">
-                      {preset.hook}
-                    </h4>
-                    <p className="text-xs text-slate-400 leading-relaxed">
-                      {preset.headline}
-                    </p>
-                  </div>
-
-                  <div className="pt-2 border-t border-slate-800/80 flex items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {preset.trendIds.map((id) => {
-                        const t = trendById.get(id);
-                        if (!t) return null;
-                        return (
-                          <span
-                            key={id}
-                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-[#070C18] border border-slate-800 text-slate-300"
-                          >
-                            <span
-                              className="w-1.5 h-1.5 rounded-full"
-                              style={{ backgroundColor: t.color }}
-                            />
-                            {t.name}
-                          </span>
-                        );
-                      })}
-                    </div>
-                    <span className="text-xs font-semibold text-sky-400 group-hover:translate-x-0.5 transition-transform shrink-0">
-                      Explore →
-                    </span>
-                  </div>
-                </div>
+                {item.label}
               </button>
-            </article>
-          ))}
+            );
+          })}
         </div>
-      </section>
+        <span className="text-[11px] text-slate-500">
+          {tab === "trending"
+            ? "Ranked by 7-day decaying interest score"
+            : tab === "top"
+              ? "Ranked by all-time interest & share rate"
+              : tab === "new"
+                ? "Most recently explored combinations"
+                : "Hand-picked opening stories"}
+        </span>
+      </div>
 
-      {/* Community & Featured AI Stories */}
-      <section className="space-y-3">
-        <div className="flex items-center justify-between">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-            Community &amp; AI Discoveries
-          </h3>
-          <span className="text-[11px] text-slate-500">
-            Ranked by shares · verified against dataset numbers
-          </span>
-        </div>
-
-        {loading ? (
-          <div className="bg-[#0F172A] rounded-2xl border border-slate-800 p-6 text-center text-xs text-slate-400">
-            Loading community stories…
-          </div>
-        ) : community.length === 0 ? (
-          <div className="bg-[#0F172A] rounded-2xl border border-slate-800 p-6 text-center space-y-2">
-            <p className="text-sm font-semibold text-slate-200">
-              Create the next featured comparison
-            </p>
-            <p className="text-xs text-slate-400 max-w-md mx-auto">
-              Pair any two datasets in the Explorer and click{" "}
-              <strong className="text-slate-200">Share Card → ✨ Suggest with AI</strong>{" "}
-              to publish a new verified story to this gallery.
-            </p>
-            <button
-              type="button"
-              onClick={onBackToExplorer}
-              className="ui-btn mt-1 px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-sky-500/15 border border-sky-400/35 text-sky-300 hover:bg-sky-500/25 cursor-pointer"
-            >
-              Build a custom comparison →
-            </button>
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            {community.map((row) => {
-              const storyObj = buildCommunityStoryObj(row);
-              return (
+      {/* Featured Tab */}
+      {tab === "featured" ? (
+        <section className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {STORY_PRESETS.map((preset) => {
+            const comboMatch = combos.find((c) => c.story_id === preset.id);
+            const counter = formatPublicCounter(
+              comboMatch?.view_count ?? 0,
+              comboMatch?.share_count ?? 0
+            );
+            return (
+              <article
+                key={preset.id}
+                className="group bg-[#0F172A] rounded-2xl border border-slate-800/90 hover:border-sky-400/50 transition-colors overflow-hidden flex flex-col shadow-lg"
+              >
                 <button
-                  key={row.id}
                   type="button"
-                  onClick={() => onOpenStory(storyObj)}
-                  className="text-left p-4 rounded-2xl bg-[#0F172A] border border-slate-800 hover:border-sky-400/50 transition-colors space-y-2 cursor-pointer flex flex-col justify-between"
+                  onClick={() => onOpenStory(preset)}
+                  className="text-left flex-1 flex flex-col cursor-pointer"
                 >
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-indigo-500/15 border border-indigo-400/30 text-indigo-300">
-                        {row.status === "featured" ? "Featured" : "AI Story"}
-                      </span>
-                      <span className="text-[10px] font-mono-num text-slate-500">
-                        {row.share_count} {row.share_count === 1 ? "share" : "shares"}
+                  <div className="p-3 pb-0">
+                    <StoryCardPreview
+                      story={preset}
+                      trends={trends}
+                      format="landscape"
+                      platform="x"
+                      className="min-h-[180px]"
+                    />
+                  </div>
+
+                  <div className="p-4 space-y-2 flex-1 flex flex-col justify-between">
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-semibold uppercase tracking-wider text-sky-400">
+                          {preset.label}
+                        </span>
+                        <span className="text-[11px] font-mono-num text-slate-500">
+                          {preset.subheading}
+                        </span>
+                      </div>
+                      <h4 className="text-base font-bold text-slate-50 leading-snug group-hover:text-sky-300 transition-colors">
+                        {preset.hook}
+                      </h4>
+                      <p className="text-xs text-slate-400 leading-relaxed">
+                        {preset.headline}
+                      </p>
+                      {counter && (
+                        <p className="text-[11px] font-mono-num text-sky-300/80 pt-0.5">
+                          {counter}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="pt-2 border-t border-slate-800/80 flex items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {preset.trendIds.map((id) => {
+                          const t = trendById.get(id);
+                          if (!t) return null;
+                          return (
+                            <span
+                              key={id}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-[#070C18] border border-slate-800 text-slate-300"
+                            >
+                              <span
+                                className="w-1.5 h-1.5 rounded-full"
+                                style={{ backgroundColor: t.color }}
+                              />
+                              {t.name}
+                            </span>
+                          );
+                        })}
+                      </div>
+                      <span className="text-xs font-semibold text-sky-400 group-hover:translate-x-0.5 transition-transform shrink-0">
+                        Explore →
                       </span>
                     </div>
-                    <h4 className="text-sm font-bold text-slate-100 leading-snug">
-                      {row.story_json.hook}
-                    </h4>
-                    <p className="text-xs text-slate-400 leading-relaxed">
-                      {row.story_json.headline}
-                    </p>
-                  </div>
-                  <div className="pt-2 border-t border-slate-800/80 flex items-center justify-between text-[11px]">
-                    <span className="text-slate-500 truncate">
-                      {row.trend_ids.length} datasets
-                    </span>
-                    <span className="text-sky-400 font-semibold shrink-0">
-                      Open chart →
-                    </span>
                   </div>
                 </button>
-              );
-            })}
-          </div>
-        )}
-      </section>
+              </article>
+            );
+          })}
+        </section>
+      ) : (
+        /* Trending / Top / New Live Ranked Combinations + Auto AI Stories */
+        <section className="space-y-3">
+          {loading ? (
+            <div className="bg-[#0F172A] rounded-2xl border border-slate-800 p-6 text-center text-xs text-slate-400">
+              Loading {tab} stories…
+            </div>
+          ) : combos.length === 0 ? (
+            <div className="bg-[#0F172A] rounded-2xl border border-slate-800 p-6 text-center space-y-2">
+              <p className="text-sm font-semibold text-slate-200">
+                Explore any combination for 5 seconds to seed {tab} rankings
+              </p>
+              <p className="text-xs text-slate-400 max-w-md mx-auto">
+                Every combination people inspect or share is recorded automatically, and rising pairings receive verified AI headlines.
+              </p>
+              <button
+                type="button"
+                onClick={onSurpriseMe}
+                className="ui-btn mt-1 px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-sky-500/15 border border-sky-400/35 text-sky-300 hover:bg-sky-500/25 cursor-pointer"
+              >
+                🎲 Try a surprising pairing →
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+              {combos.map((row) => {
+                const storyObj = buildComboStory(row);
+                if (!storyObj) return null;
+                const counter = formatPublicCounter(
+                  row.view_count,
+                  row.share_count
+                );
+                return (
+                  <button
+                    key={row.combo_key}
+                    type="button"
+                    onClick={() => onOpenStory(storyObj)}
+                    className="text-left p-4 rounded-2xl bg-[#0F172A] border border-slate-800 hover:border-sky-400/50 transition-colors space-y-2 cursor-pointer flex flex-col justify-between"
+                  >
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-indigo-500/15 border border-indigo-400/30 text-indigo-300">
+                          {storyObj.presetId ? "Featured" : tab}
+                        </span>
+                        <span className="text-[10px] font-mono-num text-slate-500">
+                          {row.time_window}
+                        </span>
+                      </div>
+                      <h4 className="text-sm font-bold text-slate-100 leading-snug">
+                        {storyObj.hook}
+                      </h4>
+                      <p className="text-xs text-slate-400 leading-relaxed">
+                        {storyObj.headline}
+                      </p>
+                      {counter && (
+                        <p className="text-[11px] font-mono-num text-sky-300/80">
+                          {counter}
+                        </p>
+                      )}
+                    </div>
+                    <div className="pt-2 border-t border-slate-800/80 flex items-center justify-between text-[11px]">
+                      <span className="text-slate-500 truncate">
+                        {storyObj.trendIds.length} dataset
+                        {storyObj.trendIds.length === 1 ? "" : "s"}
+                      </span>
+                      <span className="text-sky-400 font-semibold shrink-0">
+                        Open chart →
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
     </main>
   );
 }

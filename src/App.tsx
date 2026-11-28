@@ -4,6 +4,7 @@ import { AiSidebar } from "./components/AiSidebar";
 import { HelpModal } from "./components/HelpModal";
 import { LogChartSVG } from "./components/LogChartSVG";
 import { StoryGallery } from "./components/StoryGallery";
+import { TrendingShelf } from "./components/TrendingShelf";
 import { TrendPillBar } from "./components/TrendPillBar";
 import type { StoryPreset } from "./data/stories";
 import { useGeminiResearcher } from "./hooks/useGeminiResearcher";
@@ -115,6 +116,9 @@ export default function App() {
           onChangeTheme={store.setTheme}
           onChangeShowCredit={store.setShowCredit}
           onCompareWithTrend={store.compareWithTrend}
+          onOpenExplorer={handleOpenExplorer}
+          onStartRemix={store.startRemix}
+          onSurpriseMe={store.surpriseMe}
         />
         <div className="flex items-center justify-between px-1 text-[11px] text-slate-400">
           <span>Humanity Curve · Fair 1:1 log scale</span>
@@ -265,8 +269,24 @@ export default function App() {
           trends={store.trends}
           onOpenStory={handleOpenGalleryStory}
           onBackToExplorer={navigateToExplorer}
+          onSurpriseMe={() => {
+            store.surpriseMe();
+            navigateToExplorer();
+          }}
         />
       ) : (
+      <>
+        {/* Desktop Trending Shelf (Phase 8) */}
+        <TrendingShelf
+          trends={store.trends}
+          activeStoryId={store.currentStory.id}
+          onSelectStory={(story) => {
+            store.applyStoryPreset(story);
+            trackEvent("story_opened", { storyId: story.id, from: "trending_shelf" });
+          }}
+          onSurpriseMe={store.surpriseMe}
+          onOpenGallery={navigateToStories}
+        />
       <div className="flex flex-col lg:flex-row gap-3 lg:gap-4 items-start">
         {/* LEFT COLUMN: Chart First on Mobile, Plotted Strip Above on Desktop */}
         <section className="w-full lg:flex-1 min-w-0 flex flex-col gap-2.5 lg:gap-3">
@@ -312,6 +332,9 @@ export default function App() {
               onChangeTheme={store.setTheme}
               onChangeShowCredit={store.setShowCredit}
               onCompareWithTrend={store.compareWithTrend}
+              onOpenExplorer={handleOpenExplorer}
+              onStartRemix={store.startRemix}
+              onSurpriseMe={store.surpriseMe}
             />
           </div>
         </section>
@@ -346,6 +369,7 @@ export default function App() {
           </div>
         )}
       </div>
+      </>
       )}
 
       {/* Author & Brand Footer (with bottom padding on mobile so sticky Share bar never overlaps) */}

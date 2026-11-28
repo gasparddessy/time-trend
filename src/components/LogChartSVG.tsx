@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { TIME_WINDOWS } from "../data/builtinTrends";
+import { TIME_WINDOWS, yearsSinceYear } from "../data/builtinTrends";
 import { STORY_PRESETS, type StoryPreset } from "../data/stories";
 import type {
   AxisMode,
@@ -39,9 +39,15 @@ import {
   renderStoryCardBlob,
   SHARE_FORMAT_SPECS,
 } from "../utils/storyCardRenderer";
+import { GuessCurveGame } from "./GuessCurveGame";
+import { LifetimeModal } from "./LifetimeModal";
 import { MarkerIcon, PlotSvgMarker } from "./MarkerIcon";
 import { MobileShareSheet } from "./MobileShareSheet";
 import { ShareModal } from "./ShareModal";
+import {
+  StoryCarouselBar,
+  type CarouselSlideItem,
+} from "./StoryCarouselBar";
 import { StoryCardPreview } from "./StoryCardPreview";
 import { SvgPowerText } from "./SvgPowerText";
 
@@ -75,6 +81,9 @@ interface LogChartSVGProps {
   onChangeTheme: (theme: StoryTheme) => void;
   onChangeShowCredit: (show: boolean) => void;
   onCompareWithTrend: (trendId: string) => void;
+  onOpenExplorer?: () => void;
+  onStartRemix?: (sourceId: string) => void;
+  onSurpriseMe?: () => void;
 }
 
 const Y_MODES: ReadonlyArray<{ id: AxisMode; label: string; title: string }> = [
@@ -123,6 +132,9 @@ export function LogChartSVG({
   onChangeTheme,
   onChangeShowCredit,
   onCompareWithTrend,
+  onOpenExplorer,
+  onStartRemix,
+  onSurpriseMe,
 }: LogChartSVGProps) {
   const wrapperRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
@@ -130,6 +142,7 @@ export function LogChartSVG({
   const morphRafRef = useRef<number | null>(null);
   const introTimerRef = useRef<number | null>(null);
   const longPressTimerRef = useRef<number | null>(null);
+  const touchSwipeStartRef = useRef<{ x: number; y: number } | null>(null);
   const firstInteractionSentRef = useRef<boolean>(false);
   const mountTsRef = useRef<number>(Date.now());
   const morphTRef = useRef<number>(1);
@@ -143,6 +156,16 @@ export function LogChartSVG({
   const [shareOpen, setShareOpen] = useState(false);
   const [mobileShareOpen, setMobileShareOpen] = useState(false);
   const [adjustOpen, setAdjustOpen] = useState(false);
+  const [lifetimeOpen, setLifetimeOpen] = useState(false);
+  const [lifetimeBirthYear, setLifetimeBirthYear] = useState<number | null>(null);
+  const [guessOpen, setGuessOpen] = useState(false);
+  const [carouselStopped, setCarouselStopped] = useState<boolean>(
+    () =>
+      isEmbed ||
+      (typeof window !== "undefined" && window.location.search.length > 0)
+  );
+  const [carouselHoverPaused, setCarouselHoverPaused] = useState(false);
+  const [createSlideActive, setCreateSlideActive] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [postPreviewMode, setPostPreviewMode] = useState(false);
   const [postPreviewFormat, setPostPreviewFormat] =
@@ -165,6 +188,13 @@ export function LogChartSVG({
 
   const markFirstInteraction = useCallback(
     (source: string) => {
+      // Stop the auto-sliding Stories carousel permanently on the user's first interaction
+      setCarouselStopped((prev) => {
+        if (!prev) {
+          trackEvent("carousel_stopped", { source, storyId: currentStory.id });
+        }
+        return true;
+      });
       if (firstInteractionSentRef.current) return;
       firstInteractionSentRef.current = true;
       const elapsedSec = Math.round((Date.now() - mountTsRef.current) / 1000);
@@ -176,6 +206,20 @@ export function LogChartSVG({
     },
     [currentStory.id]
   );
+
+  const carouselSlides: CarouselSlideItem[] = useMemo(
+    () => [
+      ...STORY_PRESETS.map((s) => ({ id: s.id, label: s.label })),
+      { id: "__create__", label: "Make your own curve", isCreateSlide: true },
+    ],
+    []
+  );
+
+  const carouselIndex = useMemo(() => {
+    if (createSlideActive) return carouselSlides.length - 1;
+    const idx = STORY_PRESETS.findIndex((s) => s.id === activeStory?.id);
+    return idx >= 0 ? idx : 0;
+  }, [createSlideActive, carouselSlides.length, activeStory?.id]);
 
   const markExploreCombo = useCallback(() => {
     if (activeTrends.length === 0) return;
@@ -251,6 +295,71 @@ export function LogChartSVG({
     setViewScale("log");
     setMorphT(1);
   }, [cancelMorphAnimations, introPhase, markIntroSeen]);
+
+  const handleSelectCarouselIndex = useCallback(
+    (idx: number, source: "auto" | "manual") => {
+      const clamped = Math.max(0, Math.min(carouselSlides.length - 1, idx));
+      if (source === "manual") {
+        markFirstInteraction("carousel_tap");
+      } else {
+        trackEvent("carousel_advanced", {
+          toIndex: clamped,
+          slideId: carouselSlides[clamped]?.id || "unknown",
+        });
+      }
+
+      if (clamped >= STORY_PRESETS.length) {
+        setCreateSlideActive(true);
+        return;
+      }
+
+      setCreateSlideActive(false);
+      const targetStory = STORY_PRESETS[clamped];
+      if (!targetStory) return;
+      onSelectStory(targetStory);
+
+      // Replay a crisp short normal-to-log reveal on carousel advance (respecting reduced motion)
+      const prefersReduced =
+        typeof window !== "undefined" &&
+        window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+      if (!prefersReduced) {
+        cancelMorphAnimations();
+        setViewScale("linear");
+        setMorphT(0);
+        morphTRef.current = 0;
+        setIntroPhase("linear_hold");
+        introTimerRef.current = window.setTimeout(() => {
+          setIntroPhase("morphing");
+          setViewScale("log");
+          animateMorphTo(1, 1500, () => {
+            setIntroPhase("idle");
+          });
+        }, 1100);
+      }
+    },
+    [
+      animateMorphTo,
+      cancelMorphAnimations,
+      carouselSlides,
+      markFirstInteraction,
+      onSelectStory,
+    ]
+  );
+
+  const handleOpenRemix = useCallback(() => {
+    markFirstInteraction("remix");
+    setCreateSlideActive(false);
+    const originId = currentStory.presetId || currentStory.id;
+    onStartRemix?.(originId);
+    setShareOpen(true);
+    recordComboClientEvent({
+      trendIds: currentStory.trendIds,
+      timeWindow: currentStory.timeWindow,
+      yMode: currentStory.yMode,
+      event: "studio",
+      storyId: originId,
+    });
+  }, [currentStory, markFirstInteraction, onStartRemix]);
 
   const handleReplayWhyLog = useCallback(() => {
     markIntroSeen();
@@ -717,7 +826,32 @@ export function LogChartSVG({
   const isAnimatingMorph = morphT > 0.001 && morphT < 0.999;
 
   return (
-    <div className="bg-[#0F172A] rounded-2xl border border-slate-800/90 shadow-lg p-3 sm:p-5">
+    <div
+      className="bg-[#0F172A] rounded-2xl border border-slate-800/90 shadow-lg p-3 sm:p-5"
+      onMouseEnter={() => setCarouselHoverPaused(true)}
+      onMouseLeave={() => setCarouselHoverPaused(false)}
+    >
+      {/* Phase 8: Instagram-Stories Style Auto-Sliding Progress Bar */}
+      {!isEmbed && (
+        <StoryCarouselBar
+          slides={carouselSlides}
+          activeIndex={carouselIndex}
+          stoppedPermanently={carouselStopped}
+          externalPaused={
+            carouselHoverPaused ||
+            shareOpen ||
+            mobileShareOpen ||
+            adjustOpen ||
+            lifetimeOpen ||
+            guessOpen
+          }
+          onSelectIndex={handleSelectCarouselIndex}
+          onPauseToggle={(paused) =>
+            trackEvent("carousel_paused", { paused, storyId: currentStory.id })
+          }
+        />
+      )}
+
       {/* Phase 7 One-Row Toolbar: Story chips on the left · Why log?, Adjust & Share on the right */}
       <div className="flex items-center justify-between gap-2 mb-3 pb-2.5 border-b border-slate-800/80">
         <div className="relative flex-1 min-w-0">
@@ -849,6 +983,11 @@ export function LogChartSVG({
 
       {/* Unified Story Header (Hook + Headline + Frame Line, WYSIWYG with Card) */}
       <div className="mb-2.5 sm:mb-3 min-w-0">
+        {currentStory.remixedFrom && (
+          <div className="mb-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono-num bg-indigo-500/15 border border-indigo-400/30 text-indigo-300">
+            <span>remixed from hucurve.com/s/{currentStory.remixedFrom}</span>
+          </div>
+        )}
         <h2 className="text-[16px] sm:text-[20px] font-bold text-slate-50 leading-snug tracking-tight">
           {chartHook}
         </h2>
@@ -1105,6 +1244,47 @@ export function LogChartSVG({
               >
                 Last 100 Years
               </text>
+
+              {/* Phase 8: Shaded "Your Lifetime" band when birth year is active */}
+              {lifetimeBirthYear && lifetimeBirthYear >= 1900 && (() => {
+                const lifeX = Math.max(
+                  plotLeft,
+                  xScale(yearsSinceYear(lifetimeBirthYear), p, layout, maxYbp)
+                );
+                const lifeW = Math.max(10, xPres - lifeX);
+                return (
+                  <g className="lifetime-band">
+                    <rect
+                      x={lifeX}
+                      y={plotTop}
+                      width={lifeW}
+                      height={plotH}
+                      rx={4}
+                      fill="#38BDF8"
+                      fillOpacity="0.16"
+                    />
+                    <line
+                      x1={lifeX}
+                      y1={plotTop}
+                      x2={lifeX}
+                      y2={plotBottom}
+                      stroke="#38BDF8"
+                      strokeWidth="1.6"
+                      strokeDasharray="5,3"
+                    />
+                    <text
+                      x={lifeW < 120 ? plotRight - 4 : lifeX + lifeW / 2}
+                      y={plotTop + 14}
+                      textAnchor={lifeW < 120 ? "end" : "middle"}
+                      fill="#38BDF8"
+                      fontSize={isMobile ? "9" : "10"}
+                      fontWeight="700"
+                    >
+                      Your lifetime ({lifetimeBirthYear}–Now)
+                    </text>
+                  </g>
+                );
+              })()}
             </g>
 
             {/* X-Axis with Auto-Staggering Collision Avoidance (Log View) */}
@@ -1421,6 +1601,10 @@ export function LogChartSVG({
                   handleReplayWhyLog();
                 }, 480);
                 if (e.touches.length > 0) {
+                  touchSwipeStartRef.current = {
+                    x: e.touches[0].clientX,
+                    y: e.touches[0].clientY,
+                  };
                   pickPointAtClientCoords(
                     e.touches[0].clientX,
                     e.touches[0].clientY
@@ -1439,10 +1623,24 @@ export function LogChartSVG({
                   );
                 }
               }}
-              onTouchEnd={() => {
+              onTouchEnd={(e) => {
                 if (longPressTimerRef.current !== null) {
                   window.clearTimeout(longPressTimerRef.current);
                   longPressTimerRef.current = null;
+                }
+                if (
+                  touchSwipeStartRef.current &&
+                  e.changedTouches.length > 0
+                ) {
+                  const dx =
+                    e.changedTouches[0].clientX - touchSwipeStartRef.current.x;
+                  const dy =
+                    e.changedTouches[0].clientY - touchSwipeStartRef.current.y;
+                  touchSwipeStartRef.current = null;
+                  // Swipe up on chart opens Remix Studio on phones
+                  if (dy <= -60 && Math.abs(dx) < 45) {
+                    handleOpenRemix();
+                  }
                 }
               }}
             />
@@ -1469,6 +1667,56 @@ export function LogChartSVG({
                 className="text-[11px] font-semibold text-slate-400 hover:text-white pl-1 border-l border-slate-700 cursor-pointer"
               >
                 Skip
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Final Carousel Slide Overlay: "Make your own curve" */}
+        {createSlideActive && !isEmbed && (
+          <div className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-[#070C18]/92 backdrop-blur-sm rounded-xl p-6 text-center space-y-3">
+            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-500/20 border border-indigo-400/40 text-indigo-200">
+              Your turn
+            </span>
+            <h3 className="text-lg sm:text-xl font-bold text-slate-50">
+              Make your own curve
+            </h3>
+            <p className="text-xs sm:text-sm text-slate-400 max-w-md">
+              Combine any two datasets or ask AI to research any historical trend across 2 million years — then share your custom card.
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+              {onOpenExplorer && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCreateSlideActive(false);
+                    markFirstInteraction("create_slide_add");
+                    onOpenExplorer();
+                  }}
+                  className="ui-btn px-4 py-2 rounded-xl text-xs font-bold bg-sky-400 text-slate-950 hover:bg-sky-300 cursor-pointer"
+                >
+                  + Add a curve (AI)
+                </button>
+              )}
+              {onSurpriseMe && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCreateSlideActive(false);
+                    markFirstInteraction("create_slide_surprise");
+                    onSurpriseMe();
+                  }}
+                  className="ui-btn px-4 py-2 rounded-xl text-xs font-semibold bg-indigo-500/20 border border-indigo-400/40 text-indigo-200 hover:bg-indigo-500/30 cursor-pointer"
+                >
+                  🎲 Surprise me
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setCreateSlideActive(false)}
+                className="ui-btn px-3 py-2 rounded-xl text-xs text-slate-400 hover:text-white cursor-pointer"
+              >
+                Back to chart
               </button>
             </div>
           </div>
@@ -1708,6 +1956,77 @@ export function LogChartSVG({
           Tap any point to inspect milestone
         </span>
       </div>
+
+      {/* Phase 8 Interactive Play & Remix Bar: Remix, + Add a curve, Your Lifetime, Guess the Curve, Surprise me */}
+      {!isEmbed && activeTrends.length > 0 && (
+        <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={handleOpenRemix}
+            className="ui-btn inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-semibold bg-sky-500/15 border border-sky-400/35 text-sky-300 hover:bg-sky-500/25 cursor-pointer"
+            title="Open Share Studio with these datasets loaded as a remix"
+          >
+            <span>↻ Remix</span>
+          </button>
+
+          {onOpenExplorer && (
+            <button
+              type="button"
+              onClick={() => {
+                markFirstInteraction("add_curve");
+                onOpenExplorer();
+              }}
+              className="ui-btn inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-medium bg-[#080E1E] border border-slate-800 text-slate-200 hover:border-slate-600 hover:text-white cursor-pointer"
+            >
+              <span>+ Add a curve</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => {
+              markFirstInteraction("lifetime_open");
+              setLifetimeOpen(true);
+            }}
+            className={
+              lifetimeBirthYear
+                ? "ui-btn inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-semibold bg-cyan-500/20 border border-cyan-400/40 text-cyan-200 cursor-pointer"
+                : "ui-btn inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-medium bg-[#080E1E] border border-slate-800 text-slate-200 hover:border-cyan-400/40 hover:text-cyan-200 cursor-pointer"
+            }
+          >
+            <span>
+              {lifetimeBirthYear
+                ? `Your lifetime (${lifetimeBirthYear})`
+                : "Your lifetime"}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              markFirstInteraction("guess_open");
+              setGuessOpen(true);
+            }}
+            className="ui-btn inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-semibold bg-amber-500/15 border border-amber-400/35 text-amber-200 hover:bg-amber-500/25 cursor-pointer"
+          >
+            <span>Guess the curve</span>
+          </button>
+
+          {onSurpriseMe && (
+            <button
+              type="button"
+              onClick={() => {
+                skipIntro();
+                markFirstInteraction("surprise_me");
+                onSurpriseMe();
+              }}
+              className="ui-btn lg:hidden inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-semibold bg-indigo-500/15 border border-indigo-400/35 text-indigo-200 cursor-pointer"
+            >
+              <span>🎲 Surprise me</span>
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Deterministic "Try comparing with..." Discovery Pill */}
       {nextSuggestion && activeTrends.length > 0 && activeTrends.length < 4 && (
@@ -2114,6 +2433,24 @@ export function LogChartSVG({
         trends={allTrends}
         preRenderedPortraitBlob={preRenderedPortrait?.blob ?? null}
         preRenderedPortraitUrl={preRenderedPortrait?.url ?? null}
+      />
+
+      <LifetimeModal
+        open={lifetimeOpen}
+        onClose={() => setLifetimeOpen(false)}
+        story={currentStory}
+        activeTrends={activeTrends}
+        allTrends={allTrends}
+        birthYear={lifetimeBirthYear}
+        onApplyBirthYear={(yr) => setLifetimeBirthYear(yr)}
+      />
+
+      <GuessCurveGame
+        open={guessOpen}
+        onClose={() => setGuessOpen(false)}
+        story={currentStory}
+        primaryTrend={activeTrends[0] ?? null}
+        allTrends={allTrends}
       />
 
       <ShareModal

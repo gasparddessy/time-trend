@@ -28,6 +28,7 @@ import {
   listRankedCombos,
   recordComboEvent,
 } from "./server/comboStats";
+import { maybeGenerateAutoStoryForCombo } from "./server/autoStoryTrigger";
 import type { TrendStatus } from "./src/types/trend";
 import type { ComputedStoryFacts } from "./src/utils/autoFit";
 
@@ -351,6 +352,18 @@ function logscaleApiPlugin(mode: string): Plugin {
           storyId,
           ip: getClientIp(req),
         });
+        if (result.persisted && result.comboKey) {
+          const env = loadEnv(mode, process.cwd(), "");
+          void maybeGenerateAutoStoryForCombo({
+            supabase: cfg.supabase,
+            geminiApiKey: cfg.geminiApiKey,
+            geminiModel:
+              env.GEMINI_STORY_MODEL ||
+              process.env.GEMINI_STORY_MODEL ||
+              "gemini-2.5-flash-lite",
+            comboKey: result.comboKey,
+          });
+        }
         sendJson(res, result.ok ? 200 : 429, result);
       } catch (err) {
         sendJson(res, 400, {

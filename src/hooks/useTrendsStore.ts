@@ -151,6 +151,9 @@ export function useTrendsStore() {
   const [showCredit, setShowCredit] = useState<boolean>(
     () => initialUrlRef.current?.showCredit ?? true
   );
+  const [remixedFrom, setRemixedFrom] = useState<string | undefined>(
+    () => initialUrlRef.current?.remixedFrom
+  );
   const [isAutoFit, setIsAutoFit] = useState<boolean>(true);
   const [hasUserNavigated, setHasUserNavigated] = useState<boolean>(() =>
     Boolean(initialUrlRef.current)
@@ -235,6 +238,7 @@ export function useTrendsStore() {
         customHeadline,
         theme,
         showCredit,
+        remixedFrom,
       }),
     [
       activeTrends,
@@ -249,6 +253,7 @@ export function useTrendsStore() {
       customHeadline,
       theme,
       showCredit,
+      remixedFrom,
     ]
   );
 
@@ -454,9 +459,61 @@ export function useTrendsStore() {
     setYOffsets({ ...(story.yOffsets ?? {}) });
     setCustomHook(story.presetId ? null : story.hook);
     setCustomHeadline(story.presetId ? null : story.headline);
+    setRemixedFrom(story.remixedFrom);
     if (story.theme) setTheme(story.theme);
     setIsAutoFit(true);
   }, []);
+
+  const startRemix = useCallback((sourceId: string) => {
+    setHasUserNavigated(true);
+    setRemixedFrom(sourceId);
+    trackEvent("remix_clicked", { storyId: sourceId });
+  }, []);
+
+  const surpriseMe = useCallback(() => {
+    const surprisePairs: ReadonlyArray<[string, string]> = [
+      ["travel_speed", "farthest_reach"],
+      ["stored_information", "global_population"],
+      ["weapon_range", "travel_speed"],
+      ["global_gdp", "artificial_light"],
+      ["livestock_population", "global_energy"],
+      ["weapon_power", "farthest_reach"],
+      ["stored_information", "global_energy"],
+    ];
+    const currentKey = activeTrends
+      .map((t) => t.id)
+      .sort()
+      .join("+");
+    const candidates = surprisePairs.filter(
+      (pair) => [...pair].sort().join("+") !== currentKey
+    );
+    const chosen =
+      candidates[Math.floor(Math.random() * candidates.length)] ??
+      surprisePairs[0];
+    const chosenSet = new Set<string>(chosen);
+    const nextTrends = trends.map((t) => ({
+      ...t,
+      active: chosenSet.has(t.id),
+    }));
+    const nextActive = nextTrends.filter((t) => t.active);
+    if (nextActive.length === 0) return;
+
+    setHasUserNavigated(true);
+    setCustomHook(null);
+    setCustomHeadline(null);
+    setRemixedFrom(undefined);
+    setTrends(nextTrends);
+
+    const fit = autoFit(nextActive, "workspace");
+    setTimeWindow(fit.timeWindow);
+    setP(fit.p);
+    setYMode(fit.yMode);
+    setPinnedTrendIds(fit.pinnedTrendIds);
+    setYOffsets(fit.yOffsets);
+    setYRatio(1.0);
+    setIsAutoFit(true);
+    trackEvent("surprise_me_clicked", { pair: chosen.join("+") });
+  }, [activeTrends, trends]);
 
   const resetView = useCallback(() => {
     setHasUserNavigated(true);
@@ -474,6 +531,7 @@ export function useTrendsStore() {
     setYOffsets({});
     setCustomHook(null);
     setCustomHeadline(null);
+    setRemixedFrom(undefined);
     setTheme("dark");
     setShowCredit(true);
     setIsAutoFit(true);
@@ -489,6 +547,9 @@ export function useTrendsStore() {
     isAutoFit,
     applyAutoFit,
     compareWithTrend,
+    startRemix,
+    surpriseMe,
+    remixedFrom,
     yMode,
     setYMode: (m: AxisMode) => {
       setHasUserNavigated(true);

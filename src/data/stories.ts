@@ -372,6 +372,7 @@ export function buildActiveStory(params: {
   pinnedCallouts?: string[];
   theme?: StoryTheme;
   showCredit?: boolean;
+  remixedFrom?: string;
 }): Story {
   const {
     activeTrends,
@@ -387,12 +388,14 @@ export function buildActiveStory(params: {
     pinnedCallouts,
     theme = "dark",
     showCredit = true,
+    remixedFrom,
   } = params;
 
   const trendIds = activeTrends.map((t) => t.id);
   const hasOverrides =
     Boolean(customHook) ||
     Boolean(customHeadline) ||
+    Boolean(remixedFrom) ||
     Object.values(yOffsets).some((v) => v !== 0) ||
     Math.abs(yRatio - 1.0) > 0.02 ||
     (matchedStory ? Math.abs(p - matchedStory.p) > 0.02 : false);
@@ -426,5 +429,6 @@ export function buildActiveStory(params: {
     theme,
     showCredit,
     source: matchedStory ? "human" : "template",
+    remixedFrom,
   };
 }

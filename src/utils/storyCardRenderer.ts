@@ -1,6 +1,7 @@
-import { getTimeWindow } from "../data/builtinTrends";
+import { getTimeWindow, yearsSinceYear } from "../data/builtinTrends";
 import type {
   ChartLayout,
+  GuessCardOverlay,
   RenderedPoint,
   ShareFormat,
   SharePlatform,
@@ -334,6 +335,10 @@ export interface RenderStoryCardOptions {
   platform?: SharePlatform;
   morphT?: number; // 1 = log (default), 0 = linear (for Phase 6 reveal video!)
   overrideCaption?: string | null;
+  /** Optional Phase 8 lifetime highlight band (e.g. 1990 -> Present) */
+  lifetimeBirthYear?: number | null;
+  /** Optional Phase 8 "Guess the curve" drawn prediction overlay */
+  guessOverlay?: GuessCardOverlay | null;
 }
 
 /**
@@ -352,6 +357,8 @@ export function drawStoryCardOnCanvas(
     platform = "x",
     morphT = 1,
     overrideCaption,
+    lifetimeBirthYear = null,
+    guessOverlay = null,
   } = opts;
   const spec = SHARE_FORMAT_SPECS[format];
   const W = spec.width;
@@ -638,6 +645,40 @@ export function drawStoryCardOnCanvas(
         bandW < 180 ? plotRight : ox + x100 + bandW / 2,
         plotTop - 12
       );
+
+      // Optional Phase 8 "Your lifetime" shaded band
+      if (lifetimeBirthYear && lifetimeBirthYear >= 1900) {
+        const lifeYbp = yearsSinceYear(lifetimeBirthYear);
+        const rawLifeX = xScale(lifeYbp, story.p, layout, maxYbp);
+        const lifeX = Math.max(layout.padLeft, rawLifeX);
+        const lifeW = Math.max(12, xPres - lifeX);
+
+        const lifeGrad = ctx.createLinearGradient(0, plotTop, 0, plotBottom);
+        lifeGrad.addColorStop(0, "rgba(56, 189, 248, 0.24)");
+        lifeGrad.addColorStop(1, "rgba(56, 189, 248, 0.05)");
+        drawRoundedRect(ctx, ox + lifeX, plotTop, lifeW, plotH, 6);
+        ctx.fillStyle = lifeGrad;
+        ctx.fill();
+
+        ctx.save();
+        ctx.strokeStyle = "#38BDF8";
+        ctx.lineWidth = 2.2;
+        ctx.setLineDash([7, 4]);
+        ctx.beginPath();
+        ctx.moveTo(ox + lifeX, plotTop);
+        ctx.lineTo(ox + lifeX, plotBottom);
+        ctx.stroke();
+        ctx.restore();
+
+        ctx.textAlign = lifeW < 150 ? "right" : "center";
+        ctx.fillStyle = "#38BDF8";
+        ctx.font = `700 ${isWide ? 13 : 16}px ${SANS}`;
+        ctx.fillText(
+          `Your lifetime (${lifetimeBirthYear}–Present)`,
+          lifeW < 150 ? plotRight - 8 : ox + lifeX + lifeW / 2,
+          plotTop + (isWide ? 22 : 28)
+        );
+      }
       ctx.restore();
     }
 
@@ -887,6 +928,41 @@ export function drawStoryCardOnCanvas(
           trend.color,
           palette.markerCore
         );
+      }
+    }
+
+    // Optional Phase 8 "Guess the curve" prediction dashed line vs. true curve
+    if (guessOverlay && guessOverlay.guessPoints.length >= 2) {
+      const yFn = scales.yMapByTrend.get(guessOverlay.trendId);
+      if (yFn) {
+        ctx.save();
+        ctx.strokeStyle = "#FBBF24";
+        ctx.lineWidth = isWide ? 4 : 5;
+        ctx.setLineDash([12, 8]);
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        ctx.beginPath();
+        guessOverlay.guessPoints.forEach((gpt, idx) => {
+          const gx = ox + xScale(gpt.yearsBeforePresent, story.p, layout, maxYbp);
+          const gy = oy + yFn(gpt.value);
+          if (idx === 0) ctx.moveTo(gx, gy);
+          else ctx.lineTo(gx, gy);
+        });
+        ctx.stroke();
+
+        const lastG = guessOverlay.guessPoints[guessOverlay.guessPoints.length - 1];
+        const endGx = ox + xScale(lastG.yearsBeforePresent, story.p, layout, maxYbp);
+        const endGy = oy + yFn(lastG.value);
+        ctx.setLineDash([]);
+        ctx.fillStyle = "#FBBF24";
+        ctx.beginPath();
+        ctx.arc(endGx, endGy, 7, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.font = `700 ${isWide ? 14 : 18}px ${SANS}`;
+        ctx.textAlign = "right";
+        ctx.fillText("My guess", endGx - 14, Math.max(plotTop + 24, endGy - 10));
+        ctx.restore();
       }
     }
     ctx.restore();
@@ -1226,16 +1302,21 @@ export function drawStoryCardOnCanvas(
       ctx.font = `600 15px ${MONO}`;
       ctx.fillText(creditText, contentX + contentW, ly);
     } else {
-      // Frame line + credit stacked cleanly on Portrait / Square / Story
+      // Frame line + optional Remix credit + author credit stacked cleanly on Portrait / Square / Story
       const shiftedNote = Object.values(story.yOffsets).some((v) => v !== 0)
         ? " (curves vertically aligned)"
+        : "";
+      const remixNote = story.remixedFrom
+        ? `remixed from ${APP_DISPLAY_DOMAIN}/s/${story.remixedFrom}`
         : "";
       ctx.textAlign = "left";
       ctx.fillStyle = palette.textMuted;
       ctx.font = `500 ${isStory916 ? 21 : 18}px ${SANS}`;
       const frameLines = wrapTextLines(
         ctx,
-        `${story.frameLine}${shiftedNote}`,
+        remixNote
+          ? `${remixNote} · ${story.frameLine}${shiftedNote}`
+          : `${story.frameLine}${shiftedNote}`,
         contentW,
         2
       );

@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { maybeGenerateAutoStoryForCombo } from "../server/autoStoryTrigger.js";
 import {
   isValidComboEvent,
   recordComboEvent,
@@ -93,6 +94,16 @@ export default async function handler(
       res.statusCode = 429;
       res.end(JSON.stringify({ ok: false, error: "Too many events." }));
       return;
+    }
+
+    // Fire-and-forget auto-story check when combination crosses interest threshold >= 30
+    if (result.persisted && result.comboKey) {
+      void maybeGenerateAutoStoryForCombo({
+        supabase: supabaseCfg,
+        geminiApiKey: process.env.GEMINI_API_KEY || "",
+        geminiModel: process.env.GEMINI_STORY_MODEL || "gemini-2.5-flash-lite",
+        comboKey: result.comboKey,
+      });
     }
 
     res.statusCode = 200;
