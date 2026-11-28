@@ -24,6 +24,7 @@ import {
   xScale,
 } from "../utils/scales";
 import { MarkerIcon, PlotSvgMarker } from "./MarkerIcon";
+import { ShareModal } from "./ShareModal";
 
 interface LogChartSVGProps {
   activeTrends: Trend[];
@@ -88,6 +89,7 @@ export function LogChartSVG({
   });
   const [exportOpen, setExportOpen] = useState(false);
   const [ratioOpen, setRatioOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
   const [statusToast, setStatusToast] = useState<string | null>(null);
 
   useEffect(() => {
@@ -478,6 +480,38 @@ export function LogChartSVG({
               )}
             </div>
           )}
+
+          {/* Share Button */}
+          <button
+            type="button"
+            disabled={activeTrends.length === 0}
+            onClick={() => {
+              setExportOpen(false);
+              setRatioOpen(false);
+              setShareOpen(true);
+            }}
+            className="ui-btn inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-semibold bg-slate-900 text-white hover:bg-slate-800 disabled:opacity-40 cursor-pointer whitespace-nowrap shadow-xs"
+            title="Share graph image and draft post to X, LinkedIn, or Instagram"
+          >
+            <svg
+              width="12"
+              height="12"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <circle cx="18" cy="5" r="3" />
+              <circle cx="6" cy="12" r="3" />
+              <circle cx="18" cy="19" r="3" />
+              <line x1="8.59" y1="13.51" x2="15.42" y2="17.49" />
+              <line x1="15.41" y1="6.51" x2="8.59" y2="10.49" />
+            </svg>
+            <span>Share</span>
+          </button>
 
           {/* Export Menu */}
           <div ref={exportMenuRef} className="relative">
@@ -1125,6 +1159,17 @@ export function LogChartSVG({
           Hover or use <span className="font-mono-num text-slate-500">← / →</span> to inspect
         </span>
       </div>
+
+      <ShareModal
+        open={shareOpen}
+        onClose={() => setShareOpen(false)}
+        svgEl={svgRef.current}
+        activeTrends={activeTrends}
+        heading={chartHeading}
+        subheading={chartSubheading}
+        yMode={yMode}
+        windowLabel={windowLabel}
+      />
     </div>
   );
 }

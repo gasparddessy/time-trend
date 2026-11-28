@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { BUILTIN_TRENDS, yearsSinceYear } from "../data/builtinTrends";
 import { SlidingWindowRateLimiter } from "../../server/rateLimiter";
-import { buildTrendsCsv, buildTrendsJson } from "./exporters";
+import {
+  APP_PUBLIC_URL,
+  buildShareDraftText,
+  buildTrendsCsv,
+  buildTrendsJson,
+} from "./exporters";
 import {
   computeEndpointBadges,
   computeLayout,
@@ -168,6 +173,33 @@ describe("Formatters, sanitization, export & rate limiting", () => {
     const json = buildTrendsJson([BUILTIN_TRENDS[0]]);
     expect(json).toContain("logscale_trends_v1");
     expect(json).toContain("Weapon Power");
+  });
+
+  it("builds concise share draft posts for X, LinkedIn, and Instagram including the app URL", () => {
+    const active = [BUILTIN_TRENDS[0], BUILTIN_TRENDS[1]];
+    const xPost = buildShareDraftText({
+      platform: "x",
+      activeTrends: active,
+      windowLabel: "2M ya → Present",
+    });
+    expect(xPost.length).toBeLessThanOrEqual(280);
+    expect(xPost).toContain(APP_PUBLIC_URL);
+    expect(xPost).toContain("Weapon Power");
+
+    const liPost = buildShareDraftText({
+      platform: "linkedin",
+      activeTrends: active,
+      windowLabel: "2M ya → Present",
+    });
+    expect(liPost).toContain(APP_PUBLIC_URL);
+
+    const igPost = buildShareDraftText({
+      platform: "instagram",
+      activeTrends: active,
+      windowLabel: "2M ya → Present",
+    });
+    expect(igPost).toContain("time-trend.vercel.app");
+    expect(igPost).toContain("#HumanityCurve");
   });
 
   it("detects duplicate datasets semantically without false-positives on distinct metrics", () => {

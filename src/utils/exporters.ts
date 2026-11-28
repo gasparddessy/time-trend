@@ -1,4 +1,11 @@
-import type { RawTrendInput, Trend } from "../types/trend";
+import type { AxisMode, RawTrendInput, Trend } from "../types/trend";
+import { formatValueHuman } from "./formatters";
+
+export const APP_PUBLIC_URL = "https://time-trend.vercel.app";
+export const APP_DISPLAY_DOMAIN = "time-trend.vercel.app";
+
+export type SharePlatform = "x" | "linkedin" | "instagram";
+export type ShareAspect = "landscape" | "square";
 
 function escapeCsvCell(value: string | number): string {
   const str = String(value);
@@ -207,6 +214,265 @@ export async function exportChartAsPng(
     });
 
     triggerDownload(pngBlob, filename, "image/png");
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+export function buildShareDraftText(params: {
+  platform: SharePlatform;
+  activeTrends: Trend[];
+  windowLabel: string;
+}): string {
+  const { platform, activeTrends, windowLabel } = params;
+
+  const summaryItems = activeTrends.slice(0, 3).map((t) => {
+    const first = Math.max(1e-12, t.points[0].value);
+    const lastPt = t.points[t.points.length - 1];
+    const oom = Math.log10(Math.max(1e-12, lastPt.value) / first);
+    const gainStr = `${oom >= 0 ? "+" : ""}${oom.toFixed(1)} OoM`;
+    return `${t.name} (${gainStr} → ${formatValueHuman(lastPt.value, t.shortUnit)})`;
+  });
+
+  const headline =
+    summaryItems.length > 0
+      ? summaryItems.join(" vs. ")
+      : "2 million years of human progress on one log scale";
+
+  if (platform === "x") {
+    const base = `Comparing ${headline} across ${windowLabel} on Humanity Curve 📈\n\nExplore or plot your own trend: ${APP_PUBLIC_URL}`;
+    if (base.length <= 275) return base;
+    const names = activeTrends
+      .slice(0, 3)
+      .map((t) => t.name)
+      .join(" vs. ");
+    return `Comparing ${names} across ${windowLabel} on a 1:1 log scale 📈\n\nExplore or plot your own trend on Humanity Curve: ${APP_PUBLIC_URL}`;
+  }
+
+  if (platform === "linkedin") {
+    return `Visualizing ${headline} across ${windowLabel} using 1:1 locked orders-of-magnitude scales.\n\nLinear charts flatten 99.9% of human history—viewing deep time on a log scale makes the inflection points unmistakable.\n\nTry Humanity Curve or ask the AI researcher to plot any dataset: ${APP_PUBLIC_URL}`;
+  }
+
+  return `2 million years of human progress on one log scale 📈\n\nPlotted: ${headline} (${windowLabel})\n\nTry it live at ${APP_DISPLAY_DOMAIN}\n\n#HumanityCurve #DataViz #History #Technology #Exponential`;
+}
+
+function drawRoundedRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number
+) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  ctx.lineTo(x + r, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+  ctx.lineTo(x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+}
+
+/**
+ * Generates a branded social-ready PNG share card featuring the live SVG chart,
+ * dataset title, legend summary, and Humanity Curve URL baked into the footer.
+ */
+export async function generateBrandedShareCardBlob(params: {
+  svgEl: SVGSVGElement;
+  activeTrends: Trend[];
+  heading: string;
+  subheading: string;
+  aspect: ShareAspect;
+  yMode: AxisMode;
+}): Promise<Blob> {
+  const { svgEl, activeTrends, heading, subheading, aspect } = params;
+  const { svgString, width: svgW, height: svgH } = serializeSvgElement(svgEl);
+
+  const cardW = aspect === "square" ? 1080 : 1200;
+  const cardH = aspect === "square" ? 1080 : 675;
+
+  const svgBlob = new Blob([svgString], {
+    type: "image/svg+xml;charset=utf-8",
+  });
+  const url = URL.createObjectURL(svgBlob);
+
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const image = new Image();
+      image.onload = () => resolve(image);
+      image.onerror = () => reject(new Error("Failed to rasterize chart SVG."));
+      image.src = url;
+    });
+
+    const canvas = document.createElement("canvas");
+    canvas.width = cardW;
+    canvas.height = cardH;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("Canvas 2D context unavailable.");
+
+    // Outer subtle gradient canvas
+    const bgGrad = ctx.createLinearGradient(0, 0, cardW, cardH);
+    bgGrad.addColorStop(0, "#f1f5f9");
+    bgGrad.addColorStop(1, "#e2e8f0");
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, 0, cardW, cardH);
+
+    // Inner white card
+    const pad = aspect === "square" ? 30 : 18;
+    const innerX = pad;
+    const innerY = pad;
+    const innerW = cardW - pad * 2;
+    const innerH = cardH - pad * 2;
+
+    ctx.save();
+    ctx.shadowColor = "rgba(15, 23, 42, 0.08)";
+    ctx.shadowBlur = 24;
+    ctx.shadowOffsetY = 8;
+    drawRoundedRect(ctx, innerX, innerY, innerW, innerH, 20);
+    ctx.fillStyle = "#ffffff";
+    ctx.fill();
+    ctx.restore();
+
+    drawRoundedRect(ctx, innerX, innerY, innerW, innerH, 20);
+    ctx.strokeStyle = "#e2e8f0";
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // Header bar inside card
+    const headerX = innerX + 28;
+    const headerY = innerY + (aspect === "square" ? 26 : 18);
+
+    // Brand badge icon
+    drawRoundedRect(ctx, headerX, headerY, 38, 38, 10);
+    ctx.fillStyle = "#0f172a";
+    ctx.fill();
+    ctx.strokeStyle = "#60a5fa";
+    ctx.lineWidth = 2.6;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(headerX + 9, headerY + 27);
+    ctx.bezierCurveTo(
+      headerX + 17,
+      headerY + 27,
+      headerX + 23,
+      headerY + 23,
+      headerX + 29,
+      headerY + 10
+    );
+    ctx.stroke();
+    ctx.fillStyle = "#60a5fa";
+    ctx.beginPath();
+    ctx.arc(headerX + 29, headerY + 10, 3, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Heading & Subheading
+    ctx.fillStyle = "#0f172a";
+    ctx.font = "700 21px Inter, -apple-system, BlinkMacSystemFont, sans-serif";
+    const maxTitleW = innerW - 250;
+    const clippedHeading =
+      heading.length > 48 ? `${heading.slice(0, 47)}…` : heading;
+    ctx.fillText(clippedHeading, headerX + 50, headerY + 18, maxTitleW);
+
+    ctx.fillStyle = "#64748b";
+    ctx.font = "500 13px Inter, -apple-system, BlinkMacSystemFont, sans-serif";
+    ctx.fillText(subheading, headerX + 50, headerY + 37, maxTitleW);
+
+    // Top-right Brand Name Pill
+    const brandText = "Humanity Curve";
+    ctx.font = "600 13px Inter, -apple-system, BlinkMacSystemFont, sans-serif";
+    const brandW = ctx.measureText(brandText).width + 24;
+    const brandX = innerX + innerW - 28 - brandW;
+    drawRoundedRect(ctx, brandX, headerY + 5, brandW, 28, 14);
+    ctx.fillStyle = "#f1f5f9";
+    ctx.fill();
+    ctx.fillStyle = "#0f172a";
+    ctx.fillText(brandText, brandX + 12, headerY + 23);
+
+    // Chart area
+    const chartTop = headerY + (aspect === "square" ? 54 : 46);
+    const footerH = aspect === "square" ? 108 : 54;
+    const availW = innerW - 32;
+    const availH = innerY + innerH - footerH - chartTop - 4;
+
+    const scale = Math.min(availW / svgW, availH / svgH);
+    const drawW = svgW * scale;
+    const drawH = svgH * scale;
+    const drawX = innerX + (innerW - drawW) / 2;
+    const drawY = chartTop + (availH - drawH) / 2;
+
+    ctx.drawImage(img, drawX, drawY, drawW, drawH);
+
+    // Footer divider
+    const footerY = innerY + innerH - footerH;
+    ctx.strokeStyle = "#f1f5f9";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(innerX + 24, footerY);
+    ctx.lineTo(innerX + innerW - 24, footerY);
+    ctx.stroke();
+
+    // Legend summary (left side of footer)
+    let legX = innerX + 28;
+    const legY = footerY + 32;
+    ctx.font = "600 13px Inter, -apple-system, BlinkMacSystemFont, sans-serif";
+
+    for (const t of activeTrends.slice(0, 3)) {
+      const first = Math.max(1e-12, t.points[0].value);
+      const last = Math.max(1e-12, t.points[t.points.length - 1].value);
+      const oom = Math.log10(last / first);
+      const label = `${t.name} (${oom >= 0 ? "+" : ""}${oom.toFixed(1)} OoM)`;
+      const textW = ctx.measureText(label).width;
+      const maxLegRight =
+        aspect === "landscape"
+          ? innerX + innerW - 250
+          : innerX + innerW - 32;
+      if (legX + textW + 20 > maxLegRight) {
+        break;
+      }
+
+      ctx.fillStyle = t.color;
+      ctx.beginPath();
+      ctx.arc(legX + 5, legY - 4, 5, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = "#334155";
+      ctx.fillText(label, legX + 16, legY);
+      legX += textW + 32;
+    }
+
+    // URL pill on bottom-right (and centered cleanly on square)
+    const urlText = APP_DISPLAY_DOMAIN;
+    ctx.font = "600 14px 'JetBrains Mono', ui-monospace, Menlo, monospace";
+    const urlW = ctx.measureText(urlText).width + 28;
+    const urlPillY = aspect === "square" ? footerY + 60 : footerY + 11;
+    const urlPillX = innerX + innerW - 28 - urlW;
+
+    drawRoundedRect(ctx, urlPillX, urlPillY, urlW, 32, 16);
+    ctx.fillStyle = "#0f172a";
+    ctx.fill();
+    ctx.fillStyle = "#ffffff";
+    ctx.fillText(urlText, urlPillX + 14, urlPillY + 21);
+
+    if (aspect === "square") {
+      ctx.fillStyle = "#64748b";
+      ctx.font = "500 13.5px Inter, -apple-system, BlinkMacSystemFont, sans-serif";
+      ctx.fillText(
+        "2 million years of human progress, on one log scale",
+        innerX + 32,
+        urlPillY + 21
+      );
+    }
+
+    return await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob(
+        (b) => (b ? resolve(b) : reject(new Error("PNG encoding failed."))),
+        "image/png"
+      );
+    });
   } finally {
     URL.revokeObjectURL(url);
   }
