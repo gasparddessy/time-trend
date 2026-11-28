@@ -18,6 +18,11 @@ import {
   markCarouselSessionInteracted,
 } from "../utils/carouselSession";
 import { getClientDeviceId } from "../utils/deviceId";
+import {
+  formatReactionSummaryLine,
+  getVoteToTakePrompt,
+  shouldShowReactionPercentages,
+} from "../utils/voteDisplay";
 import { recordComboClientEvent } from "../utils/comboTracker";
 import { computeEraBands } from "../utils/eraBands";
 import {
@@ -958,14 +963,19 @@ export function LogChartSVG({
     worryPct: number;
   }>({ hope: 0, worry: 0, total: 0, hopePct: 50, worryPct: 50 });
   const [userReaction, setUserReaction] = useState<"hope" | "worry" | null>(null);
+  const [takesLoaded, setTakesLoaded] = useState(false);
   const [takeModalOpen, setTakeModalOpen] = useState(false);
   const [takeModalMode, setTakeModalMode] = useState<"take" | "improve">("take");
+  const [takeInitialStance, setTakeInitialStance] = useState<
+    "optimistic" | "worried" | "contrarian" | "neutral"
+  >("neutral");
   const [shareTargetTake, setShareTargetTake] = useState<UiCommunityTake | null>(null);
   const [likedTakeIds, setLikedTakeIds] = useState<Set<string>>(new Set());
 
   useEffect(() => {
     if (isEmbed || isClassroom) return;
     let cancelled = false;
+    setTakesLoaded(false);
     try {
       const saved = window.localStorage.getItem(`hc_react_${currentStory.id}`);
       setUserReaction(saved === "hope" || saved === "worry" ? saved : null);
@@ -979,7 +989,10 @@ export function LogChartSVG({
         setCardTakes(Array.isArray(data.takes) ? data.takes : []);
         if (data.reactions) setReactionSummary(data.reactions);
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setTakesLoaded(true);
+      });
     return () => {
       cancelled = true;
     };
@@ -2019,7 +2032,13 @@ export function LogChartSVG({
                     : "border-[var(--hc-rule)] bg-[var(--hc-surface)] text-[var(--hc-text)] hover:border-[var(--hc-text)]"
                 }`}
               >
-                {userReaction ? `Hope · ${reactionSummary.hopePct}%` : "Hope"}
+                {takesLoaded &&
+                userReaction &&
+                shouldShowReactionPercentages(reactionSummary.total)
+                  ? `Hope · ${reactionSummary.hopePct}%`
+                  : userReaction === "hope"
+                    ? "Hope ✓"
+                    : "Hope"}
               </button>
               <button
                 type="button"
@@ -2031,15 +2050,45 @@ export function LogChartSVG({
                     : "border-[var(--hc-rule)] bg-[var(--hc-surface)] text-[var(--hc-text)] hover:border-[var(--hc-text)]"
                 }`}
               >
-                {userReaction ? `Worry · ${reactionSummary.worryPct}%` : "Worry"}
+                {takesLoaded &&
+                userReaction &&
+                shouldShowReactionPercentages(reactionSummary.total)
+                  ? `Worry · ${reactionSummary.worryPct}%`
+                  : userReaction === "worry"
+                    ? "Worry ✓"
+                    : "Worry"}
               </button>
             </div>
-            <div className="text-xs text-[var(--hc-text-secondary)]">
-              {userReaction
-                ? `${reactionSummary.hopePct}% hope · ${reactionSummary.worryPct}% worry (${reactionSummary.total} votes) · ${cardTakes.length} ${cardTakes.length === 1 ? "take" : "takes"} on this curve`
-                : cardTakes.length > 0
-                  ? `Answer to see what others think · ${cardTakes.length} ${cardTakes.length === 1 ? "take" : "takes"} on this curve`
-                  : "Answer to see what others think · Be the first to share your take"}
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-[var(--hc-text-secondary)]">
+              <span>
+                {formatReactionSummaryLine({
+                  loaded: takesLoaded,
+                  userReaction,
+                  total: reactionSummary.total,
+                  hopePct: reactionSummary.hopePct,
+                  worryPct: reactionSummary.worryPct,
+                  takesCount: cardTakes.length,
+                })}
+              </span>
+              {userReaction &&
+                (() => {
+                  const prompt = getVoteToTakePrompt(userReaction);
+                  return (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        markFirstInteraction("vote_to_take");
+                        setShareTargetTake(null);
+                        setTakeModalMode("take");
+                        setTakeInitialStance(prompt.stance);
+                        setTakeModalOpen(true);
+                      }}
+                      className="font-semibold text-[var(--hc-accent)] hover:underline cursor-pointer shrink-0"
+                    >
+                      {prompt.label}
+                    </button>
+                  );
+                })()}
             </div>
           </div>
 
@@ -2051,6 +2100,13 @@ export function LogChartSVG({
                 markFirstInteraction("take_open");
                 setShareTargetTake(null);
                 setTakeModalMode("take");
+                setTakeInitialStance(
+                  userReaction === "hope"
+                    ? "optimistic"
+                    : userReaction === "worry"
+                      ? "worried"
+                      : "neutral"
+                );
                 setTakeModalOpen(true);
               }}
               className="ui-btn min-h-[46px] px-4 py-2.5 rounded-xl bg-[var(--hc-accent)] hover:opacity-95 text-white text-[15px] font-semibold inline-flex items-center justify-center cursor-pointer"
@@ -2716,6 +2772,7 @@ export function LogChartSVG({
           <TakeComposerModal
             open={takeModalOpen}
             initialMode={takeModalMode}
+            initialStance={takeInitialStance}
             initialShareTake={shareTargetTake}
             onClose={() => {
               setTakeModalOpen(false);
