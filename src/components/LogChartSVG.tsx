@@ -1,5 +1,10 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { TIME_WINDOWS } from "../data/builtinTrends";
+import {
+  buildPlainHeadline,
+  STORY_PRESETS,
+  type StoryPreset,
+} from "../data/stories";
 import type {
   AxisMode,
   HoverSelection,
@@ -21,12 +26,18 @@ import {
   computeLayout,
   computeXAxisTicks,
   computeYScales,
+  easeInOutCubic,
   findNearestRenderedPoint,
+  lerp,
   xScale,
+  xScaleLinear,
+  yScaleLinear,
 } from "../utils/scales";
 import { MarkerIcon, PlotSvgMarker } from "./MarkerIcon";
 import { ShareModal } from "./ShareModal";
 import { SvgPowerText } from "./SvgPowerText";
+
+const INTRO_SEEN_STORAGE_KEY = "hucurve_intro_seen_v1";
 
 interface LogChartSVGProps {
   activeTrends: Trend[];
@@ -42,16 +53,18 @@ interface LogChartSVGProps {
   onChangeTimeWindow: (win: TimeWindowId) => void;
   maxYbp: number;
   windowLabel: string;
+  activeStory: StoryPreset | null;
+  onSelectStory: (story: StoryPreset) => void;
 }
 
 const Y_MODES: ReadonlyArray<{ id: AxisMode; label: string; title: string }> = [
-  { id: "multi", label: "Absolute", title: "Multi-scale absolute units with selectable left Y-axis rails" },
-  { id: "relative", label: "+OoM", title: "Relative growth in Orders of Magnitude anchored at 0" },
-  { id: "normalized", label: "0–100%", title: "Normalized log span (0–100%) to compare curve shapes" },
+  { id: "multi", label: "Real values", title: "True units on 1:1 fair logarithmic left scales" },
+  { id: "relative", label: "Growth", title: "Shared growth scale anchored at 0 (orders of magnitude)" },
+  { id: "normalized", label: "Shape only", title: "0–100% normalized view to compare curve shapes" },
 ];
 
 const RATIO_PRESETS: ReadonlyArray<{ value: number; label: string }> = [
-  { value: 1.0, label: "1:1 Locked True OoM" },
+  { value: 1.0, label: "Fair scale (1:1 true)" },
   { value: 2.0, label: "2:1 Balanced" },
   { value: 3.2, label: "3.2:1 Fill Height" },
 ];
@@ -76,12 +89,17 @@ export function LogChartSVG({
   onChangeTimeWindow,
   maxYbp,
   windowLabel,
+  activeStory,
+  onSelectStory,
 }: LogChartSVGProps) {
   const wrapperRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const tooltipRef = useRef<HTMLDivElement>(null);
   const exportMenuRef = useRef<HTMLDivElement>(null);
   const ratioMenuRef = useRef<HTMLDivElement>(null);
+  const morphRafRef = useRef<number | null>(null);
+  const introTimerRef = useRef<number | null>(null);
+  const morphTRef = useRef<number>(1);
 
   const [containerWidth, setContainerWidth] = useState<number>(820);
   const [hover, setHover] = useState<HoverSelection | null>(null);
@@ -93,8 +111,123 @@ export function LogChartSVG({
   const [ratioOpen, setRatioOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [adjustOpen, setAdjustOpen] = useState(false);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   const [isCoarsePointer, setIsCoarsePointer] = useState(false);
   const [statusToast, setStatusToast] = useState<string | null>(null);
+
+  // Before/After Normal (linear, morphT=0) <-> Humanity Curve (log, morphT=1)
+  const [viewScale, setViewScale] = useState<"log" | "linear">("log");
+  const [morphT, setMorphT] = useState<number>(1);
+  const [introPhase, setIntroPhase] = useState<
+    "idle" | "linear_hold" | "morphing" | "done_caption"
+  >("idle");
+
+  morphTRef.current = morphT;
+
+  const cancelMorphAnimations = useCallback(() => {
+    if (morphRafRef.current !== null) {
+      cancelAnimationFrame(morphRafRef.current);
+      morphRafRef.current = null;
+    }
+    if (introTimerRef.current !== null) {
+      window.clearTimeout(introTimerRef.current);
+      introTimerRef.current = null;
+    }
+  }, []);
+
+  const markIntroSeen = useCallback(() => {
+    try {
+      window.localStorage.setItem(INTRO_SEEN_STORAGE_KEY, "1");
+    } catch {
+      // Ignore storage errors in private browsing
+    }
+  }, []);
+
+  const animateMorphTo = useCallback(
+    (target: 0 | 1, durationMs: number, onComplete?: () => void) => {
+      cancelMorphAnimations();
+      const prefersReduced =
+        typeof window !== "undefined" &&
+        window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+
+      if (prefersReduced || durationMs <= 0) {
+        setMorphT(target);
+        onComplete?.();
+        return;
+      }
+
+      const startVal = morphTRef.current;
+      const startTs = performance.now();
+
+      const step = (now: number) => {
+        const elapsed = now - startTs;
+        const progress = Math.min(1, elapsed / durationMs);
+        const eased = easeInOutCubic(progress);
+        setMorphT(lerp(startVal, target, eased));
+        if (progress < 1) {
+          morphRafRef.current = requestAnimationFrame(step);
+        } else {
+          morphRafRef.current = null;
+          onComplete?.();
+        }
+      };
+
+      morphRafRef.current = requestAnimationFrame(step);
+    },
+    [cancelMorphAnimations]
+  );
+
+  const skipIntro = useCallback(() => {
+    cancelMorphAnimations();
+    markIntroSeen();
+    setIntroPhase("idle");
+    setViewScale("log");
+    setMorphT(1);
+  }, [cancelMorphAnimations, markIntroSeen]);
+
+  const handleToggleScaleMode = useCallback(
+    (next: "log" | "linear") => {
+      markIntroSeen();
+      setIntroPhase("idle");
+      setViewScale(next);
+      setHover(null);
+      animateMorphTo(next === "log" ? 1 : 0, next === "log" ? 1100 : 850);
+    },
+    [animateMorphTo, markIntroSeen]
+  );
+
+  // First-visit punchy 3.5-4s in-canvas auto-reveal on '/' (skipped on repeat visits & shared links)
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (window.location.search.length > 0) return;
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) return;
+    try {
+      if (window.localStorage.getItem(INTRO_SEEN_STORAGE_KEY)) return;
+    } catch {
+      return;
+    }
+
+    setViewScale("linear");
+    setMorphT(0);
+    morphTRef.current = 0;
+    setIntroPhase("linear_hold");
+
+    introTimerRef.current = window.setTimeout(() => {
+      setIntroPhase("morphing");
+      setViewScale("log");
+      animateMorphTo(1, 1800, () => {
+        setIntroPhase("done_caption");
+        markIntroSeen();
+        introTimerRef.current = window.setTimeout(() => {
+          setIntroPhase("idle");
+        }, 1100);
+      });
+    }, 1350);
+
+    return () => {
+      cancelMorphAnimations();
+    };
+  }, [animateMorphTo, cancelMorphAnimations, markIntroSeen]);
 
   useEffect(() => {
     if (typeof window === "undefined" || !window.matchMedia) return;
@@ -189,14 +322,26 @@ export function LogChartSVG({
     const visiblePts: RenderedPoint[] = [];
     const paths = activeTrends.map((trend) => {
       const yFn = scales.yMapByTrend.get(trend.id);
-      const pts: RenderedPoint[] = trend.points.map((pt, pointIndex) => ({
-        x: xScale(pt.yearsBeforePresent, p, layout, maxYbp),
-        y: yFn ? yFn(pt.value) : plotBottom,
-        trend,
-        pt,
-        trendId: trend.id,
-        pointIndex,
-      }));
+      const pts: RenderedPoint[] = trend.points.map((pt, pointIndex) => {
+        const logX = xScale(pt.yearsBeforePresent, p, layout, maxYbp);
+        const logY = yFn ? yFn(pt.value) : plotBottom;
+        const x =
+          morphT >= 0.999
+            ? logX
+            : lerp(xScaleLinear(pt.yearsBeforePresent, layout, maxYbp), logX, morphT);
+        const y =
+          morphT >= 0.999
+            ? logY
+            : lerp(yScaleLinear(pt.value, trend, layout), logY, morphT);
+        return {
+          x,
+          y,
+          trend,
+          pt,
+          trendId: trend.id,
+          pointIndex,
+        };
+      });
       for (const rp of pts) {
         if (rp.pt.yearsBeforePresent <= maxYbp * 1.001) {
           visiblePts.push(rp);
@@ -210,7 +355,7 @@ export function LogChartSVG({
 
     visiblePts.sort((a, b) => a.x - b.x || a.y - b.y);
     return { seriesPaths: paths, renderedPoints: visiblePts };
-  }, [activeTrends, layout, maxYbp, p, plotBottom, scales.yMapByTrend]);
+  }, [activeTrends, layout, maxYbp, morphT, p, plotBottom, scales.yMapByTrend]);
 
   const chartCallouts = useMemo(
     () => computeChartCallouts(seriesPaths, layout, maxYbp, isMobile),
@@ -290,26 +435,25 @@ export function LogChartSVG({
   const xPres = xScale(1, p, layout, maxYbp);
   const bandW = Math.max(12, xPres - x100);
 
-  let chartHeading = "Select a Dataset to Explore";
+  const chartHeading = buildPlainHeadline(activeTrends, activeStory);
   let chartSubheading =
-    "Toggle any dataset above or ask the AI Researcher to plot a new one";
+    "Pick a story above or search any dataset to plot it live";
 
   if (activeTrends.length > 0) {
-    chartHeading =
-      activeTrends.length <= 2
-        ? activeTrends.map((t) => t.name).join(" vs. ")
-        : `Comparing ${activeTrends.length} Logarithmic Datasets`;
-
-    if (yMode === "multi") {
+    if (viewScale === "linear" && morphT < 0.5) {
+      chartSubheading = `Normal linear chart · ${windowLabel} (most of history collapses flat)`;
+    } else if (activeStory) {
+      chartSubheading = activeStory.subheading;
+    } else if (yMode === "multi") {
       const ratioDesc =
         Math.abs(yRatio - 1.0) < 0.02
-          ? "1:1 Locked True OoM"
-          : `Secondary ${yRatio.toFixed(2)}×`;
-      chartSubheading = `${scales.leftRails.length} pinned left scale${scales.leftRails.length === 1 ? "" : "s"} (${ratioDesc}) · ${windowLabel}`;
+          ? "Fair 1:1 log scale"
+          : `Adjusted ${yRatio.toFixed(2)}× scale`;
+      chartSubheading = `${ratioDesc} · ${windowLabel}`;
     } else if (yMode === "relative") {
-      chartSubheading = `Shared +Orders of Magnitude (anchored at 0) · ${windowLabel}`;
+      chartSubheading = `Shared growth scale (anchored at 0) · ${windowLabel}`;
     } else {
-      chartSubheading = `Normalized 0–100% shape comparison · ${windowLabel}`;
+      chartSubheading = `Shape-only comparison (0–100%) · ${windowLabel}`;
     }
   }
 
@@ -402,11 +546,83 @@ export function LogChartSVG({
   };
 
   const ratioShortLabel =
-    Math.abs(yRatio - 1.0) < 0.02 ? "1:1 Locked" : `${yRatio.toFixed(2)}×`;
+    Math.abs(yRatio - 1.0) < 0.02 ? "Fair scale" : `${yRatio.toFixed(2)}×`;
+
+  const logChromeOpacity = Math.max(0, Math.min(1, (morphT - 0.5) / 0.5));
+  const linearChromeOpacity = Math.max(0, Math.min(1, (0.45 - morphT) / 0.45));
+  const isAnimatingMorph = morphT > 0.001 && morphT < 0.999;
 
   return (
     <div className="bg-[#0F172A] rounded-2xl border border-slate-800/90 shadow-lg p-3 sm:p-5">
-      {/* Unified Chart Card Header: Wrapping Title + Desktop Controls / Mobile Adjust + Share */}
+      {/* Compact Story Presets + Normal/Log Before-After Toggle Row */}
+      <div className="flex items-center justify-between gap-2 mb-2.5 pb-2.5 border-b border-slate-800/80">
+        <div
+          className="flex items-center gap-1.5 overflow-x-auto no-scrollbar min-w-0"
+          role="group"
+          aria-label="Curated historical stories"
+        >
+          <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 shrink-0 hidden sm:inline mr-0.5">
+            Stories
+          </span>
+          {STORY_PRESETS.map((story) => {
+            const isActive = activeStory?.id === story.id;
+            return (
+              <button
+                key={story.id}
+                type="button"
+                aria-pressed={isActive}
+                onClick={() => {
+                  skipIntro();
+                  onSelectStory(story);
+                }}
+                className={
+                  isActive
+                    ? "ui-btn px-2.5 py-1 rounded-full text-[11px] font-semibold bg-sky-400/15 text-sky-300 border border-sky-400/40 whitespace-nowrap shrink-0 cursor-pointer"
+                    : "ui-btn px-2.5 py-1 rounded-full text-[11px] font-medium bg-[#080E1E] text-slate-400 border border-slate-800 hover:text-slate-100 hover:border-slate-700 whitespace-nowrap shrink-0 cursor-pointer"
+                }
+              >
+                {story.shortLabel}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Permanent Normal Chart <-> Humanity Curve Toggle */}
+        <div
+          className="inline-flex p-0.5 rounded-xl bg-[#080E1E] border border-slate-800 shrink-0"
+          role="group"
+          aria-label="Compare normal linear chart vs Humanity Curve log scale"
+        >
+          <button
+            type="button"
+            aria-pressed={viewScale === "linear"}
+            onClick={() => handleToggleScaleMode("linear")}
+            className={
+              viewScale === "linear"
+                ? "ui-btn px-2 py-1 rounded-lg text-[11px] font-semibold bg-rose-500/20 text-rose-300 cursor-pointer whitespace-nowrap"
+                : "ui-btn px-2 py-1 rounded-lg text-[11px] font-medium text-slate-400 hover:text-slate-100 cursor-pointer whitespace-nowrap"
+            }
+            title="See how this looks on a normal linear chart"
+          >
+            Normal
+          </button>
+          <button
+            type="button"
+            aria-pressed={viewScale === "log"}
+            onClick={() => handleToggleScaleMode("log")}
+            className={
+              viewScale === "log"
+                ? "ui-btn px-2 py-1 rounded-lg text-[11px] font-semibold bg-sky-400/20 text-sky-300 cursor-pointer whitespace-nowrap"
+                : "ui-btn px-2 py-1 rounded-lg text-[11px] font-medium text-slate-400 hover:text-slate-100 cursor-pointer whitespace-nowrap"
+            }
+            title="View on Humanity Curve's fair logarithmic scale"
+          >
+            Log Curve
+          </button>
+        </div>
+      </div>
+
+      {/* Unified Chart Card Header: Plain-Language Headline + Desktop Controls / Mobile Adjust + Share */}
       <div className="flex items-start justify-between gap-2.5 mb-2.5 sm:mb-3">
         <div className="min-w-0 flex-1">
           <h2 className="text-[15px] sm:text-lg font-semibold text-slate-50 leading-snug">
@@ -750,9 +966,9 @@ export function LogChartSVG({
               ))}
             </g>
 
-            {/* Multi-Rail Stacked Left Y-Axes (Absolute Mode) */}
+            {/* Multi-Rail Stacked Left Y-Axes (Real values mode) */}
             {yMode === "multi" && (
-              <g className="left-rails">
+              <g className="left-rails" opacity={logChromeOpacity}>
                 {scales.leftRails.map((rail) => {
                   const isHoveredTrend = hoveredPoint?.trendId === rail.trendId;
                   return (
@@ -809,9 +1025,9 @@ export function LogChartSVG({
               </g>
             )}
 
-            {/* Single Shared Left Axis (+OoM / 0–100%) */}
+            {/* Single Shared Left Axis (Growth / Shape only) */}
             {yMode !== "multi" && (
-              <g className="left-axis">
+              <g className="left-axis" opacity={logChromeOpacity}>
                 {scales.sharedAxisTicks.map((tk, idx) => (
                   <text
                     key={`sy-${idx}`}
@@ -843,7 +1059,7 @@ export function LogChartSVG({
             )}
 
             {/* Shaded Band: Last 100 Years */}
-            <g className="cliff-band">
+            <g className="cliff-band" opacity={logChromeOpacity}>
               <rect
                 x={x100}
                 y={plotTop}
@@ -876,8 +1092,8 @@ export function LogChartSVG({
               </text>
             </g>
 
-            {/* X-Axis with Auto-Staggering Collision Avoidance */}
-            <g className="x-axis">
+            {/* X-Axis with Auto-Staggering Collision Avoidance (Log View) */}
+            <g className="x-axis" opacity={logChromeOpacity}>
               {xTicks.map((tk) => (
                 <g key={tk.label}>
                   <line
@@ -925,9 +1141,64 @@ export function LogChartSVG({
                 fontSize={isMobile ? "10" : "11.5"}
                 fontWeight="500"
               >
-                Years Before Present ({windowLabel} · p = {p.toFixed(2)})
+                Time ({windowLabel})
               </text>
             </g>
+
+            {/* Linear Scale X-Axis Overlay (visible during Normal Linear mode) */}
+            {linearChromeOpacity > 0.01 && (
+              <g className="linear-axis" opacity={linearChromeOpacity}>
+                <line
+                  x1={plotLeft}
+                  y1={plotBottom}
+                  x2={plotRight}
+                  y2={plotBottom}
+                  stroke="#475569"
+                  strokeWidth="1.2"
+                />
+                <text
+                  x={plotLeft}
+                  y={plotBottom + 18}
+                  textAnchor="start"
+                  fill="#94A3B8"
+                  fontSize={isMobile ? "9.5" : "10.8"}
+                  className="font-mono-num"
+                >
+                  {windowLabel.split("→")[0].trim()}
+                </text>
+                <text
+                  x={plotLeft + plotW / 2}
+                  y={plotBottom + 18}
+                  textAnchor="middle"
+                  fill="#64748B"
+                  fontSize={isMobile ? "9.5" : "10.8"}
+                  className="font-mono-num"
+                >
+                  Linear time
+                </text>
+                <text
+                  x={plotRight}
+                  y={plotBottom + 18}
+                  textAnchor="end"
+                  fill="#E2E8F0"
+                  fontSize={isMobile ? "9.5" : "10.8"}
+                  fontWeight="600"
+                  className="font-mono-num"
+                >
+                  Present
+                </text>
+                <text
+                  x={plotLeft + plotW / 2}
+                  y={layout.height - 9}
+                  textAnchor="middle"
+                  fill="#FB7185"
+                  fontSize={isMobile ? "10" : "11.5"}
+                  fontWeight="500"
+                >
+                  Normal linear scale — 99.9% of history crushed into a flat line
+                </text>
+              </g>
+            )}
 
             {/* Active Vertical Hover Guide Line */}
             <line
@@ -954,7 +1225,7 @@ export function LogChartSVG({
                   >
                     <path
                       d={d}
-                      pathLength={1}
+                      pathLength={isAnimatingMorph ? undefined : 1}
                       fill="none"
                       stroke={trend.color}
                       strokeWidth={
@@ -963,7 +1234,11 @@ export function LogChartSVG({
                       strokeLinejoin="round"
                       strokeLinecap="round"
                       filter="url(#curve-glow)"
-                      className="curve-path-draw"
+                      className={
+                        isAnimatingMorph || introPhase !== "idle"
+                          ? undefined
+                          : "curve-path-draw"
+                      }
                     />
                     {pts.map((pt) => {
                       if (pt.pt.yearsBeforePresent > maxYbp * 1.001) return null;
@@ -987,7 +1262,11 @@ export function LogChartSVG({
             </g>
 
             {/* Direct On-Chart Landmark Milestone Callouts */}
-            <g className="milestone-callouts" pointerEvents="none">
+            <g
+              className="milestone-callouts"
+              pointerEvents="none"
+              opacity={logChromeOpacity}
+            >
               {chartCallouts.map((c) => {
                 const isDimmed =
                   hoveredPoint !== null && hoveredPoint.trendId !== c.trendId;
@@ -1037,7 +1316,7 @@ export function LogChartSVG({
             </g>
 
             {/* Direct Right-Edge Endpoint Value Badges (Anti-Collision) */}
-            <g className="endpoint-badges">
+            <g className="endpoint-badges" opacity={logChromeOpacity}>
               {endpointBadges.map((badge) => {
                 const isHovered = hoveredPoint?.trendId === badge.trend.id;
                 const badgeX = plotRight + (isMobile ? 6 : 12);
@@ -1094,9 +1373,23 @@ export function LogChartSVG({
               height={plotH + 20}
               fill="transparent"
               className="cursor-crosshair touch-none"
-              onMouseMove={(e) => pickPointAtClientCoords(e.clientX, e.clientY)}
-              onClick={(e) => pickPointAtClientCoords(e.clientX, e.clientY)}
+              onMouseMove={(e) => {
+                if (introPhase === "idle") {
+                  pickPointAtClientCoords(e.clientX, e.clientY);
+                }
+              }}
+              onClick={(e) => {
+                if (introPhase !== "idle") {
+                  skipIntro();
+                  return;
+                }
+                pickPointAtClientCoords(e.clientX, e.clientY);
+              }}
               onTouchStart={(e) => {
+                if (introPhase !== "idle") {
+                  skipIntro();
+                  return;
+                }
                 if (e.touches.length > 0) {
                   pickPointAtClientCoords(
                     e.touches[0].clientX,
@@ -1114,6 +1407,31 @@ export function LogChartSVG({
               }}
             />
           </svg>
+        )}
+
+        {/* Non-Blocking In-Canvas First-Visit Reveal Caption */}
+        {introPhase !== "idle" && activeTrends.length > 0 && (
+          <div className="absolute top-2.5 inset-x-3 z-30 flex justify-center pointer-events-none">
+            <div className="pointer-events-auto inline-flex items-center gap-2.5 px-3.5 py-1.5 rounded-full bg-[#070C18]/92 border border-sky-400/40 shadow-2xl backdrop-blur-md text-xs sm:text-[13px] text-slate-100">
+              <span
+                className={`w-2 h-2 rounded-full shrink-0 ${
+                  introPhase === "linear_hold" ? "bg-rose-400" : "bg-sky-400"
+                }`}
+              />
+              <span className="font-medium">
+                {introPhase === "linear_hold"
+                  ? "On a normal chart, 99.9% of history is flat."
+                  : "On Humanity Curve, every era gets room."}
+              </span>
+              <button
+                type="button"
+                onClick={skipIntro}
+                className="text-[11px] font-semibold text-slate-400 hover:text-white pl-1 border-l border-slate-700 cursor-pointer"
+              >
+                Skip
+              </button>
+            </div>
+          </div>
         )}
 
         {/* Empty State Overlay */}
@@ -1255,47 +1573,62 @@ export function LogChartSVG({
           </div>
         </div>
 
-        {/* Non-Linear Compression Exponent */}
+        {/* Non-Linear Compression Exponent (tucked cleanly under Advanced on first view) */}
         <div className="flex flex-wrap items-center gap-2">
-          <span
-            className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 cursor-help"
-            title="Power-transformed log X-axis: t = (log₁₀(ybp) / log₁₀(maxYbp))ᵖ. Lower p compresses ancient eras to inspect modern inflection points."
-          >
-            Compression ⓘ
-          </span>
-          <div className="inline-flex p-0.5 rounded-lg bg-[#070C18] border border-slate-800 gap-0.5">
-            {X_PRESETS.map((preset) => {
-              const match = Math.abs(preset.value - p) < 0.015;
-              return (
-                <button
-                  key={preset.value}
-                  type="button"
-                  title={preset.title}
-                  onClick={() => onChangeP(preset.value)}
-                  className={
-                    match
-                      ? "ui-btn px-1.5 py-0.5 rounded-md text-[11px] font-mono-num font-semibold bg-slate-800 text-white shadow-xs cursor-pointer"
-                      : "ui-btn px-1.5 py-0.5 rounded-md text-[11px] font-mono-num font-medium text-slate-400 hover:text-slate-100 cursor-pointer"
-                  }
-                >
-                  {preset.label}
-                </button>
-              );
-            })}
-          </div>
-          <input
-            type="range"
-            min={0.25}
-            max={1.0}
-            step={0.01}
-            value={p}
-            onChange={(e) => onChangeP(parseFloat(e.target.value))}
-            className="w-24 sm:w-28 h-1.5 bg-slate-800 rounded-lg cursor-pointer"
-            aria-label="Timeline compression exponent"
-          />
-          <span className="text-[11px] font-mono-num font-semibold text-slate-300 w-10 text-right">
-            p={p.toFixed(2)}
-          </span>
+          {!advancedOpen ? (
+            <button
+              type="button"
+              onClick={() => setAdvancedOpen(true)}
+              className="ui-btn inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium text-slate-400 hover:text-slate-100 hover:bg-slate-800/80 cursor-pointer"
+            >
+              <span>Advanced</span>
+              <span className="text-[9px] opacity-70">▸</span>
+            </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={() => setAdvancedOpen(false)}
+                className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 hover:text-slate-200 cursor-pointer"
+                title="Hide timeline compression controls"
+              >
+                Compression ▾
+              </button>
+              <div className="inline-flex p-0.5 rounded-lg bg-[#070C18] border border-slate-800 gap-0.5">
+                {X_PRESETS.map((preset) => {
+                  const match = Math.abs(preset.value - p) < 0.015;
+                  return (
+                    <button
+                      key={preset.value}
+                      type="button"
+                      title={preset.title}
+                      onClick={() => onChangeP(preset.value)}
+                      className={
+                        match
+                          ? "ui-btn px-1.5 py-0.5 rounded-md text-[11px] font-mono-num font-semibold bg-slate-800 text-white shadow-xs cursor-pointer"
+                          : "ui-btn px-1.5 py-0.5 rounded-md text-[11px] font-mono-num font-medium text-slate-400 hover:text-slate-100 cursor-pointer"
+                      }
+                    >
+                      {preset.label}
+                    </button>
+                  );
+                })}
+              </div>
+              <input
+                type="range"
+                min={0.25}
+                max={1.0}
+                step={0.01}
+                value={p}
+                onChange={(e) => onChangeP(parseFloat(e.target.value))}
+                className="w-24 sm:w-28 h-1.5 bg-slate-800 rounded-lg cursor-pointer"
+                aria-label="Timeline compression exponent"
+              />
+              <span className="text-[11px] font-mono-num font-semibold text-slate-300 w-10 text-right">
+                p={p.toFixed(2)}
+              </span>
+            </>
+          )}
         </div>
       </div>
 

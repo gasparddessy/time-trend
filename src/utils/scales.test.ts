@@ -16,12 +16,19 @@ import {
   buildTrendsJson,
 } from "./exporters";
 import {
+  buildPlainHeadline,
+  findMatchingStory,
+  STORY_PRESETS,
+} from "../data/stories";
+import {
   computeChartCallouts,
   computeEndpointBadges,
   computeLayout,
   computeXAxisTicks,
   computeYScales,
   xScale,
+  xScaleLinear,
+  yScaleLinear,
 } from "./scales";
 import { formatTickPower, formatValueHuman } from "./formatters";
 import { findSimilarTrend, sanitizeTrendInput } from "./trendSanitizer";
@@ -375,5 +382,40 @@ describe("Formatters, sanitization, export & rate limiting", () => {
         expect(overlaps).toBe(false);
       }
     }
+  });
+
+  it("validates 4 story presets, plain-language headlines, and linear-to-log before/after projections", () => {
+    expect(STORY_PRESETS).toHaveLength(4);
+    const ids = new Set(BUILTIN_TRENDS.map((t) => t.id));
+    for (const story of STORY_PRESETS) {
+      for (const tid of story.trendIds) {
+        expect(ids.has(tid)).toBe(true);
+      }
+      expect(story.headline.length).toBeGreaterThan(20);
+    }
+
+    const defaultActive = BUILTIN_TRENDS.filter((t) => t.active);
+    const matched = findMatchingStory(defaultActive, "full", "multi");
+    expect(matched?.id).toBe("weapons");
+    expect(buildPlainHeadline(defaultActive, matched)).toContain("15 orders of magnitude");
+
+    // Custom pair headline
+    const customPair = BUILTIN_TRENDS.filter(
+      (t) => t.id === "stored_information" || t.id === "global_energy"
+    );
+    expect(buildPlainHeadline(customPair, null)).toContain("orders of magnitude");
+
+    // On a normal linear chart over 2M years, 1945 collapses near the right edge (>99.9%)
+    const l = computeLayout(900, 2, true);
+    const plotLeft = l.padLeft;
+    const plotRight = l.width - l.padRight;
+    const x1945Linear = xScaleLinear(yearsSinceYear(1945), l, 2_000_000);
+    expect((x1945Linear - plotLeft) / (plotRight - plotLeft)).toBeGreaterThan(0.999);
+
+    // And conventional WWII bomb (2.76e10 J) sits flat at the bottom vs Tsar Bomba (2.1e17 J)
+    const weapon = BUILTIN_TRENDS[0];
+    const plotBottom = l.height - l.padBottom;
+    const yGrandSlamLinear = yScaleLinear(2.76e10, weapon, l);
+    expect(Math.abs(yGrandSlamLinear - plotBottom)).toBeLessThan(0.01);
   });
 });

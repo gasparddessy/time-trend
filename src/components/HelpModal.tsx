@@ -127,9 +127,9 @@ export function HelpModal({ open, onClose }: HelpModalProps) {
                   2. Compare Honest Slopes
                 </div>
                 <p className="text-xs text-slate-400">
-                  Switch between <strong className="text-slate-200">Absolute</strong> (1:1 Locked True OoM),{" "}
-                  <strong className="text-slate-200">+OoM</strong> (every curve anchored at 0), and{" "}
-                  <strong className="text-slate-200">0–100%</strong> (compare inflection shapes).
+                  Switch between <strong className="text-slate-200">Real values</strong> (Fair 1:1 scale),{" "}
+                  <strong className="text-slate-200">Growth</strong> (every curve anchored at 0), and{" "}
+                  <strong className="text-slate-200">Shape only</strong> (compare inflection shapes).
                 </p>
               </div>
 

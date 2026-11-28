@@ -79,6 +79,15 @@
   background: #475569;
 }
 
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
 /* Animated typing dots for AI loading state */
 @keyframes dotPulse {
   0%, 80%, 100% {

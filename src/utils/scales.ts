@@ -185,6 +185,52 @@ export function xScale(
   return layout.padLeft + xNorm * plotW;
 }
 
+/**
+ * Normal (linear) X-axis projection over [1, maxYbp] used for the before/after
+ * "Normal chart vs. Humanity Curve" reveal. On a linear timeline, 99.99% of history
+ * collapses before the last pixel.
+ */
+export function xScaleLinear(
+  ybp: number,
+  layout: ChartLayout,
+  maxYbp: number = MAX_YBP
+): number {
+  const plotW = layout.width - layout.padLeft - layout.padRight;
+  const safeMax = Math.max(2, maxYbp);
+  const clamped = Math.max(1, Math.min(MAX_YBP, ybp));
+  const xNorm = 1 - (clamped - 1) / (safeMax - 1);
+  return layout.padLeft + xNorm * plotW;
+}
+
+/**
+ * Normal (linear) Y-axis projection over [0, max(trend)] so visitors see how
+ * exponential breakthroughs flatten every earlier historical era to a flat zero line.
+ */
+export function yScaleLinear(
+  val: number,
+  trend: Trend,
+  layout: ChartLayout
+): number {
+  const plotTop = layout.padTop;
+  const plotBottom = layout.height - layout.padBottom;
+  const plotH = plotBottom - plotTop;
+  let maxV = 1e-12;
+  for (const pt of trend.points) {
+    if (pt.value > maxV) maxV = pt.value;
+  }
+  const frac = Math.max(0, Math.min(1, val / maxV));
+  return plotBottom - frac * plotH;
+}
+
+export function easeInOutCubic(t: number): number {
+  const c = Math.max(0, Math.min(1, t));
+  return c < 0.5 ? 4 * c * c * c : 1 - Math.pow(-2 * c + 2, 3) / 2;
+}
+
+export function lerp(a: number, b: number, t: number): number {
+  return a + (b - a) * t;
+}
+
 export function computeLogBounds(trend: Trend): LogBounds {
   const logs = trend.points.map((pt) => Math.log10(Math.max(1e-12, pt.value)));
   let minL = Math.min(...logs);

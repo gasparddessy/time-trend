@@ -158,6 +158,8 @@ export default function App() {
               onChangeTimeWindow={store.setTimeWindow}
               maxYbp={store.timeWindowOption.maxYbp}
               windowLabel={store.timeWindowOption.label}
+              activeStory={store.activeStory}
+              onSelectStory={store.applyStoryPreset}
             />
           </div>
         </section>

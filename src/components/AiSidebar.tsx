@@ -515,7 +515,7 @@ export function AiSidebar({
                   onClick={onSwitchToRelative}
                   className="ui-btn mt-2 w-full py-1.5 px-2.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-400/30 text-[11px] font-medium cursor-pointer"
                 >
-                  Switch to +OoM mode to compare all curves
+                  Switch to Growth mode to compare all curves
                 </button>
               )}
 

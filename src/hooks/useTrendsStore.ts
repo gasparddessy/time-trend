@@ -4,6 +4,7 @@ import {
   getTimeWindow,
   resolveLuminousColor,
 } from "../data/builtinTrends";
+import { findMatchingStory, type StoryPreset } from "../data/stories";
 import type { AxisMode, RawTrendInput, TimeWindowId, Trend } from "../types/trend";
 import { MAX_PINNED_RAILS } from "../utils/scales";
 import { sanitizeTrendInput } from "../utils/trendSanitizer";
@@ -88,6 +89,10 @@ export function useTrendsStore() {
 
   const activeTrends = useMemo(() => trends.filter((t) => t.active), [trends]);
   const timeWindowOption = useMemo(() => getTimeWindow(timeWindow), [timeWindow]);
+  const activeStory = useMemo(
+    () => findMatchingStory(activeTrends, timeWindow, yMode),
+    [activeTrends, timeWindow, yMode]
+  );
 
   const resolvedPinnedIds = useMemo(
     () => resolvePinnedTrendIds(activeTrends, pinnedTrendIds),
@@ -186,6 +191,21 @@ export function useTrendsStore() {
     return { ...existing, active: true };
   }, []);
 
+  const applyStoryPreset = useCallback((story: StoryPreset) => {
+    const targetSet = new Set(story.trendIds);
+    setTrends((prev) =>
+      prev.map((t) => ({
+        ...t,
+        active: targetSet.has(t.id),
+      }))
+    );
+    setPinnedTrendIds([...story.pinnedTrendIds]);
+    setTimeWindow(story.timeWindow);
+    setYMode(story.yMode);
+    setYRatio(1.0);
+    setP(story.p);
+  }, []);
+
   const resetView = useCallback(() => {
     setTrends((prev) =>
       prev.map((t) => ({
@@ -217,6 +237,8 @@ export function useTrendsStore() {
     timeWindow,
     setTimeWindow,
     timeWindowOption,
+    activeStory,
+    applyStoryPreset,
     toggleTrend,
     removeCustomTrend,
     addAiTrend,
