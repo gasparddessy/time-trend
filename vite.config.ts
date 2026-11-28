@@ -35,10 +35,12 @@ import {
   isValidCardMetricEvent,
   recordCardMetric,
   saveEditorialControl,
+  toPublicRankingSummary,
   type EditorialControl,
 } from "./server/rankingEngine";
 import { ALL_STORY_PRESETS } from "./src/data/stories";
 import {
+  buildActorKey,
   createCommunityTake,
   createImprovementSuggestion,
   generateAiTakeCoachResponse,
@@ -587,7 +589,7 @@ function logscaleApiPlugin(mode: string): Plugin {
 
         sendJson(res, 200, {
           type,
-          rankings,
+          rankings: isAdmin ? rankings : rankings.map(toPublicRankingSummary),
           generatedAt: new Date().toISOString(),
         });
         return;
@@ -671,24 +673,47 @@ function logscaleApiPlugin(mode: string): Plugin {
             sendJson(res, 200, coach);
             return;
           }
+          const ip = getClientIp(req);
+          const rawDev = req.headers["x-device-id"];
+          const deviceId =
+            typeof rawDev === "string" && rawDev.trim()
+              ? rawDev.trim().slice(0, 64)
+              : typeof body.deviceId === "string" && body.deviceId.trim()
+                ? body.deviceId.trim().slice(0, 64)
+                : undefined;
+          const actorKey = buildActorKey(ip, deviceId);
+
           if (action === "react") {
             const reaction: ReactionKind = body.reaction === "worry" ? "worry" : "hope";
-            const summary = await recordCardReaction(cfg.supabase, cardKey, reaction);
-            sendJson(res, 200, { ok: true, reactions: summary });
+            const summary = await recordCardReaction(
+              cfg.supabase,
+              cardKey,
+              reaction,
+              actorKey
+            );
+            sendJson(res, summary.rateLimited ? 429 : 200, {
+              ok: !summary.rateLimited,
+              reactions: summary,
+            });
             return;
           }
           if (action === "like") {
-            const r = await likeCommunityTake(cfg.supabase, String(body.takeId ?? ""));
-            sendJson(res, r.ok ? 200 : 404, r);
+            const r = await likeCommunityTake(
+              cfg.supabase,
+              String(body.takeId ?? ""),
+              actorKey
+            );
+            sendJson(res, r.rateLimited ? 429 : r.ok ? 200 : 404, r);
             return;
           }
           if (action === "report") {
             const r = await reportCommunityTake(
               cfg.supabase,
               String(body.takeId ?? ""),
-              typeof body.reason === "string" ? body.reason : undefined
+              typeof body.reason === "string" ? body.reason : undefined,
+              actorKey
             );
-            sendJson(res, r.ok ? 200 : 404, r);
+            sendJson(res, r.rateLimited ? 429 : r.ok ? 200 : 404, r);
             return;
           }
           if (action === "improve") {
@@ -700,13 +725,15 @@ function logscaleApiPlugin(mode: string): Plugin {
               sourceUrl:
                 typeof body.sourceUrl === "string" ? body.sourceUrl : undefined,
               contributorName: String(body.contributorName ?? "Reader"),
+              actorKey,
             });
-            sendJson(res, r.ok ? 200 : 400, r);
+            sendJson(res, r.rateLimited ? 429 : r.ok ? 200 : 400, r);
             return;
           }
           const r = await createCommunityTake({
             supabase: cfg.supabase,
-            ip: getClientIp(req),
+            ip,
+            deviceId,
             cardKey,
             text: String(body.text ?? ""),
             authorName: String(body.authorName ?? ""),
@@ -722,8 +749,9 @@ function logscaleApiPlugin(mode: string): Plugin {
               ? body.computedRatios.filter((n): n is number => typeof n === "number")
               : [],
             hasPendingDataset: Boolean(body.hasPendingDataset),
+            geminiApiKey: cfg.geminiApiKey,
           });
-          sendJson(res, r.ok ? 200 : 400, r);
+          sendJson(res, r.rateLimited ? 429 : r.ok ? 200 : 400, r);
         } catch (err) {
           sendJson(res, 400, {
             ok: false,

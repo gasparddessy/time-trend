@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { ShareFormat, Story, Trend } from "../types/trend";
 import { triggerDownload } from "../utils/exporters";
 import { renderStoryCardBlob } from "../utils/storyCardRenderer";
+import { getClientDeviceId } from "../utils/deviceId";
 
 export interface UiCommunityTake {
   id: string;
@@ -214,7 +215,10 @@ export function TakeComposerModal({
     try {
       const res = await fetch("/api/takes", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "X-Device-Id": getClientDeviceId(),
+        },
         body: JSON.stringify({
           action: "create",
           cardKey: story.id,
@@ -256,7 +260,10 @@ export function TakeComposerModal({
     try {
       const res = await fetch("/api/takes", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "X-Device-Id": getClientDeviceId(),
+        },
         body: JSON.stringify({
           action: "improve",
           cardKey: story.id,

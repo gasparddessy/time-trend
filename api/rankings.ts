@@ -5,6 +5,7 @@ import {
   fetchDailyMetricRows,
   fetchEditorialOverrides,
   saveEditorialControl,
+  toPublicRankingSummary,
   type EditorialControl,
 } from "../server/rankingEngine.js";
 import { listTrendsFromDb } from "../server/supabaseTrends.js";
@@ -138,7 +139,11 @@ export default async function handler(
       includeHidden,
     });
 
-    if (!includeHidden) {
+    const payloadRankings = isAdmin
+      ? rankings
+      : rankings.map(toPublicRankingSummary);
+
+    if (!isAdmin && !includeHidden) {
       res.setHeader(
         "Cache-Control",
         "public, s-maxage=600, stale-while-revalidate=120"
@@ -151,7 +156,7 @@ export default async function handler(
     res.end(
       JSON.stringify({
         type,
-        rankings,
+        rankings: payloadRankings,
         generatedAt: new Date().toISOString(),
       })
     );

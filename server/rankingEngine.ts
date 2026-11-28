@@ -85,6 +85,28 @@ export interface RankedEntitySummary {
   sparkline: number[];
 }
 
+export interface PublicRankedEntitySummary {
+  id: string;
+  rank: number;
+  pinned: boolean;
+  isNewcomerSlot: boolean;
+}
+
+/**
+ * WP4e: Public rankings only expose ordering metadata — never private traffic,
+ * dwell, share-rate, or sparkline metrics.
+ */
+export function toPublicRankingSummary(
+  item: RankedEntitySummary
+): PublicRankedEntitySummary {
+  return {
+    id: item.id,
+    rank: item.rank,
+    pinned: item.pinned,
+    isNewcomerSlot: item.isNewcomerSlot,
+  };
+}
+
 const VIRTUAL_IMPRESSIONS = 50;
 const BLEND_K = 200;
 const HALF_LIFE_DAYS = 7;
