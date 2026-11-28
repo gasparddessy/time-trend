@@ -26,7 +26,7 @@ describe("Phase 11 — Takes, AI Coach, Moderation & Improvement Guardrails", ()
     expect(pending.dataChecked).toBe(false);
   });
 
-  it("holds abusive takes before publishing and rejects takes over 140 chars", () => {
+  it("holds abusive takes before publishing and rejects takes over 280 chars", () => {
     const abusive = screenTakeBeforePublish({
       text: "You are an idiot and everyone on this site is pathetic.",
       computedRatios: [25, 3000],
@@ -35,7 +35,7 @@ describe("Phase 11 — Takes, AI Coach, Moderation & Improvement Guardrails", ()
     expect(abusive.status).toBe("held");
 
     const tooLong = screenTakeBeforePublish({
-      text: "a".repeat(141),
+      text: "a".repeat(281),
       computedRatios: [25],
     });
     expect(tooLong.allowed).toBe(false);

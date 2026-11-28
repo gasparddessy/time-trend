@@ -82,9 +82,11 @@ const OVERCLAIM_PATTERNS: readonly RegExp[] = [
   /\b(100% certain|guaranteed to|proves beyond doubt|literally impossible|everyone will die)\b/i,
 ];
 
+export const MAX_TAKE_CHARS = 280;
+
 /**
  * Pure Phase 11 safety & data-check screening before publishing any take.
- * - Enforces <= 140 chars
+ * - Enforces <= 280 chars (matching WP1 4:5 card floor)
  * - Screens hate, harassment, personal attacks, calls to violence
  * - Verifies any numbers/multipliers against computed dataset ratios
  * - Never grants Data-checked seal on pending/unverified datasets
@@ -105,11 +107,11 @@ export function screenTakeBeforePublish(params: {
       dataChecked: false,
     };
   }
-  if (clean.length > 140) {
+  if (clean.length > MAX_TAKE_CHARS) {
     return {
       allowed: false,
       status: "rejected",
-      reasons: ["Take must be 140 characters or fewer."],
+      reasons: [`Take must be ${MAX_TAKE_CHARS} characters or fewer.`],
       dataChecked: false,
     };
   }
@@ -579,7 +581,7 @@ export async function createCommunityTake(params: {
   const take: CommunityTake = {
     id: `take_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
     cardKey: params.cardKey.trim().slice(0, 120),
-    text: params.text.trim().slice(0, 140),
+    text: params.text.trim().slice(0, MAX_TAKE_CHARS),
     authorName: (params.authorName.trim() || "Anonymous").slice(0, 50),
     authorHandle:
       params.authorHandle?.trim().replace(/^@+/, "").slice(0, 32) || undefined,
