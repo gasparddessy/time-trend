@@ -11,10 +11,13 @@ import type {
   TimeWindowId,
   Trend,
 } from "../types/trend";
-import { suggestNextComparison } from "../utils/autoFit";
 import { trackEvent } from "../utils/analytics";
 import { recordComboClientEvent } from "../utils/comboTracker";
 import { computeEraBands } from "../utils/eraBands";
+import {
+  getCalmSeriesColor,
+  getEditorialPalette,
+} from "../utils/designTokens";
 import {
   buildTrendsCsv,
   buildTrendsJson,
@@ -25,13 +28,6 @@ import {
 import { formatValueHuman, formatValueSci } from "../utils/formatters";
 import { buildHookStyleVariants } from "../utils/hookStyles";
 import {
-  computeLiveGrowthRate,
-  formatLiveGrowthLine,
-} from "../utils/liveGrowth";
-import { inferMilestoneGlyph } from "../utils/milestoneGlyphs";
-import {
-  computeChartCallouts,
-  computeEndpointBadges,
   computeLayout,
   computeXAxisTicks,
   computeYScales,
@@ -43,13 +39,14 @@ import {
   yScaleLinear,
 } from "../utils/scales";
 import {
+  findKeyMomentTick,
+  formatGrowthMultiplier,
   renderStoryCardBlob,
   SHARE_FORMAT_SPECS,
 } from "../utils/storyCardRenderer";
+import { AnimatedHookText } from "./AnimatedHookText";
 import { GuessCurveGame } from "./GuessCurveGame";
 import { LifetimeModal } from "./LifetimeModal";
-import { MarkerIcon, PlotSvgMarker } from "./MarkerIcon";
-import { MilestoneSvgGlyph } from "./MilestoneSvgGlyph";
 import { MobileShareSheet } from "./MobileShareSheet";
 import { ShareModal } from "./ShareModal";
 import {
@@ -144,7 +141,6 @@ export function LogChartSVG({
   onChangeHeadline,
   onChangeTheme,
   onChangeShowCredit,
-  onCompareWithTrend,
   onOpenExplorer,
   onStartRemix,
   onSurpriseMe,
@@ -172,6 +168,8 @@ export function LogChartSVG({
   const [shareOpen, setShareOpen] = useState(false);
   const [mobileShareOpen, setMobileShareOpen] = useState(false);
   const [adjustOpen, setAdjustOpen] = useState(false);
+  const [playMenuOpen, setPlayMenuOpen] = useState(false);
+  const [showEraBands, setShowEraBands] = useState(false);
   const [lifetimeOpen, setLifetimeOpen] = useState(false);
   const [lifetimeBirthYear, setLifetimeBirthYear] = useState<number | null>(null);
   const [guessOpen, setGuessOpen] = useState(false);
@@ -182,7 +180,6 @@ export function LogChartSVG({
   );
   const [carouselHoverPaused, setCarouselHoverPaused] = useState(false);
   const [createSlideActive, setCreateSlideActive] = useState(false);
-  const [advancedOpen, setAdvancedOpen] = useState(false);
   const [postPreviewMode, setPostPreviewMode] = useState(false);
   const [postPreviewFormat, setPostPreviewFormat] =
     useState<ShareFormat>("portrait");
@@ -209,7 +206,7 @@ export function LogChartSVG({
   }, [externalShareTrigger, activeTrends.length]);
 
   // Before/After Normal (linear, morphT=0) <-> Humanity Curve (log, morphT=1)
-  const [viewScale, setViewScale] = useState<"log" | "linear">("log");
+  const [, setViewScale] = useState<"log" | "linear">("log");
   const [morphT, setMorphT] = useState<number>(1);
   const [introPhase, setIntroPhase] = useState<
     "idle" | "linear_hold" | "morphing" | "done_caption"
@@ -593,12 +590,6 @@ export function LogChartSVG({
     [activeTrends, yMode, pinnedTrendIds, yRatio, layout, yOffsets, currentStory.theme]
   );
 
-  const endpointBadges = useMemo(
-    () =>
-      computeEndpointBadges(activeTrends, scales.yMapByTrend, layout, yMode),
-    [activeTrends, scales.yMapByTrend, layout, yMode]
-  );
-
   const xTicks = useMemo(
     () => computeXAxisTicks(p, layout, isMobile, maxYbp),
     [p, layout, isMobile, maxYbp]
@@ -643,42 +634,9 @@ export function LogChartSVG({
     return { seriesPaths: paths, renderedPoints: visiblePts };
   }, [activeTrends, layout, maxYbp, morphT, p, plotBottom, scales.yMapByTrend]);
 
-  // Phase 9: Live growth counter under the chart (pauses when hidden; static with reduced motion)
-  const liveGrowthRate = useMemo(
-    () => computeLiveGrowthRate(activeTrends),
-    [activeTrends]
-  );
-  const [liveSeconds, setLiveSeconds] = useState(1);
-  useEffect(() => {
-    setLiveSeconds(1);
-    if (!liveGrowthRate) return;
-    if (
-      typeof window !== "undefined" &&
-      window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches
-    ) {
-      return;
-    }
-    const id = window.setInterval(() => {
-      if (!document.hidden) {
-        setLiveSeconds((s) => s + 1);
-      }
-    }, 1000);
-    return () => window.clearInterval(id);
-  }, [liveGrowthRate]);
-
   const eraBands = useMemo(
     () => computeEraBands(p, layout, maxYbp),
     [p, layout, maxYbp]
-  );
-
-  const chartCallouts = useMemo(
-    () => computeChartCallouts(seriesPaths, layout, maxYbp, isMobile),
-    [seriesPaths, layout, maxYbp, isMobile]
-  );
-
-  const nextSuggestion = useMemo(
-    () => suggestNextComparison(activeTrends, allTrends),
-    [activeTrends, allTrends]
   );
 
   const handleChartWheel = (e: React.WheelEvent<SVGRectElement>) => {
@@ -763,18 +721,9 @@ export function LogChartSVG({
     }
   };
 
-  // Last 100 Years band geometry (clamped to current zoom window)
-  const rawX100 = xScale(100, p, layout, maxYbp);
-  const x100 = Math.max(plotLeft, rawX100);
   const xPres = xScale(1, p, layout, maxYbp);
-  const bandW = Math.max(12, xPres - x100);
-
   const chartHook = currentStory.hook;
   const chartHeadline = currentStory.headline;
-  const chartFrameLine =
-    viewScale === "linear" && morphT < 0.5
-      ? `Normal linear chart · ${windowLabel} (most of history collapses flat)`
-      : currentStory.frameLine;
 
   const openShareStudio = (fmt: ShareFormat = postPreviewFormat) => {
     markFirstInteraction("share_studio");
@@ -896,14 +845,57 @@ export function LogChartSVG({
   const logChromeOpacity = Math.max(0, Math.min(1, (morphT - 0.5) / 0.5));
   const linearChromeOpacity = Math.max(0, Math.min(1, (0.45 - morphT) / 0.45));
   const isAnimatingMorph = morphT > 0.001 && morphT < 0.999;
+  const palette = getEditorialPalette(currentStory.theme);
+  const keyMomentTick = useMemo(
+    () => findKeyMomentTick(activeTrends, maxYbp),
+    [activeTrends, maxYbp]
+  );
+
+  // Single key-moment annotation on the primary curve (matching docs/design/v1-story.png)
+  const primaryKeyAnnotation = useMemo(() => {
+    const primary = seriesPaths[0];
+    if (!primary || primary.pts.length < 2) return null;
+    let bestJump = 0;
+    let bestPt = primary.pts[primary.pts.length - 1];
+    for (let i = 1; i < primary.pts.length; i++) {
+      const prev = primary.pts[i - 1];
+      const cur = primary.pts[i];
+      if (cur.pt.yearsBeforePresent > maxYbp * 1.001) continue;
+      const jump = Math.abs(
+        Math.log10(Math.max(1e-12, cur.pt.value) / Math.max(1e-12, prev.pt.value))
+      );
+      if (jump > bestJump) {
+        bestJump = jump;
+        bestPt = cur;
+      }
+    }
+    if (!bestPt) return null;
+    const shortTitle = bestPt.pt.milestone
+      .replace(/\s*\([^)]*\)/g, "")
+      .replace(/^Fat Man\s+/i, "")
+      .replace(/^Grand Slam\s+/i, "")
+      .slice(0, 22);
+    return {
+      px: bestPt.x,
+      py: bestPt.y,
+      timeLabel: bestPt.pt.timeLabel,
+      milestone: shortTitle,
+    };
+  }, [seriesPaths, maxYbp]);
+
+  const storyCategoryLabel = (
+    activeStory?.shortLabel ||
+    activeTrends[0]?.name ||
+    "HUMANITY CURVE"
+  ).toUpperCase();
 
   return (
     <div
-      className="bg-[#0F172A] rounded-2xl border border-slate-800/90 shadow-lg p-3 sm:p-5"
+      className="bg-transparent"
       onMouseEnter={() => setCarouselHoverPaused(true)}
       onMouseLeave={() => setCarouselHoverPaused(false)}
     >
-      {/* Phase 8: Instagram-Stories Style Auto-Sliding Progress Bar */}
+      {/* Calm Segmented Story Progress Bar ("1 of 7", matching v1-story.png) */}
       {!isEmbed && !isClassroom && (
         <StoryCarouselBar
           slides={carouselSlides}
@@ -914,6 +906,7 @@ export function LogChartSVG({
             shareOpen ||
             mobileShareOpen ||
             adjustOpen ||
+            playMenuOpen ||
             lifetimeOpen ||
             guessOpen
           }
@@ -924,171 +917,47 @@ export function LogChartSVG({
         />
       )}
 
-      {/* Phase 7 One-Row Toolbar: Story chips on the left · Why log?, Adjust & Share on the right */}
-      {!isClassroom && (
-      <div className="flex items-center justify-between gap-2 mb-3 pb-2.5 border-b border-slate-800/80">
-        <div className="relative flex-1 min-w-0">
-          <div
-            className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pr-6"
-            role="group"
-            aria-label="Curated historical stories"
-          >
-            <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 shrink-0 hidden sm:inline mr-0.5">
-              Stories
+      {/* Calm Story Header: Category Label + Animated Editorial Serif Hook + Subtitle */}
+      <div className="mb-3 min-w-0">
+        {!isClassroom && (
+          <div className="mb-1 flex items-center justify-between gap-2">
+            <span className="text-[11px] font-bold uppercase tracking-[0.08em] text-[var(--hc-accent)]">
+              {storyCategoryLabel}
             </span>
-            {STORY_PRESETS.map((story) => {
-              const isActive = activeStory?.id === story.id;
-              return (
-                <button
-                  key={story.id}
-                  type="button"
-                  aria-pressed={isActive}
-                  onClick={() => {
-                    skipIntro();
-                    markFirstInteraction("story_chip");
-                    trackEvent("story_opened", { storyId: story.id, from: "bar" });
-                    onSelectStory(story);
-                  }}
-                  className={
-                    isActive
-                      ? "ui-btn px-2.5 py-1 rounded-full text-[11px] font-semibold bg-sky-400/15 text-sky-300 border border-sky-400/40 whitespace-nowrap shrink-0 cursor-pointer"
-                      : "ui-btn px-2.5 py-1 rounded-full text-[11px] font-medium bg-[#080E1E] text-slate-400 border border-slate-800 hover:text-slate-100 hover:border-slate-700 whitespace-nowrap shrink-0 cursor-pointer"
-                  }
-                >
-                  {story.shortLabel}
-                </button>
-              );
-            })}
-          </div>
-          {/* Right-edge scroll fade hint on narrow screens */}
-          <div
-            className="pointer-events-none absolute right-0 top-0 bottom-0 w-7 bg-gradient-to-l from-[#0F172A] to-transparent sm:hidden"
-            aria-hidden="true"
-          />
-        </div>
-
-        <div className="flex items-center gap-1.5 shrink-0">
-          {/* "Why log?" 4s normal-to-log reveal replay button */}
-          <button
-            type="button"
-            disabled={activeTrends.length === 0}
-            onClick={handleReplayWhyLog}
-            className={
-              introPhase !== "idle"
-                ? "ui-btn inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-semibold bg-rose-500/20 text-rose-300 border border-rose-400/40 cursor-pointer whitespace-nowrap"
-                : "ui-btn inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-medium bg-[#080E1E] text-slate-300 border border-slate-800 hover:text-white hover:border-slate-700 cursor-pointer whitespace-nowrap"
-            }
-            title="Replay the 4-second normal-chart vs. log-scale reveal (or press and hold chart on phones)"
-          >
-            <span>Why log?</span>
-          </button>
-
-          {/* Unified Adjust Menu (Scale mode, Fair scale, Auto-fit, See as post, Window, Compression, Export) */}
-          <button
-            type="button"
-            aria-expanded={adjustOpen}
-            onClick={() => {
-              markFirstInteraction("adjust");
-              markExploreCombo();
-              trackEvent("adjust_opened", { storyId: currentStory.id });
-              setAdjustOpen((o) => !o);
-            }}
-            className={
-              adjustOpen || !isAutoFit || postPreviewMode
-                ? "ui-btn inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-semibold bg-slate-800 border border-sky-400/40 text-sky-300 cursor-pointer whitespace-nowrap"
-                : "ui-btn inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-medium bg-[#080E1E] border border-slate-800 text-slate-300 hover:bg-slate-800 hover:text-white cursor-pointer whitespace-nowrap"
-            }
-            aria-label="Adjust chart scale, window, preview, and export"
-          >
-            <svg
-              width="12"
-              height="12"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <line x1="4" y1="21" x2="4" y2="14" />
-              <line x1="4" y1="10" x2="4" y2="3" />
-              <line x1="12" y1="21" x2="12" y2="12" />
-              <line x1="12" y1="8" x2="12" y2="3" />
-              <line x1="20" y1="21" x2="20" y2="16" />
-              <line x1="20" y1="12" x2="20" y2="3" />
-              <line x1="1" y1="14" x2="7" y2="14" />
-              <line x1="9" y1="8" x2="15" y2="8" />
-              <line x1="17" y1="16" x2="23" y2="16" />
-            </svg>
-            <span>Adjust</span>
-          </button>
-
-          {/* Large Primary Share CTA (Desktop >=768px; Mobile uses fixed bottom Share bar) */}
-          <button
-            type="button"
-            disabled={activeTrends.length === 0}
-            onClick={() => openShareStudio()}
-            className="hidden md:inline-flex ui-btn items-center gap-1.5 px-4 py-1.5 rounded-xl text-xs font-bold bg-sky-400 text-slate-950 hover:bg-sky-300 disabled:opacity-40 cursor-pointer whitespace-nowrap shadow-md shadow-sky-500/20"
-            title="Share branded Story Card and draft post to X, LinkedIn, Instagram, or Threads"
-          >
-            <svg
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.4"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <circle cx="18" cy="5" r="3" />
-              <circle cx="6" cy="12" r="3" />
-              <circle cx="18" cy="19" r="3" />
-              <line x1="8.59" y1="13.51" x2="15.42" y2="17.49" />
-              <line x1="15.41" y1="6.51" x2="8.59" y2="10.49" />
-            </svg>
-            <span>Share Card</span>
-          </button>
-        </div>
-      </div>
-      )}
-
-      {/* Unified Story Header (Tap-to-Edit Editorial Display Serif Hook + Headline + Polish/Save) */}
-      <div className="mb-2.5 sm:mb-3 min-w-0">
-        {currentStory.remixedFrom && !isClassroom && (
-          <div className="mb-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono-num bg-indigo-500/15 border border-indigo-400/30 text-indigo-300">
-            <span>remixed from hucurve.com/s/{currentStory.remixedFrom}</span>
+            {currentStory.remixedFrom && (
+              <span className="text-[10px] font-mono-num text-[var(--hc-text-secondary)]">
+                remixed from hucurve.com/s/{currentStory.remixedFrom}
+              </span>
+            )}
           </div>
         )}
 
         {editingHeader && !isClassroom && !isEmbed ? (
-          <div className="p-3 rounded-2xl bg-[#080E1E] border border-sky-400/40 space-y-2">
-            <input
-              type="text"
+          <div className="p-3 rounded-xl bg-[var(--hc-subtle)] border border-[var(--hc-rule)] space-y-2">
+            <textarea
+              rows={2}
               value={chartHook}
               onChange={(e) => onChangeHook(e.target.value)}
               placeholder="Write a punchy editorial hook..."
-              className="w-full px-3 py-1.5 rounded-xl bg-[#0F172A] border border-slate-700 font-editorial text-base sm:text-lg font-semibold text-slate-50 focus:outline-none focus:border-sky-400"
+              className="w-full px-3 py-2 rounded-lg bg-[var(--hc-surface)] border border-[var(--hc-rule)] font-editorial text-lg font-medium text-[var(--hc-text)] focus:outline-none focus:border-[var(--hc-accent)] resize-none"
               aria-label="Edit chart hook"
             />
-            <input
-              type="text"
+            <textarea
+              rows={2}
               value={chartHeadline}
               onChange={(e) => onChangeHeadline(e.target.value)}
               placeholder="Write a concise subtitle..."
-              className="w-full px-3 py-1.5 rounded-xl bg-[#0F172A] border border-slate-800 text-xs text-slate-200 focus:outline-none focus:border-sky-400"
+              className="w-full px-3 py-1.5 rounded-lg bg-[var(--hc-surface)] border border-[var(--hc-rule)] text-xs text-[var(--hc-text-secondary)] focus:outline-none focus:border-[var(--hc-accent)] resize-none"
               aria-label="Edit chart subtitle"
             />
             <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-              <div className="flex flex-wrap items-center gap-1">
+              <div className="flex flex-wrap items-center gap-1.5">
                 {(["shocking", "optimistic", "contrarian"] as const).map((style) => (
                   <button
                     key={style}
                     type="button"
                     onClick={() => onChangeHook(inlineHookVariants[style])}
-                    className="ui-btn px-2 py-0.5 rounded-lg text-[11px] font-medium bg-indigo-500/15 border border-indigo-400/30 text-indigo-200 hover:bg-indigo-500/25 capitalize cursor-pointer"
+                    className="ui-btn px-2.5 py-1 rounded-lg text-[11px] font-medium border border-[var(--hc-rule)] bg-[var(--hc-surface)] text-[var(--hc-text)] hover:border-[var(--hc-text)] capitalize cursor-pointer"
                   >
                     {style}
                   </button>
@@ -1099,11 +968,11 @@ export function LogChartSVG({
                     onApplyAutoFit("workspace");
                     onChangeHook(inlineHookVariants.shocking);
                     onChangeHeadline(null);
-                    showToast("Polished card layout & hook!");
+                    showToast("Polished card layout and hook");
                   }}
-                  className="ui-btn px-2 py-0.5 rounded-lg text-[11px] font-semibold bg-sky-500/15 border border-sky-400/35 text-sky-300 hover:bg-sky-500/25 cursor-pointer"
+                  className="ui-btn px-2.5 py-1 rounded-lg text-[11px] font-medium border border-[var(--hc-rule)] bg-[var(--hc-surface)] text-[var(--hc-accent)] cursor-pointer"
                 >
-                  ✨ Polish Card
+                  Polish card
                 </button>
               </div>
               <div className="flex items-center gap-1.5">
@@ -1114,15 +983,15 @@ export function LogChartSVG({
                       onSaveCard();
                       showToast("Saved to My Cards");
                     }}
-                    className="ui-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-emerald-500/15 border border-emerald-400/35 text-emerald-300 hover:bg-emerald-500/25 cursor-pointer"
+                    className="ui-btn px-2.5 py-1 rounded-lg text-[11px] font-medium border border-[var(--hc-rule)] text-[var(--hc-text)] cursor-pointer"
                   >
-                    Save Card
+                    Save card
                   </button>
                 )}
                 <button
                   type="button"
                   onClick={() => setEditingHeader(false)}
-                  className="ui-btn px-2.5 py-1 rounded-lg text-[11px] font-bold bg-sky-400 text-slate-950 hover:bg-sky-300 cursor-pointer"
+                  className="ui-btn px-3 py-1 rounded-lg text-[11px] font-semibold bg-[var(--hc-accent)] text-white cursor-pointer"
                 >
                   Done
                 </button>
@@ -1130,53 +999,29 @@ export function LogChartSVG({
             </div>
           </div>
         ) : (
-          <div className="group flex items-start justify-between gap-2">
-            <div
-              className={!isClassroom && !isEmbed ? "min-w-0 flex-1 cursor-pointer" : "min-w-0 flex-1"}
-              onClick={() => {
-                if (!isClassroom && !isEmbed) setEditingHeader(true);
-              }}
-              title={!isClassroom && !isEmbed ? "Tap to edit hook & headline" : undefined}
+          <div
+            className={!isClassroom && !isEmbed ? "cursor-pointer" : undefined}
+            onClick={() => {
+              if (!isClassroom && !isEmbed) setEditingHeader(true);
+            }}
+            title={!isClassroom && !isEmbed ? "Tap to edit hook and subtitle" : undefined}
+          >
+            <h2
+              className={
+                isClassroom
+                  ? "font-editorial text-3xl sm:text-4xl font-medium text-[var(--hc-text)] leading-[1.14] tracking-tight"
+                  : "font-editorial text-[26px] sm:text-[32px] font-medium text-[var(--hc-text)] leading-[1.16] tracking-tight"
+              }
             >
-              <h2
-                className={
-                  isClassroom
-                    ? "font-editorial text-2xl sm:text-4xl font-semibold text-slate-50 leading-tight tracking-tight"
-                    : "font-editorial text-[19px] sm:text-[25px] font-semibold text-slate-50 leading-snug tracking-tight group-hover:text-sky-100 transition-colors"
-                }
-              >
-                {chartHook}
-              </h2>
-              <p className="text-xs sm:text-[13px] text-slate-300 mt-0.5 leading-snug">
-                {chartHeadline}
-              </p>
-              <p className="hidden sm:block text-[11px] text-slate-500 mt-0.5 leading-snug">
-                {chartFrameLine}
-              </p>
-            </div>
-            {!isClassroom && !isEmbed && activeTrends.length > 0 && (
-              <div className="flex items-center gap-1 shrink-0 pt-0.5">
-                <button
-                  type="button"
-                  onClick={() => setEditingHeader(true)}
-                  className="ui-btn px-2 py-1 rounded-lg text-[10px] font-medium bg-[#080E1E] border border-slate-800 text-slate-400 hover:text-sky-300 hover:border-sky-400/40 cursor-pointer"
-                  title="Edit card hook & subtitle"
-                >
-                  ✎ Edit
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onApplyAutoFit("workspace");
-                    showToast("Polished card layout!");
-                  }}
-                  className="ui-btn hidden sm:inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-semibold bg-indigo-500/15 border border-indigo-400/30 text-indigo-200 hover:bg-indigo-500/25 cursor-pointer"
-                  title="Auto-fit time window, scale, and callout spacing"
-                >
-                  ✨ Polish
-                </button>
-              </div>
-            )}
+              <AnimatedHookText
+                text={chartHook}
+                storyKey={`${currentStory.id}-${chartHook}`}
+                accentColor={palette.accent}
+              />
+            </h2>
+            <p className="text-[14px] sm:text-[15px] text-[var(--hc-text-secondary)] mt-2 leading-snug">
+              {chartHeadline}
+            </p>
           </div>
         )}
       </div>
@@ -1243,39 +1088,6 @@ export function LogChartSVG({
             className="chart-svg w-full h-auto block overflow-visible"
           >
             <defs>
-              <linearGradient id="cliff-grad" x1="0%" y1="0%" x2="0%" y2="100%">
-                <stop offset="0%" stopColor="#FB7185" stopOpacity="0.18" />
-                <stop offset="100%" stopColor="#FB7185" stopOpacity="0.03" />
-              </linearGradient>
-
-              <filter
-                id="pt-glow"
-                x="-60%"
-                y="-60%"
-                width="220%"
-                height="220%"
-              >
-                <feGaussianBlur stdDeviation="3" result="blur" />
-                <feMerge>
-                  <feMergeNode in="blur" />
-                  <feMergeNode in="SourceGraphic" />
-                </feMerge>
-              </filter>
-
-              <filter
-                id="curve-glow"
-                x="-15%"
-                y="-15%"
-                width="130%"
-                height="130%"
-              >
-                <feGaussianBlur stdDeviation="2.2" result="blur" />
-                <feMerge>
-                  <feMergeNode in="blur" />
-                  <feMergeNode in="SourceGraphic" />
-                </feMerge>
-              </filter>
-
               <clipPath id="plot-clip">
                 <rect
                   x={plotLeft - 10}
@@ -1286,36 +1098,39 @@ export function LogChartSVG({
               </clipPath>
             </defs>
 
-            {/* Phase 9: Faint Era Bands (Stone Age, Farming, Industrial, Digital) behind data */}
-            <g className="era-bands" opacity={logChromeOpacity}>
-              {eraBands.map((band) => (
-                <g key={band.id}>
-                  <rect
-                    x={band.x1}
-                    y={plotTop}
-                    width={band.width}
-                    height={plotH}
-                    fill={band.fillDark}
-                  />
-                  {band.width >= (isMobile ? 48 : 66) && (
-                    <text
-                      x={band.x1 + band.width / 2}
-                      y={plotBottom - 7}
-                      textAnchor="middle"
-                      fill="#94A3B8"
-                      fillOpacity="0.38"
-                      fontSize={isMobile ? "8" : "9.2"}
-                      fontWeight="600"
-                      letterSpacing="0.06em"
-                    >
-                      {band.label.toUpperCase()}
-                    </text>
-                  )}
-                </g>
-              ))}
-            </g>
+            {/* Optional Era Bands (off by default per Part D; 3% opacity when enabled in Adjust) */}
+            {showEraBands && (
+              <g className="era-bands" opacity={logChromeOpacity}>
+                {eraBands.map((band) => (
+                  <g key={band.id}>
+                    <rect
+                      x={band.x1}
+                      y={plotTop}
+                      width={band.width}
+                      height={plotH}
+                      fill={palette.textPrimary}
+                      fillOpacity="0.03"
+                    />
+                    {band.width >= (isMobile ? 48 : 66) && (
+                      <text
+                        x={band.x1 + band.width / 2}
+                        y={plotBottom - 7}
+                        textAnchor="middle"
+                        fill={palette.textSecondary}
+                        fillOpacity="0.5"
+                        fontSize={isMobile ? "8" : "9.2"}
+                        fontWeight="600"
+                        letterSpacing="0.06em"
+                      >
+                        {band.label.toUpperCase()}
+                      </text>
+                    )}
+                  </g>
+                ))}
+              </g>
+            )}
 
-            {/* Horizontal Grid Lines */}
+            {/* Calm Horizontal Hairline Grid */}
             <g className="grid-group">
               {scales.gridLines.map((tk, idx) => (
                 <line
@@ -1324,69 +1139,33 @@ export function LogChartSVG({
                   y1={tk.y}
                   x2={plotRight}
                   y2={tk.y}
-                  stroke={tk.stroke}
-                  strokeWidth={tk.strokeWidth}
-                  strokeDasharray={tk.dashArray}
+                  stroke={palette.gridRule}
+                  strokeWidth="1"
                 />
               ))}
             </g>
 
-            {/* Multi-Rail Stacked Left Y-Axes (Real values mode) */}
+            {/* Calm Left Y-Axis Labels (primary rail only on calm view, matching v1-story.png) */}
             {yMode === "multi" && (
               <g className="left-rails" opacity={logChromeOpacity}>
-                {scales.leftRails.map((rail) => {
-                  const isHoveredTrend = hoveredPoint?.trendId === rail.trendId;
-                  return (
-                    <g key={rail.trendId} data-rail-id={rail.trendId}>
-                      <line
-                        x1={rail.axisX}
-                        y1={rail.railTopY}
-                        x2={rail.axisX}
-                        y2={rail.railBottomY}
-                        stroke={rail.color}
-                        strokeWidth={isHoveredTrend ? "2" : "1.2"}
-                        opacity={isHoveredTrend ? "0.9" : "0.45"}
-                      />
-
+                {scales.leftRails.slice(0, 1).map((rail) => (
+                  <g key={rail.trendId} data-rail-id={rail.trendId}>
+                    {rail.ticks.map((tk, idx) => (
                       <text
-                        x={rail.axisX - 5}
-                        y={Math.max(plotTop - 11, rail.railTopY - 8)}
+                        key={`rail-tk-${idx}`}
+                        x={plotLeft - 8}
+                        y={tk.y + 3.5}
                         textAnchor="end"
-                        fill={rail.color}
-                        fontSize={isMobile ? "9" : "10.5"}
-                        fontWeight="700"
+                        fill={palette.textSecondary}
+                        fontSize={isMobile ? "9.5" : "10.5"}
+                        fontWeight="400"
                         className="font-mono-num"
                       >
-                        {rail.shortUnit}
+                        <SvgPowerText text={tk.label} />
                       </text>
-
-                      {rail.ticks.map((tk, idx) => (
-                        <g key={`rail-tk-${idx}`}>
-                          <line
-                            x1={rail.axisX - 4}
-                            y1={tk.y}
-                            x2={rail.axisX}
-                            y2={tk.y}
-                            stroke={rail.color}
-                            strokeWidth="1"
-                            opacity="0.7"
-                          />
-                          <text
-                            x={rail.axisX - 7}
-                            y={tk.y + 3.5}
-                            textAnchor="end"
-                            fill={rail.color}
-                            fontSize={isMobile ? "8.8" : "10.2"}
-                            fontWeight={isHoveredTrend ? "600" : "500"}
-                            className="font-mono-num"
-                          >
-                            <SvgPowerText text={tk.label} />
-                          </text>
-                        </g>
-                      ))}
-                    </g>
-                  );
-                })}
+                    ))}
+                  </g>
+                ))}
               </g>
             )}
 
@@ -1423,132 +1202,84 @@ export function LogChartSVG({
               </g>
             )}
 
-            {/* Shaded Band: Last 100 Years */}
-            <g className="cliff-band" opacity={logChromeOpacity}>
-              <rect
-                x={x100}
-                y={plotTop}
-                width={bandW}
-                height={plotH}
-                rx={4}
-                fill="url(#cliff-grad)"
-              />
-              {rawX100 >= plotLeft && (
-                <line
-                  x1={x100}
-                  y1={plotTop}
-                  x2={x100}
-                  y2={plotBottom}
-                  stroke="#FB7185"
-                  strokeWidth="1.2"
-                  strokeDasharray="4,3"
-                  opacity="0.75"
-                />
-              )}
-              <text
-                x={bandW < 140 ? plotRight : x100 + bandW / 2}
-                y={plotTop - 13}
-                textAnchor={bandW < 140 ? "end" : "middle"}
-                fill="#FB7185"
-                fontSize={isMobile ? "9.5" : "10.5"}
-                fontWeight="600"
-              >
-                Last 100 Years
-              </text>
+            {/* Optional "Your Lifetime" band only when birth year is active (red Last 100 Years band removed per Part D) */}
+            {lifetimeBirthYear && lifetimeBirthYear >= 1900 && (() => {
+              const lifeX = Math.max(
+                plotLeft,
+                xScale(yearsSinceYear(lifetimeBirthYear), p, layout, maxYbp)
+              );
+              const lifeW = Math.max(10, xPres - lifeX);
+              return (
+                <g className="lifetime-band" opacity={logChromeOpacity}>
+                  <rect
+                    x={lifeX}
+                    y={plotTop}
+                    width={lifeW}
+                    height={plotH}
+                    rx={2}
+                    fill={palette.accent}
+                    fillOpacity="0.06"
+                  />
+                  <line
+                    x1={lifeX}
+                    y1={plotTop}
+                    x2={lifeX}
+                    y2={plotBottom}
+                    stroke={palette.accent}
+                    strokeWidth="1.2"
+                    strokeDasharray="4,3"
+                  />
+                  <text
+                    x={lifeW < 120 ? plotRight - 4 : lifeX + lifeW / 2}
+                    y={plotTop + 14}
+                    textAnchor={lifeW < 120 ? "end" : "middle"}
+                    fill={palette.accent}
+                    fontSize={isMobile ? "9" : "10"}
+                    fontWeight="600"
+                  >
+                    Your lifetime ({lifetimeBirthYear}–Today)
+                  </text>
+                </g>
+              );
+            })()}
 
-              {/* Phase 8: Shaded "Your Lifetime" band when birth year is active */}
-              {lifetimeBirthYear && lifetimeBirthYear >= 1900 && (() => {
-                const lifeX = Math.max(
-                  plotLeft,
-                  xScale(yearsSinceYear(lifetimeBirthYear), p, layout, maxYbp)
-                );
-                const lifeW = Math.max(10, xPres - lifeX);
+            {/* Calm Editorial X-Axis (matching v1-story.png: 2M ya, 10k ya, key year in accent, Today) */}
+            <g className="x-axis" opacity={logChromeOpacity}>
+              <line
+                x1={plotLeft}
+                y1={plotBottom}
+                x2={plotRight}
+                y2={plotBottom}
+                stroke={palette.rule}
+                strokeWidth="1"
+              />
+              {xTicks.map((tk) => {
+                const isKeyYear = keyMomentTick
+                  ? tk.label.includes(keyMomentTick.label)
+                  : tk.isHighlight;
+                const displayLabel = tk.label === "Present" ? "Today" : tk.label;
                 return (
-                  <g className="lifetime-band">
-                    <rect
-                      x={lifeX}
-                      y={plotTop}
-                      width={lifeW}
-                      height={plotH}
-                      rx={4}
-                      fill="#38BDF8"
-                      fillOpacity="0.16"
-                    />
-                    <line
-                      x1={lifeX}
-                      y1={plotTop}
-                      x2={lifeX}
-                      y2={plotBottom}
-                      stroke="#38BDF8"
-                      strokeWidth="1.6"
-                      strokeDasharray="5,3"
-                    />
+                  <g key={tk.label}>
                     <text
-                      x={lifeW < 120 ? plotRight - 4 : lifeX + lifeW / 2}
-                      y={plotTop + 14}
-                      textAnchor={lifeW < 120 ? "end" : "middle"}
-                      fill="#38BDF8"
-                      fontSize={isMobile ? "9" : "10"}
-                      fontWeight="700"
+                      x={tk.lx}
+                      y={plotBottom + 18}
+                      textAnchor={
+                        displayLabel === "Today"
+                          ? "end"
+                          : tk.lx <= plotLeft + 18
+                            ? "start"
+                            : "middle"
+                      }
+                      fill={isKeyYear ? palette.accent : palette.textSecondary}
+                      fontSize={isMobile ? "10" : "11"}
+                      fontWeight={isKeyYear ? "600" : "400"}
+                      className="font-mono-num"
                     >
-                      Your lifetime ({lifetimeBirthYear}–Now)
+                      {displayLabel}
                     </text>
                   </g>
                 );
-              })()}
-            </g>
-
-            {/* X-Axis with Auto-Staggering Collision Avoidance (Log View) */}
-            <g className="x-axis" opacity={logChromeOpacity}>
-              {xTicks.map((tk) => (
-                <g key={tk.label}>
-                  <line
-                    x1={tk.tx}
-                    y1={plotBottom}
-                    x2={tk.tx}
-                    y2={plotBottom + 5}
-                    stroke="#475569"
-                    strokeWidth="1"
-                  />
-                  {tk.staggered && (
-                    <polyline
-                      points={`${tk.tx.toFixed(1)},${(plotBottom + 5).toFixed(1)} ${tk.tx.toFixed(1)},${(plotBottom + 12).toFixed(1)} ${tk.lx.toFixed(1)},${(tk.ly - 11).toFixed(1)}`}
-                      fill="none"
-                      stroke="#334155"
-                      strokeWidth="1"
-                    />
-                  )}
-                  <text
-                    x={tk.lx}
-                    y={tk.ly}
-                    textAnchor="middle"
-                    fill={
-                      tk.isHighlight
-                        ? "#FB7185"
-                        : tk.label === "Present"
-                          ? "#E2E8F0"
-                          : "#94A3B8"
-                    }
-                    fontSize={isMobile ? "9.5" : "10.8"}
-                    fontWeight={
-                      tk.isHighlight || tk.label === "Present" ? "600" : "400"
-                    }
-                    className="font-mono-num"
-                  >
-                    {tk.label}
-                  </text>
-                </g>
-              ))}
-              <text
-                x={plotLeft + plotW / 2}
-                y={layout.height - 9}
-                textAnchor="middle"
-                fill="#64748B"
-                fontSize={isMobile ? "10" : "11.5"}
-                fontWeight="500"
-              >
-                Time ({windowLabel})
-              </text>
+              })}
             </g>
 
             {/* Linear Scale X-Axis Overlay (visible during Normal Linear mode) */}
@@ -1618,28 +1349,26 @@ export function LogChartSVG({
               opacity={hoveredPoint ? 1 : 0}
             />
 
-            {/* Clipped Curves & Markers Layer */}
+            {/* Clipped Calm Editorial Curves (primary in #C2410C accent, secondary in #A3A8AF grey, zero glow) */}
             <g clipPath="url(#plot-clip)">
-              {seriesPaths.map(({ trend, d, pts }) => {
+              {seriesPaths.map(({ trend, d, pts }, seriesIdx) => {
+                const seriesColor = getCalmSeriesColor(seriesIdx, currentStory.theme);
                 const isDimmed =
                   hoveredPoint !== null && hoveredPoint.trendId !== trend.id;
                 return (
                   <g
                     key={trend.id}
                     data-trend-id={trend.id}
-                    opacity={isDimmed ? 0.32 : 1}
+                    opacity={isDimmed ? 0.35 : 1}
                   >
                     <path
                       d={d}
                       pathLength={isAnimatingMorph ? undefined : 1}
                       fill="none"
-                      stroke={trend.color}
-                      strokeWidth={
-                        hoveredPoint?.trendId === trend.id ? "3.2" : "2.6"
-                      }
+                      stroke={seriesColor}
+                      strokeWidth={seriesIdx === 0 ? "2.6" : "1.7"}
                       strokeLinejoin="round"
                       strokeLinecap="round"
-                      filter="url(#curve-glow)"
                       className={
                         isAnimatingMorph || introPhase !== "idle"
                           ? undefined
@@ -1651,14 +1380,16 @@ export function LogChartSVG({
                       const isActive =
                         hover?.trendId === trend.id &&
                         hover?.pointIndex === pt.pointIndex;
+                      if (!isActive) return null;
                       return (
-                        <PlotSvgMarker
+                        <circle
                           key={`${trend.id}::${pt.pointIndex}`}
-                          shape={trend.marker}
                           cx={pt.x}
                           cy={pt.y}
-                          color={trend.color}
-                          isActive={isActive}
+                          r={4.5}
+                          fill={seriesColor}
+                          stroke={palette.bg}
+                          strokeWidth="1.5"
                         />
                       );
                     })}
@@ -1667,145 +1398,88 @@ export function LogChartSVG({
               })}
             </g>
 
-            {/* Living "Present" Endpoint Pulsing Halos (unclipped at plotRight; static with prefers-reduced-motion) */}
-            {logChromeOpacity > 0.7 && (
-              <g className="present-halos" pointerEvents="none" opacity={logChromeOpacity}>
-                {seriesPaths.map(({ trend, pts }) => {
-                  const latest = pts[pts.length - 1];
-                  if (!latest || latest.pt.yearsBeforePresent > 1.5) return null;
-                  const isDimmed =
-                    hoveredPoint !== null && hoveredPoint.trendId !== trend.id;
+            {/* Single Calm Key-Moment Annotation (matching v1-story.png; others appear on tap/hover) */}
+            {primaryKeyAnnotation && logChromeOpacity > 0.6 && (
+              <g
+                className="milestone-callouts"
+                pointerEvents="none"
+                opacity={logChromeOpacity}
+              >
+                <circle
+                  cx={primaryKeyAnnotation.px}
+                  cy={primaryKeyAnnotation.py}
+                  r={4.2}
+                  fill={palette.accent}
+                />
+                {(() => {
+                  const placeLeft = primaryKeyAnnotation.px > plotLeft + plotW * 0.38;
+                  const lineEndX = placeLeft
+                    ? Math.max(plotLeft + 92, primaryKeyAnnotation.px - 42)
+                    : Math.min(plotRight - 92, primaryKeyAnnotation.px + 42);
+                  const textX = placeLeft ? lineEndX - 6 : lineEndX + 6;
+                  const anchor = placeLeft ? "end" : "start";
                   return (
-                    <circle
-                      key={`present-halo-${trend.id}`}
-                      data-present-pulse="true"
-                      cx={latest.x}
-                      cy={latest.y}
-                      r={5.5}
-                      fill="none"
-                      stroke={trend.color}
-                      strokeWidth="1.7"
-                      opacity={isDimmed ? 0.2 : 0.85}
-                      className="present-pulse-ring"
-                    />
+                    <>
+                      <line
+                        x1={primaryKeyAnnotation.px + (placeLeft ? -6 : 6)}
+                        y1={primaryKeyAnnotation.py}
+                        x2={lineEndX}
+                        y2={primaryKeyAnnotation.py}
+                        stroke={palette.textSecondary}
+                        strokeWidth="1"
+                      />
+                      <text
+                        x={textX}
+                        y={primaryKeyAnnotation.py - 2}
+                        textAnchor={anchor}
+                        fill={palette.textPrimary}
+                        fontSize={isMobile ? "10.5" : "11.5"}
+                        fontWeight="600"
+                      >
+                        {primaryKeyAnnotation.timeLabel}
+                      </text>
+                      <text
+                        x={textX}
+                        y={primaryKeyAnnotation.py + 12}
+                        textAnchor={anchor}
+                        fill={palette.textSecondary}
+                        fontSize={isMobile ? "9.8" : "10.8"}
+                      >
+                        {primaryKeyAnnotation.milestone}
+                      </text>
+                    </>
                   );
-                })}
+                })()}
               </g>
             )}
 
-            {/* Direct On-Chart Landmark Milestone Callouts */}
-            <g
-              className="milestone-callouts"
-              pointerEvents="none"
-              opacity={logChromeOpacity}
-            >
-              {chartCallouts.map((c) => {
-                const isDimmed =
-                  hoveredPoint !== null && hoveredPoint.trendId !== c.trendId;
-                const anchorX = Math.max(
-                  c.boxX + 4,
-                  Math.min(c.boxX + c.boxW - 4, c.px)
-                );
-                const anchorY =
-                  c.boxY + c.boxH < c.py ? c.boxY + c.boxH : c.boxY;
-                const glyph = inferMilestoneGlyph(c.label);
-                const extraW = glyph ? 13 : 0;
-                const drawBoxW = c.boxW + extraW;
-                const drawBoxX = Math.min(c.boxX, plotRight - drawBoxW - 4);
-                return (
-                  <g key={c.id} opacity={isDimmed ? 0.2 : 0.94}>
-                    <line
-                      x1={c.px}
-                      y1={c.py}
-                      x2={anchorX}
-                      y2={anchorY}
-                      stroke={c.color}
-                      strokeWidth="1"
-                      strokeDasharray="2,2"
-                      opacity="0.65"
-                    />
-                    <rect
-                      x={drawBoxX}
-                      y={c.boxY}
-                      width={drawBoxW}
-                      height={c.boxH}
-                      rx={5}
-                      fill="#070C18"
-                      fillOpacity="0.92"
-                      stroke={c.color}
-                      strokeOpacity="0.65"
-                      strokeWidth="1.1"
-                    />
-                    {glyph && (
-                      <MilestoneSvgGlyph
-                        glyph={glyph}
-                        x={drawBoxX + 9}
-                        y={c.boxY + c.boxH / 2}
-                        size={9.5}
-                        color={c.color}
-                      />
-                    )}
-                    <text
-                      x={drawBoxX + (glyph ? 16 : drawBoxW / 2)}
-                      y={c.boxY + c.boxH / 2 + 3.2}
-                      textAnchor={glyph ? "start" : "middle"}
-                      fill="#E2E8F0"
-                      fontSize={isMobile ? "8.2" : "9.2"}
-                      fontWeight="500"
-                    >
-                      {c.label}
-                    </text>
-                  </g>
-                );
-              })}
-            </g>
-
-            {/* Direct Right-Edge Endpoint Value Badges (Anti-Collision) */}
+            {/* Direct Inline Right-Edge Endpoint Values Above Curves (no boxed pills, matching v1-story.png) */}
             <g className="endpoint-badges" opacity={logChromeOpacity}>
-              {endpointBadges.map((badge) => {
-                const isHovered = hoveredPoint?.trendId === badge.trend.id;
-                const badgeX = plotRight + (isMobile ? 6 : 12);
-                const maxBadgeW = layout.padRight - (isMobile ? 8 : 16);
-                const badgeText =
-                  badge.text.length > (isMobile ? 11 : 15)
-                    ? `${badge.text.slice(0, isMobile ? 10 : 14)}…`
-                    : badge.text;
+              {seriesPaths.map(({ trend, pts }, seriesIdx) => {
+                const latest = pts[pts.length - 1];
+                if (!latest) return null;
+                const seriesColor =
+                  seriesIdx === 0 ? palette.accent : palette.textSecondary;
+                const labelText =
+                  yMode === "relative"
+                    ? formatGrowthMultiplier(
+                        trend.points[0].value,
+                        trend.points[trend.points.length - 1].value
+                      )
+                    : formatValueHuman(latest.pt.value, trend.shortUnit);
                 return (
-                  <g
-                    key={`badge-${badge.trend.id}`}
-                    opacity={hoveredPoint && !isHovered ? 0.4 : 1}
+                  <text
+                    key={`inline-end-${trend.id}`}
+                    x={plotRight}
+                    y={Math.max(plotTop + 10, latest.y - 8)}
+                    textAnchor="end"
+                    fill={seriesColor}
+                    fontSize={isMobile ? "10" : "11"}
+                    fontWeight={seriesIdx === 0 ? "600" : "500"}
+                    className="font-mono-num"
                   >
-                    <line
-                      x1={plotRight + 2}
-                      y1={badge.rawY}
-                      x2={badgeX - 1}
-                      y2={badge.labelY}
-                      stroke={badge.color}
-                      strokeWidth="1.1"
-                      opacity="0.6"
-                    />
-                    <rect
-                      x={badgeX}
-                      y={badge.labelY - 9.5}
-                      width={Math.max(44, maxBadgeW)}
-                      height={19}
-                      rx={6}
-                      fill="#070C18"
-                      stroke={badge.color}
-                      strokeOpacity={isHovered ? "1" : "0.7"}
-                      strokeWidth={isHovered ? "1.6" : "1"}
-                    />
-                    <text
-                      x={badgeX + (isMobile ? 4.5 : 6)}
-                      y={badge.labelY + 3.5}
-                      fill={badge.color}
-                      fontSize={isMobile ? "8.5" : "9.8"}
-                      fontWeight="600"
-                      className="font-mono-num"
-                    >
-                      <SvgPowerText text={badgeText} />
-                    </text>
-                  </g>
+                    <SvgPowerText text={labelText} />
+                  </text>
                 );
               })}
             </g>
@@ -2082,263 +1756,197 @@ export function LogChartSVG({
       </div>
       )}
 
-      {/* Inline Single-Row Time Axis Controls (Desktop >=768px; mobile uses Adjust sheet) */}
-      <div className="hidden md:flex mt-3 px-3 py-2 rounded-xl bg-[#0B1221] border border-slate-800/90 flex-wrap items-center justify-between gap-3">
-        {/* Time Window Zoom */}
-        <div className="flex items-center gap-2">
-          <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-            Window
-          </span>
-          <div
-            className="inline-flex p-0.5 rounded-lg bg-[#070C18] border border-slate-800 gap-0.5"
-            role="group"
-            aria-label="X-Axis time window zoom"
-          >
-            {TIME_WINDOWS.map((win) => (
-              <button
-                key={win.id}
-                type="button"
-                aria-pressed={timeWindow === win.id}
-                onClick={() => onChangeTimeWindow(win.id)}
-                className={
-                  timeWindow === win.id
-                    ? "ui-btn px-2 py-0.5 rounded-md text-[11px] font-semibold bg-slate-800 text-white shadow-xs cursor-pointer"
-                    : "ui-btn px-2 py-0.5 rounded-md text-[11px] font-medium text-slate-400 hover:text-slate-100 cursor-pointer"
-                }
-              >
-                {win.shortLabel}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* Non-Linear Compression Exponent (tucked cleanly under Advanced on first view) */}
-        <div className="flex flex-wrap items-center gap-2">
-          {!advancedOpen ? (
-            <button
-              type="button"
-              onClick={() => setAdvancedOpen(true)}
-              className="ui-btn inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium text-slate-400 hover:text-slate-100 hover:bg-slate-800/80 cursor-pointer"
-            >
-              <span>Advanced</span>
-              <span className="text-[9px] opacity-70">▸</span>
-            </button>
-          ) : (
-            <>
-              <button
-                type="button"
-                onClick={() => setAdvancedOpen(false)}
-                className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 hover:text-slate-200 cursor-pointer"
-                title="Hide timeline compression controls"
-              >
-                Compression ▾
-              </button>
-              <div className="inline-flex p-0.5 rounded-lg bg-[#070C18] border border-slate-800 gap-0.5">
-                {X_PRESETS.map((preset) => {
-                  const match = Math.abs(preset.value - p) < 0.015;
-                  return (
-                    <button
-                      key={preset.value}
-                      type="button"
-                      title={preset.title}
-                      onClick={() => onChangeP(preset.value)}
-                      className={
-                        match
-                          ? "ui-btn px-1.5 py-0.5 rounded-md text-[11px] font-mono-num font-semibold bg-slate-800 text-white shadow-xs cursor-pointer"
-                          : "ui-btn px-1.5 py-0.5 rounded-md text-[11px] font-mono-num font-medium text-slate-400 hover:text-slate-100 cursor-pointer"
-                      }
-                    >
-                      {preset.label}
-                    </button>
-                  );
-                })}
-              </div>
-              <input
-                type="range"
-                min={0.25}
-                max={1.0}
-                step={0.01}
-                value={p}
-                onChange={(e) => onChangeP(parseFloat(e.target.value))}
-                className="w-24 sm:w-28 h-1.5 bg-slate-800 rounded-lg cursor-pointer"
-                aria-label="Timeline compression exponent"
-              />
-              <span className="text-[11px] font-mono-num font-semibold text-slate-300 w-10 text-right">
-                p={p.toFixed(2)}
-              </span>
-            </>
-          )}
-        </div>
-      </div>
-
-      {/* Compact Legend & Keyboard Hint */}
-      <div className="mt-3 pt-3 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300">
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5">
-          {activeTrends.map((t) => {
-            let axisTag = "";
-            if (yMode === "multi") {
-              const idx = pinnedTrendIds.indexOf(t.id);
-              axisTag = idx >= 0 ? ` · Y${idx + 1}` : "";
-            } else if (yMode === "relative") {
-              const firstV = t.points[0].value;
-              const lastV = t.points[t.points.length - 1].value;
-              const gain = Math.log10(lastV / firstV);
-              axisTag = ` (${gain >= 0 ? "+" : ""}${gain.toFixed(1)} OoM)`;
-            }
-
-            return (
-              <div key={t.id} className="inline-flex items-center gap-1.5">
-                <MarkerIcon shape={t.marker} color={t.color} size={10} />
-                <span className="font-medium text-slate-100">{t.name}</span>
-                <span className="text-slate-500 font-mono-num text-[11px]">
-                  {t.shortUnit}
-                  {axisTag}
-                </span>
-              </div>
-            );
-          })}
-        </div>
-
-        <span className="hidden sm:inline text-[11px] text-slate-500">
-          Hover or <span className="font-mono-num text-slate-300">← / →</span> to inspect · Double-click to Auto-fit
-        </span>
-        <span className="sm:hidden text-[11px] text-slate-500">
-          Tap any point to inspect milestone
-        </span>
-      </div>
-
-      {/* Phase 9: Live Growth Line under the chart (derived from real latest dataset rate) */}
-      {liveGrowthRate && !isEmbed && (
-        <div className="mt-2.5 px-3 py-1.5 rounded-xl bg-[#080E1E] border border-slate-800/80 flex items-center gap-2 text-[11px] sm:text-xs text-slate-300">
-          <span
-            className="w-2 h-2 rounded-full shrink-0"
-            style={{ backgroundColor: liveGrowthRate.color }}
-          />
-          <span className="font-mono-num">
-            {formatLiveGrowthLine(liveGrowthRate, liveSeconds)}
-          </span>
-        </div>
-      )}
-
-      {/* Phase 8 Interactive Play & Remix Bar: Remix, + Add a curve, Your Lifetime, Guess the Curve, Scroll 10k yrs, Surprise me */}
-      {!isEmbed && !isClassroom && activeTrends.length > 0 && (
-        <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            onClick={handleOpenRemix}
-            className="ui-btn inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-semibold bg-sky-500/15 border border-sky-400/35 text-sky-300 hover:bg-sky-500/25 cursor-pointer"
-            title="Open Share Studio with these datasets loaded as a remix"
-          >
-            <span>↻ Remix</span>
-          </button>
-
-          {onOpenExplorer && (
-            <button
-              type="button"
-              onClick={() => {
-                markFirstInteraction("add_curve");
-                onOpenExplorer();
-              }}
-              className="ui-btn inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-medium bg-[#080E1E] border border-slate-800 text-slate-200 hover:border-slate-600 hover:text-white cursor-pointer"
-            >
-              <span>+ Add a curve</span>
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={() => {
-              markFirstInteraction("lifetime_open");
-              setLifetimeOpen(true);
-            }}
-            className={
-              lifetimeBirthYear
-                ? "ui-btn inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-semibold bg-cyan-500/20 border border-cyan-400/40 text-cyan-200 cursor-pointer"
-                : "ui-btn inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-medium bg-[#080E1E] border border-slate-800 text-slate-200 hover:border-cyan-400/40 hover:text-cyan-200 cursor-pointer"
-            }
-          >
-            <span>
-              {lifetimeBirthYear
-                ? `Your lifetime (${lifetimeBirthYear})`
-                : "Your lifetime"}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              markFirstInteraction("guess_open");
-              setGuessOpen(true);
-            }}
-            className="ui-btn inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-semibold bg-amber-500/15 border border-amber-400/35 text-amber-200 hover:bg-amber-500/25 cursor-pointer"
-          >
-            <span>Guess the curve</span>
-          </button>
-
-          {onOpenScrollHistory && (
-            <button
-              type="button"
-              onClick={() => {
-                markFirstInteraction("scroll_history");
-                onOpenScrollHistory();
-              }}
-              className="ui-btn inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-medium bg-[#080E1E] border border-slate-800 text-rose-200 hover:border-rose-400/40 cursor-pointer"
-              title="Scroll horizontally through 10,000 years on a flat linear scale"
-            >
-              <span>Scroll 10k yrs →</span>
-            </button>
-          )}
-
-          {onSurpriseMe && (
-            <button
-              type="button"
-              onClick={() => {
-                skipIntro();
-                markFirstInteraction("surprise_me");
-                onSurpriseMe();
-              }}
-              className="ui-btn lg:hidden inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-semibold bg-indigo-500/15 border border-indigo-400/35 text-indigo-200 cursor-pointer"
-            >
-              <span>🎲 Surprise me</span>
-            </button>
-          )}
-        </div>
-      )}
-
-      {/* Deterministic "Try comparing with..." Discovery Pill */}
-      {!isClassroom && nextSuggestion && activeTrends.length > 0 && activeTrends.length < 4 && (
-        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#0B1221]/80 border border-slate-800/80">
-          <div className="flex flex-wrap items-center gap-2 text-xs min-w-0">
-            <span className="text-slate-400 shrink-0">Try comparing with:</span>
-            <button
-              type="button"
-              onClick={() => {
-                skipIntro();
-                trackEvent("compare_suggestion_clicked", {
-                  trendId: nextSuggestion.trend.id,
-                });
-                onCompareWithTrend(nextSuggestion.trend.id);
-                showToast(`Added ${nextSuggestion.trend.name} and auto-fitted`);
-              }}
-              className="ui-btn inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-sky-500/15 border border-sky-400/35 text-sky-300 hover:bg-sky-500/25 cursor-pointer"
-            >
+      {/* Clean Two-Line Editorial Legend (matching docs/design/v1-story.png) */}
+      <div className="mt-3 space-y-1.5 text-[13px] text-[var(--hc-text)]">
+        {activeTrends.map((t, idx) => {
+          const mult = formatGrowthMultiplier(
+            t.points[0].value,
+            t.points[t.points.length - 1].value
+          );
+          const lineColor = getCalmSeriesColor(idx, currentStory.theme);
+          return (
+            <div key={t.id} className="flex items-center gap-2.5">
               <span
-                className="w-2 h-2 rounded-full shrink-0"
-                style={{ backgroundColor: nextSuggestion.trend.color }}
+                className="w-4 h-[2.5px] rounded-full shrink-0"
+                style={{ backgroundColor: lineColor }}
+                aria-hidden="true"
               />
-              <span>+ {nextSuggestion.trend.name}</span>
-            </button>
-            <span className="hidden sm:inline text-[11px] text-slate-500 truncate">
-              {nextSuggestion.reason}
-            </span>
-          </div>
+              <span className="font-medium text-[var(--hc-text)]">{t.name}</span>
+              <span className="font-mono-num text-xs text-[var(--hc-text-secondary)]">
+                {mult}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Primary Action + Plain Text Navigation Row (matching docs/design/v1-story.png) */}
+      {!isEmbed && !isClassroom && activeTrends.length > 0 && (
+        <div className="mt-5 pt-4 border-t border-[var(--hc-rule)] space-y-2">
           <button
             type="button"
-            onClick={() => setShareOpen(true)}
-            className="hidden sm:inline-flex text-[11px] font-medium text-slate-400 hover:text-sky-300 cursor-pointer shrink-0"
+            onClick={() => {
+              markFirstInteraction("share");
+              if (typeof window !== "undefined" && window.innerWidth < 768) {
+                openMobileShareSheet();
+              } else {
+                openShareStudio();
+              }
+            }}
+            className="ui-btn w-full min-h-[48px] px-4 py-3 rounded-xl bg-[var(--hc-accent)] hover:opacity-95 text-white text-[15px] font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
           >
-            Open Share Studio →
+            <svg
+              width="17"
+              height="17"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.1"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8" />
+              <polyline points="16 6 12 2 8 6" />
+              <line x1="12" y1="2" x2="12" y2="15" />
+            </svg>
+            <span>Share this chart</span>
           </button>
+
+          <div className="grid grid-cols-3 gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => {
+                markFirstInteraction("play_menu");
+                setPlayMenuOpen(true);
+              }}
+              className="ui-btn min-h-[44px] px-2 py-2 rounded-xl text-[14px] font-medium text-[var(--hc-text)] hover:bg-[var(--hc-subtle)] cursor-pointer text-center"
+            >
+              Play
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                markFirstInteraction("make_your_own");
+                if (onOpenExplorer) onOpenExplorer();
+                else handleOpenRemix();
+              }}
+              className="ui-btn min-h-[44px] px-2 py-2 rounded-xl text-[14px] font-medium text-[var(--hc-text)] hover:bg-[var(--hc-subtle)] cursor-pointer text-center leading-tight"
+            >
+              Make your own
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                markFirstInteraction("adjust");
+                markExploreCombo();
+                trackEvent("adjust_opened", { storyId: currentStory.id });
+                setAdjustOpen(true);
+              }}
+              className="ui-btn min-h-[44px] px-2 py-2 rounded-xl text-[14px] font-medium text-[var(--hc-text)] hover:bg-[var(--hc-subtle)] cursor-pointer text-center"
+            >
+              Adjust
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Calm Play Menu Sheet (Why log?, Your lifetime, Guess the curve, Scroll, Surprise me) */}
+      {playMenuOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/40 backdrop-blur-[2px] flex items-end md:items-center md:justify-center md:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Play with this curve"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setPlayMenuOpen(false);
+          }}
+        >
+          <div className="w-full md:max-w-sm bg-[var(--hc-surface)] rounded-t-3xl md:rounded-2xl border border-[var(--hc-rule)] shadow-xl p-4 pb-6 space-y-1">
+            <div className="flex items-center justify-between px-2 pb-2 border-b border-[var(--hc-rule)]">
+              <h3 className="text-base font-semibold text-[var(--hc-text)]">Play</h3>
+              <button
+                type="button"
+                onClick={() => setPlayMenuOpen(false)}
+                className="w-9 h-9 rounded-lg text-[var(--hc-text-secondary)] hover:text-[var(--hc-text)] flex items-center justify-center cursor-pointer"
+                aria-label="Close play menu"
+              >
+                ×
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setPlayMenuOpen(false);
+                handleReplayWhyLog();
+              }}
+              className="w-full text-left px-3 py-3 rounded-xl hover:bg-[var(--hc-subtle)] cursor-pointer"
+            >
+              <div className="text-sm font-medium text-[var(--hc-text)]">Why log?</div>
+              <div className="text-xs text-[var(--hc-text-secondary)]">
+                Watch a normal chart unfold into a fair log scale
+              </div>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setPlayMenuOpen(false);
+                setLifetimeOpen(true);
+              }}
+              className="w-full text-left px-3 py-3 rounded-xl hover:bg-[var(--hc-subtle)] cursor-pointer"
+            >
+              <div className="text-sm font-medium text-[var(--hc-text)]">
+                {lifetimeBirthYear ? `Your lifetime (${lifetimeBirthYear})` : "Your lifetime"}
+              </div>
+              <div className="text-xs text-[var(--hc-text-secondary)]">
+                See how much changed since the year you were born
+              </div>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setPlayMenuOpen(false);
+                setGuessOpen(true);
+              }}
+              className="w-full text-left px-3 py-3 rounded-xl hover:bg-[var(--hc-subtle)] cursor-pointer"
+            >
+              <div className="text-sm font-medium text-[var(--hc-text)]">Guess the curve</div>
+              <div className="text-xs text-[var(--hc-text-secondary)]">
+                Draw your prediction for modern history
+              </div>
+            </button>
+            {onOpenScrollHistory && (
+              <button
+                type="button"
+                onClick={() => {
+                  setPlayMenuOpen(false);
+                  onOpenScrollHistory();
+                }}
+                className="w-full text-left px-3 py-3 rounded-xl hover:bg-[var(--hc-subtle)] cursor-pointer"
+              >
+                <div className="text-sm font-medium text-[var(--hc-text)]">Scroll through history</div>
+                <div className="text-xs text-[var(--hc-text-secondary)]">
+                  Walk 10,000 linear years to feel the flat line
+                </div>
+              </button>
+            )}
+            {onSurpriseMe && (
+              <button
+                type="button"
+                onClick={() => {
+                  setPlayMenuOpen(false);
+                  skipIntro();
+                  onSurpriseMe();
+                }}
+                className="w-full text-left px-3 py-3 rounded-xl hover:bg-[var(--hc-subtle)] cursor-pointer"
+              >
+                <div className="text-sm font-medium text-[var(--hc-text)]">Surprise me</div>
+                <div className="text-xs text-[var(--hc-text-secondary)]">
+                  Compare an unexpected pair of datasets
+                </div>
+              </button>
+            )}
+          </div>
         </div>
       )}
 
@@ -2439,10 +2047,10 @@ export function LogChartSVG({
         </div>
       )}
 
-      {/* Unified Adjust Modal / Sheet (Desktop + Mobile: Y-Mode, Scale Lock, Auto-fit, See as post, Window, Compression, Export) */}
+      {/* Calm Adjust Modal / Sheet (Desktop + Mobile) */}
       {adjustOpen && (
         <div
-          className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-[3px] flex items-end md:items-center md:justify-center md:p-4"
+          className="fixed inset-0 z-50 bg-black/40 backdrop-blur-[2px] flex items-end md:items-center md:justify-center md:p-4"
           role="dialog"
           aria-modal="true"
           aria-label="Adjust chart settings"
@@ -2450,12 +2058,12 @@ export function LogChartSVG({
             if (e.target === e.currentTarget) setAdjustOpen(false);
           }}
         >
-          <div className="w-full md:max-w-md bg-[#0F172A] rounded-t-3xl md:rounded-2xl shadow-2xl border-t md:border border-slate-800 p-4 pb-6 md:p-5 space-y-4 max-h-[88vh] overflow-y-auto">
+          <div className="w-full md:max-w-md bg-[var(--hc-surface)] text-[var(--hc-text)] rounded-t-3xl md:rounded-2xl shadow-xl border-t md:border border-[var(--hc-rule)] p-4 pb-6 md:p-5 space-y-4 max-h-[88vh] overflow-y-auto">
             <div className="flex flex-col items-center gap-2">
-              <span className="w-10 h-1 rounded-full bg-slate-700 md:hidden" aria-hidden="true" />
+              <span className="w-10 h-1 rounded-full bg-[var(--hc-rule)] md:hidden" aria-hidden="true" />
               <div className="w-full flex items-center justify-between">
-                <h3 className="text-sm font-bold text-slate-50">Adjust Chart</h3>
-                <div className="flex items-center gap-1.5">
+                <h3 className="text-base font-semibold text-[var(--hc-text)]">Adjust</h3>
+                <div className="flex items-center gap-2">
                   <button
                     type="button"
                     onClick={() => {
@@ -2463,29 +2071,46 @@ export function LogChartSVG({
                       onApplyAutoFit("workspace");
                       showToast("Auto-fitted chart layout");
                     }}
-                    className="ui-btn px-2.5 py-1 rounded-lg text-xs font-semibold bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 cursor-pointer"
+                    className="ui-btn px-2.5 py-1.5 rounded-lg text-xs font-medium border border-[var(--hc-rule)] text-[var(--hc-text)] hover:bg-[var(--hc-subtle)] cursor-pointer"
                   >
-                    ✦ {isAutoFit ? "Auto-fit" : "Re-fit"}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPostPreviewMode((m) => !m);
-                      setAdjustOpen(false);
-                    }}
-                    className="ui-btn px-2.5 py-1 rounded-lg text-xs font-medium bg-indigo-500/15 border border-indigo-400/30 text-indigo-200 cursor-pointer"
-                  >
-                    {postPreviewMode ? "Chart view" : "See as post"}
+                    {isAutoFit ? "Auto-fit" : "Re-fit"}
                   </button>
                   <button
                     type="button"
                     onClick={() => setAdjustOpen(false)}
-                    className="ui-btn px-2.5 py-1 rounded-lg text-xs font-semibold text-slate-950 bg-sky-400 cursor-pointer"
+                    className="ui-btn px-3 py-1.5 rounded-lg text-xs font-semibold text-white bg-[var(--hc-accent)] cursor-pointer"
                   >
                     Done
                   </button>
                 </div>
               </div>
+            </div>
+
+            {/* Appearance (Light default / Dark option) & Era Bands */}
+            <div className="flex items-center justify-between gap-2 pb-2 border-b border-[var(--hc-rule)] text-xs">
+              <div className="inline-flex items-center gap-1 p-0.5 rounded-lg bg-[var(--hc-subtle)] border border-[var(--hc-rule)]">
+                {(["light", "dark"] as const).map((th) => (
+                  <button
+                    key={th}
+                    type="button"
+                    onClick={() => onChangeTheme(th)}
+                    className={
+                      currentStory.theme === th
+                        ? "px-2.5 py-1 rounded-md font-semibold bg-[var(--hc-surface)] text-[var(--hc-text)] shadow-2xs capitalize cursor-pointer"
+                        : "px-2.5 py-1 rounded-md text-[var(--hc-text-secondary)] capitalize cursor-pointer"
+                    }
+                  >
+                    {th}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowEraBands((b) => !b)}
+                className="px-2.5 py-1 rounded-lg border border-[var(--hc-rule)] text-[var(--hc-text-secondary)] hover:text-[var(--hc-text)] cursor-pointer"
+              >
+                Era bands: {showEraBands ? "On" : "Off"}
+              </button>
             </div>
 
             {/* Y-Axis Mode */}
@@ -2672,35 +2297,7 @@ export function LogChartSVG({
         </div>
       )}
 
-      {/* Fixed Mobile Bottom CTA Bar (<768px): Opens Preview-First MobileShareSheet in <100ms */}
-      {!isEmbed && !isClassroom && !hoveredPoint && activeTrends.length > 0 && (
-        <div className="fixed inset-x-0 bottom-0 z-30 md:hidden px-3 py-2.5 bg-[#070C18]/92 backdrop-blur-md border-t border-slate-800 flex items-center gap-2">
-          <button
-            type="button"
-            onClick={openMobileShareSheet}
-            className="ui-btn flex-1 inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl text-sm font-bold bg-sky-400 text-slate-950 hover:bg-sky-300 shadow-lg shadow-sky-500/20 cursor-pointer"
-          >
-            <svg
-              width="15"
-              height="15"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.4"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <circle cx="18" cy="5" r="3" />
-              <circle cx="6" cy="12" r="3" />
-              <circle cx="18" cy="19" r="3" />
-              <line x1="8.59" y1="13.51" x2="15.42" y2="17.49" />
-              <line x1="15.41" y1="6.51" x2="8.59" y2="10.49" />
-            </svg>
-            <span>Share this chart</span>
-          </button>
-        </div>
-      )}
+      {/* Duplicate fixed bottom Share bar removed — primary Share CTA sits directly below the legend matching v1-story.png */}
 
       <MobileShareSheet
         open={mobileShareOpen}

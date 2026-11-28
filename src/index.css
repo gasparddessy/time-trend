@@ -1,15 +1,42 @@
 @import "tailwindcss";
 
+:root {
+  --hc-bg: #FFFFFF;
+  --hc-surface: #FFFFFF;
+  --hc-subtle: #F8F9FA;
+  --hc-text: #14161A;
+  --hc-text-secondary: #5B616B;
+  --hc-rule: #E6E8EB;
+  --hc-grid: #EEF0F2;
+  --hc-accent: #C2410C;
+  --hc-secondary-curve: #A3A8AF;
+  --hc-data-checked: #1F7A4D;
+}
+
+[data-theme="dark"] {
+  --hc-bg: #0B0E14;
+  --hc-surface: #111622;
+  --hc-subtle: #161C2B;
+  --hc-text: #F4F5F7;
+  --hc-text-secondary: #A3A8AF;
+  --hc-rule: #232938;
+  --hc-grid: #1A202E;
+  --hc-accent: #EA580C;
+  --hc-secondary-curve: #64748B;
+  --hc-data-checked: #34D399;
+}
+
 @layer base {
   body {
     font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-    background-color: #070C18;
-    color: #F8FAFC;
-    color-scheme: dark;
+    background-color: var(--hc-bg);
+    color: var(--hc-text);
+    color-scheme: light;
+    -webkit-font-smoothing: antialiased;
   }
 
   input[type="range"] {
-    accent-color: #38BDF8;
+    accent-color: var(--hc-accent);
   }
 }
 
@@ -22,35 +49,6 @@
   font-family: 'Newsreader', Georgia, 'Times New Roman', serif;
 }
 
-/* Living "Present" endpoint pulse (respects prefers-reduced-motion) */
-@keyframes presentPulse {
-  0% {
-    transform: scale(1);
-    opacity: 0.65;
-  }
-  70% {
-    transform: scale(2.4);
-    opacity: 0;
-  }
-  100% {
-    transform: scale(2.4);
-    opacity: 0;
-  }
-}
-
-.present-pulse-ring {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: presentPulse 2.4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .present-pulse-ring {
-    animation: none;
-    opacity: 0.35;
-  }
-}
-
 /* Classroom mode clean 1-page print stylesheet */
 @media print {
   @page {
@@ -59,7 +57,7 @@
   }
   body {
     background: #ffffff !important;
-    color: #0f172a !important;
+    color: #14161a !important;
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
   }
@@ -79,14 +77,14 @@
 }
 
 .ui-btn {
-  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease, opacity 0.16s ease, box-shadow 0.16s ease, transform 0.1s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, opacity 0.15s ease, transform 0.1s ease;
 }
 
 .ui-btn:active {
-  transform: scale(0.98);
+  transform: scale(0.99);
 }
 
-/* Smooth curve draw-in animation on load / dataset activation */
+/* Smooth curve draw-in animation on load / dataset activation (finishes <= 1.2s) */
 @keyframes curveDrawIn {
   from {
     stroke-dashoffset: 1;
@@ -99,7 +97,7 @@
 .curve-path-draw {
   stroke-dasharray: 1;
   stroke-dashoffset: 0;
-  animation: curveDrawIn 1.1s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: curveDrawIn 1.15s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -110,7 +108,7 @@
   }
 }
 
-/* Custom subtle dark scrollbars */
+/* Subtle scrollbars */
 .custom-scroll::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -121,12 +119,8 @@
 }
 
 .custom-scroll::-webkit-scrollbar-thumb {
-  background: #334155;
+  background: #D1D5DB;
   border-radius: 9999px;
-}
-
-.custom-scroll::-webkit-scrollbar-thumb:hover {
-  background: #475569;
 }
 
 .no-scrollbar::-webkit-scrollbar {

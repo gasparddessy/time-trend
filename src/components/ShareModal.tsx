@@ -535,13 +535,6 @@ export function ShareModal({
       : draftText.length;
   const xOverLimit = (platform === "x" || platform === "threads") && charCount > 280;
 
-  const scoreTone =
-    readability.score >= 85
-      ? "bg-emerald-500/15 border-emerald-400/35 text-emerald-300"
-      : readability.score >= 75
-        ? "bg-sky-500/15 border-sky-400/35 text-sky-300"
-        : "bg-amber-500/15 border-amber-400/40 text-amber-300";
-
   const primaryBtnStyles =
     platform === "x"
       ? "bg-slate-100 hover:bg-white text-slate-950"
@@ -601,16 +594,6 @@ export function ShareModal({
                 >
                   Share Studio
                 </h3>
-                <span
-                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono-num font-semibold border ${scoreTone}`}
-                  title={
-                    readability.warnings.length > 0
-                      ? readability.warnings.join(" ")
-                      : "Card readability score (no overlaps, clean framing)"
-                  }
-                >
-                  <span>Readability {readability.score}</span>
-                </span>
               </div>
               <p className="text-xs text-slate-400 truncate">
                 Native {spec.width}×{spec.height} ·{" "}

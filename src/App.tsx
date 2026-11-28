@@ -5,7 +5,6 @@ import { HelpModal } from "./components/HelpModal";
 import { LogChartSVG } from "./components/LogChartSVG";
 import { ScrollHistoryPage } from "./components/ScrollHistoryPage";
 import { StoryGallery } from "./components/StoryGallery";
-import { TrendingShelf } from "./components/TrendingShelf";
 import { TrendPillBar } from "./components/TrendPillBar";
 import type { StoryPreset } from "./data/stories";
 import { useGeminiResearcher } from "./hooks/useGeminiResearcher";
@@ -51,9 +50,9 @@ export default function App() {
   );
   const [isEmbed] = useState<boolean>(checkIsEmbedMode);
   const [isClassroom, setIsClassroom] = useState<boolean>(checkIsClassroomMode);
-  const [sidebarOpen, setSidebarOpen] = useState<boolean>(() =>
-    typeof window !== "undefined" ? window.innerWidth >= 1024 : true
-  );
+  // Part D: Datasets panel closed by default on both mobile & desktop; opens from "Make your own"
+  const [sidebarOpen, setSidebarOpen] = useState<boolean>(false);
+  const [menuOpen, setMenuOpen] = useState<boolean>(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [adminStoriesOpen, setAdminStoriesOpen] = useState(false);
   const [aiFocusTrigger, setAiFocusTrigger] = useState(0);
@@ -85,6 +84,12 @@ export default function App() {
       trackEvent("classroom_mode_opened", { storyId: store.currentStory.id });
     }
   }, [isClassroom, store.currentStory.id]);
+
+  // Sync light/dark theme attribute on document root
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    document.documentElement.setAttribute("data-theme", store.theme);
+  }, [store.theme]);
 
   const navigateToStories = () => {
     if (typeof window !== "undefined" && !window.location.pathname.startsWith("/stories")) {
@@ -274,129 +279,144 @@ export default function App() {
   }
 
   return (
-    <div className="max-w-[1600px] mx-auto px-2.5 sm:px-5 lg:px-6 py-2.5 sm:py-4">
-      {/* Global App Header */}
-      <header className="flex items-center justify-between gap-2 sm:gap-3 mb-2.5 sm:mb-3.5">
-        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
-          <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-[#0F172A] border border-slate-700/80 text-white flex items-center justify-center shadow-sm shrink-0">
+    <div
+      className={`mx-auto px-4 sm:px-6 py-3 sm:py-5 min-h-screen transition-[max-width] duration-200 ${
+        sidebarOpen && !isStoriesRoute && !isScrollRoute
+          ? "max-w-[1140px]"
+          : isStoriesRoute || isScrollRoute
+            ? "max-w-[1040px]"
+            : "max-w-[680px]"
+      }`}
+    >
+      {/* Calm Editorial App Header (matching docs/design/v1-story.png) */}
+      <header className="relative flex items-center justify-between gap-3 mb-2.5">
+        <button
+          type="button"
+          onClick={navigateToExplorer}
+          className="inline-flex items-center gap-2.5 min-h-[44px] cursor-pointer text-left"
+          aria-label="Humanity Curve home"
+        >
+          <svg
+            width="20"
+            height="20"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="var(--hc-accent)"
+            strokeWidth="2.4"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M4 19c4 0 7-1 8-7s3-7 8-7" />
+          </svg>
+          <span className="text-[16px] font-semibold tracking-tight text-[var(--hc-text)]">
+            Humanity Curve
+          </span>
+        </button>
+
+        {/* Minimal Hamburger Menu (44x44 touch target) */}
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => setMenuOpen((o) => !o)}
+            aria-expanded={menuOpen}
+            aria-label="Open navigation menu"
+            className="ui-btn w-11 h-11 -mr-2 rounded-xl text-[var(--hc-text)] hover:bg-[var(--hc-subtle)] flex items-center justify-center cursor-pointer"
+          >
             <svg
-              width="18"
-              height="18"
+              width="20"
+              height="20"
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
-              strokeWidth="2.2"
+              strokeWidth="2"
               strokeLinecap="round"
-              strokeLinejoin="round"
               aria-hidden="true"
             >
-              <path d="M3 20h18" stroke="#475569" />
-              <path d="M3 20V4" stroke="#475569" />
-              <path d="M5 17c5 0 9-1 11-4s3-7 4-9" stroke="#38BDF8" />
-              <circle cx="19.5" cy="4.5" r="2.2" fill="#38BDF8" stroke="none" />
+              {menuOpen ? (
+                <path d="M18 6L6 18M6 6l12 12" />
+              ) : (
+                <>
+                  <line x1="4" y1="7" x2="20" y2="7" />
+                  <line x1="4" y1="12" x2="20" y2="12" />
+                  <line x1="4" y1="17" x2="20" y2="17" />
+                </>
+              )}
             </svg>
-          </div>
-          <div className="min-w-0">
-            <h1 className="text-base sm:text-xl font-bold tracking-tight text-slate-50 leading-tight truncate">
-              Humanity Curve
-            </h1>
-            <p className="hidden sm:flex items-center gap-1.5 text-xs sm:text-sm text-slate-400">
-              <span>2 million years of human progress, on one log scale</span>
-              <span className="text-slate-600">·</span>
+          </button>
+
+          {menuOpen && (
+            <nav
+              aria-label="Main navigation"
+              className="absolute right-0 top-12 z-40 w-56 rounded-2xl bg-[var(--hc-surface)] border border-[var(--hc-rule)] shadow-lg py-1.5 text-sm"
+            >
               <button
                 type="button"
-                onClick={() => setHelpOpen(true)}
-                className="text-slate-300 hover:text-sky-400 font-medium transition-colors cursor-pointer"
+                onClick={() => {
+                  setMenuOpen(false);
+                  if (isStoriesRoute) navigateToExplorer();
+                  else navigateToStories();
+                }}
+                className="w-full text-left px-4 py-2.5 text-[var(--hc-text)] hover:bg-[var(--hc-subtle)] cursor-pointer"
               >
-                by Gaspard Dessy
+                {isStoriesRoute ? "Back to story" : "All stories"}
               </button>
-            </p>
-          </div>
-        </div>
-
-        {/* Right Header Actions */}
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={isStoriesRoute ? navigateToExplorer : navigateToStories}
-            className={
-              isStoriesRoute
-                ? "ui-btn inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs sm:text-sm font-semibold bg-sky-500/20 border border-sky-400/40 text-sky-300 cursor-pointer"
-                : "ui-btn inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium bg-[#0F172A] border border-slate-800 text-slate-300 hover:bg-slate-800/80 hover:text-white cursor-pointer"
-            }
-          >
-            <span>{isStoriesRoute ? "Explorer" : "Stories"}</span>
-          </button>
-
-          {store.isAdmin && (
-            <button
-              type="button"
-              onClick={() => setAdminStoriesOpen(true)}
-              className="ui-btn inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-amber-500/15 border border-amber-400/35 text-amber-300 hover:bg-amber-500/25 cursor-pointer"
-            >
-              <span>Curate</span>
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => setHelpOpen(true)}
-            className="ui-btn inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium bg-[#0F172A] border border-slate-800 text-slate-300 hover:bg-slate-800/80 hover:text-white cursor-pointer"
-            title="Learn how Humanity Curve works"
-            aria-label="How Humanity Curve works"
-          >
-            <svg
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <circle cx="12" cy="12" r="10" />
-              <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
-              <path d="M12 17h.01" />
-            </svg>
-            <span className="hidden sm:inline">How it works</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={store.resetView}
-            className="hidden sm:inline-flex ui-btn items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium bg-[#0F172A] border border-slate-800 text-slate-300 hover:bg-slate-800/80 hover:text-white cursor-pointer"
-            title="Reset active view, zoom, and scale controls to default"
-            aria-label="Reset view"
-          >
-            <svg
-              width="13"
-              height="13"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
-              <path d="M3 3v5h5" />
-            </svg>
-            <span className="hidden sm:inline">Reset View</span>
-          </button>
-
-          {!isStoriesRoute && (
-            <button
-              type="button"
-              aria-expanded={sidebarOpen}
-              onClick={() => setSidebarOpen((open) => !open)}
-              className="ui-btn inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs sm:text-sm font-semibold bg-sky-400 text-slate-950 hover:bg-sky-300 shadow-xs cursor-pointer"
-            >
-              <span className="lg:hidden">Data ({store.trends.length})</span>
-              <span className="hidden lg:inline">
-                {sidebarOpen ? "Hide Datasets" : "Datasets"}
-              </span>
-            </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  navigateToScroll();
+                }}
+                className="w-full text-left px-4 py-2.5 text-[var(--hc-text)] hover:bg-[var(--hc-subtle)] cursor-pointer"
+              >
+                Scroll through history
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  setHelpOpen(true);
+                }}
+                className="w-full text-left px-4 py-2.5 text-[var(--hc-text)] hover:bg-[var(--hc-subtle)] cursor-pointer"
+              >
+                How it works
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  store.setTheme(store.theme === "dark" ? "light" : "dark");
+                }}
+                className="w-full text-left px-4 py-2.5 text-[var(--hc-text)] hover:bg-[var(--hc-subtle)] cursor-pointer flex items-center justify-between"
+              >
+                <span>Appearance</span>
+                <span className="text-xs text-[var(--hc-text-secondary)] capitalize">
+                  {store.theme}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  store.resetView();
+                }}
+                className="w-full text-left px-4 py-2.5 text-[var(--hc-text-secondary)] hover:bg-[var(--hc-subtle)] cursor-pointer"
+              >
+                Reset view
+              </button>
+              {store.isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setAdminStoriesOpen(true);
+                  }}
+                  className="w-full text-left px-4 py-2.5 text-[var(--hc-accent)] font-medium hover:bg-[var(--hc-subtle)] cursor-pointer border-t border-[var(--hc-rule)] mt-1 pt-2.5"
+                >
+                  Curate stories
+                </button>
+              )}
+            </nav>
           )}
         </div>
       </header>
@@ -423,22 +443,10 @@ export default function App() {
           }}
         />
       ) : (
-      <>
-        {/* Desktop Trending Shelf (Phase 8) */}
-        <TrendingShelf
-          trends={store.trends}
-          activeStoryId={store.currentStory.id}
-          onSelectStory={(story) => {
-            store.applyStoryPreset(story);
-            trackEvent("story_opened", { storyId: story.id, from: "trending_shelf" });
-          }}
-          onSurpriseMe={store.surpriseMe}
-          onOpenGallery={navigateToStories}
-        />
-      <div className="flex flex-col lg:flex-row gap-3 lg:gap-4 items-start">
-        {/* LEFT COLUMN: Chart First on Mobile, Plotted Strip Above on Desktop */}
-        <section className="w-full lg:flex-1 min-w-0 flex flex-col gap-2.5 lg:gap-3">
-          <div className="order-2 lg:order-1">
+      <div className="flex flex-col lg:flex-row gap-4 lg:gap-6 items-start">
+        {/* Main Calm Story Column */}
+        <section className="w-full lg:flex-1 min-w-0 flex flex-col gap-3">
+          {sidebarOpen && (
             <TrendPillBar
               activeTrends={store.activeTrends}
               totalCount={store.trends.length}
@@ -450,9 +458,9 @@ export default function App() {
               onTogglePinScale={store.togglePinScale}
               onOpenExplorer={handleOpenExplorer}
             />
-          </div>
+          )}
 
-          <div className="order-1 lg:order-2">
+          <div>
             <LogChartSVG
               activeTrends={store.activeTrends}
               allTrends={store.trends}
@@ -525,59 +533,27 @@ export default function App() {
           </div>
         )}
       </div>
-      </>
       )}
 
-      {/* Author & Brand Footer (with bottom padding on mobile so sticky Share bar never overlaps) */}
-      <footer className="mt-5 pb-16 md:pb-2 pt-3 border-t border-slate-800/70 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
-        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
-          <span>
-            A personal project by{" "}
-            <button
-              type="button"
-              onClick={() => setHelpOpen(true)}
-              className="text-slate-300 hover:text-sky-400 font-medium cursor-pointer"
-            >
-              Gaspard Dessy
-            </button>
-            , CEO of{" "}
-            <a
-              href="https://portcities.net/?utm_source=hucurve"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-slate-300 hover:text-sky-400 font-medium"
-            >
-              Portcities
-            </a>
-          </span>
-        </div>
-
-        <div className="flex items-center gap-3">
-          <a
-            href="https://x.com/GaspardBelgium?utm_source=hucurve"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-slate-400 hover:text-sky-400 inline-flex items-center gap-1 font-medium"
-            aria-label="Follow Gaspard Dessy on X"
-          >
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-              <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
-            </svg>
-            <span>@GaspardBelgium</span>
-          </a>
-          <a
-            href="https://www.linkedin.com/in/gasparddessy/?utm_source=hucurve"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-slate-400 hover:text-sky-400 inline-flex items-center gap-1 font-medium"
-            aria-label="Connect with Gaspard Dessy on LinkedIn"
-          >
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-              <path d="M19 3a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h14m-.5 15.5v-5.3a3.26 3.26 0 0 0-3.26-3.26c-.85 0-1.84.52-2.28 1.3v-1.11h-2.79v8.37h2.79v-4.93c0-.77.62-1.4 1.39-1.4a1.4 1.4 0 0 1 1.4 1.4v4.93h2.75M6.88 8.56a1.68 1.68 0 0 0 1.68-1.68c0-.93-.75-1.69-1.68-1.69a1.69 1.69 0 0 0-1.69 1.69c0 .93.76 1.68 1.69 1.68m1.39 9.94v-8.37H5.5v8.37h2.77z" />
-            </svg>
-            <span>LinkedIn</span>
-          </a>
-        </div>
+      {/* Calm Editorial Credit Line (matching docs/design/v1-story.png) */}
+      <footer className="mt-4 pb-4 pt-3 text-center text-xs text-[var(--hc-text-secondary)]">
+        A personal project by{" "}
+        <button
+          type="button"
+          onClick={() => setHelpOpen(true)}
+          className="text-[var(--hc-text-secondary)] hover:text-[var(--hc-text)] cursor-pointer"
+        >
+          Gaspard Dessy
+        </button>
+        , CEO of{" "}
+        <a
+          href="https://portcities.net/?utm_source=hucurve"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="underline underline-offset-2 text-[var(--hc-text)] hover:text-[var(--hc-accent)]"
+        >
+          Portcities
+        </a>
       </footer>
 
       <HelpModal open={helpOpen} onClose={() => setHelpOpen(false)} />

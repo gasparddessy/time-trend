@@ -146,7 +146,7 @@ export function useTrendsStore() {
     () => initialUrlRef.current?.headline ?? null
   );
   const [theme, setTheme] = useState<StoryTheme>(
-    () => initialUrlRef.current?.theme ?? "dark"
+    () => initialUrlRef.current?.theme ?? "light"
   );
   const [showCredit, setShowCredit] = useState<boolean>(
     () => initialUrlRef.current?.showCredit ?? true
@@ -633,7 +633,7 @@ export function useTrendsStore() {
     setCustomHook(null);
     setCustomHeadline(null);
     setRemixedFrom(undefined);
-    setTheme("dark");
+    setTheme("light");
     setShowCredit(true);
     setIsAutoFit(true);
   }, []);

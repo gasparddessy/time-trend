@@ -15,6 +15,12 @@ import {
 } from "../hooks/useGeminiResearcher";
 import { deleteSavedCard, saveCardDraft } from "./savedCards";
 import { chooseBestTimeWindow } from "./autoFit";
+import { EDITORIAL_TOKENS, getCalmSeriesColor } from "./designTokens";
+import {
+  computeHookMotionFrame,
+  HOOK_MOTION_MAX_MS,
+  parseHookMotionTokens,
+} from "./hookMotion";
 import {
   formatRateLimitMessage,
   SlidingWindowRateLimiter,
@@ -499,7 +505,7 @@ describe("Formatters, sanitization, export & rate limiting", () => {
       yMode: "relative" as const,
       p: 0.35,
       yOffsets: { global_gdp: 2 },
-      theme: "light" as const,
+      theme: "dark" as const,
       showCredit: false,
     };
     const qs = encodeStoryQuery(customStory);
@@ -509,7 +515,7 @@ describe("Formatters, sanitization, export & rate limiting", () => {
     expect(decoded?.yMode).toBe("relative");
     expect(decoded?.p).toBe(0.35);
     expect(decoded?.yOffsets).toEqual({ global_gdp: 2 });
-    expect(decoded?.theme).toBe("light");
+    expect(decoded?.theme).toBe("dark");
     expect(decoded?.showCredit).toBe(false);
 
     // Hook-first post templates
@@ -875,5 +881,42 @@ describe("Formatters, sanitization, export & rate limiting", () => {
     const saved = saveCardDraft(weapons, []);
     expect(saved.length).toBe(1);
     expect(deleteSavedCard(saved[0].id, saved).length).toBe(0);
+  });
+
+  it("enforces Phase 10 Part D editorial tokens and calm text-in-motion reveal", () => {
+    expect(EDITORIAL_TOKENS.light.bg).toBe("#FFFFFF");
+    expect(EDITORIAL_TOKENS.light.textPrimary).toBe("#14161A");
+    expect(EDITORIAL_TOKENS.light.textSecondary).toBe("#5B616B");
+    expect(EDITORIAL_TOKENS.light.accent).toBe("#C2410C");
+    expect(EDITORIAL_TOKENS.light.secondaryCurve).toBe("#A3A8AF");
+    expect(EDITORIAL_TOKENS.light.dataChecked).toBe("#1F7A4D");
+
+    // Primary curve uses accent, every other curve uses neutral grey
+    expect(getCalmSeriesColor(0, "light")).toBe("#C2410C");
+    expect(getCalmSeriesColor(1, "light")).toBe("#A3A8AF");
+    expect(getCalmSeriesColor(2, "light")).toBe("#A3A8AF");
+
+    const hook =
+      "Weapons got 25× stronger in 2 million years. Then 3,000× in one summer.";
+    const tokens = parseHookMotionTokens(hook);
+    expect(tokens.some((t) => t.countUpTarget?.value === 3000)).toBe(true);
+    expect(
+      tokens
+        .filter((t) => t.isUnderlinePhrase)
+        .map((t) => t.text)
+        .join(" ")
+    ).toBe("in one summer.");
+
+    // Mid-animation shows count-up and partial underline; reduced motion shows final state immediately
+    const mid = computeHookMotionFrame(hook, 600, false);
+    expect(mid.done).toBe(false);
+    const finalReduced = computeHookMotionFrame(hook, 0, true);
+    expect(finalReduced.done).toBe(true);
+    expect(finalReduced.underlineProgress).toBe(1);
+    expect(finalReduced.words.every((w) => w.opacity === 1 && w.translateY === 0)).toBe(true);
+
+    const completed = computeHookMotionFrame(hook, HOOK_MOTION_MAX_MS, false);
+    expect(completed.done).toBe(true);
+    expect(completed.underlineProgress).toBe(1);
   });
 });

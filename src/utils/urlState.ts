@@ -176,7 +176,7 @@ export function encodeStoryQuery(story: Story): string {
 
   if (
     story.presetId &&
-    story.theme === "dark" &&
+    story.theme === "light" &&
     story.showCredit &&
     !story.remixedFrom
   ) {
@@ -206,8 +206,8 @@ export function encodeStoryQuery(story: Story): string {
   if (offStr) {
     params.set("off", offStr);
   }
-  if (story.theme === "light") {
-    params.set("th", "light");
+  if (story.theme === "dark") {
+    params.set("th", "dark");
   }
   if (!story.showCredit) {
     params.set("cr", "0");
@@ -249,7 +249,7 @@ export function buildStoryShareUrl(
 
   if (
     story.presetId &&
-    story.theme === "dark" &&
+    story.theme === "light" &&
     story.showCredit &&
     !story.remixedFrom
   ) {
