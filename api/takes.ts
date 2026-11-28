@@ -10,6 +10,7 @@ import {
   listImprovementSuggestions,
   listTakesForCard,
   moderateCommunityTake,
+  moderateImprovementSuggestion,
   recordCardReaction,
   reportCommunityTake,
   type ImprovementKind,
@@ -217,14 +218,45 @@ export default async function handler(
     }
     try {
       const body = await readBody(req);
+      if (typeof body.improvementId === "string" && body.improvementId.trim()) {
+        const impStatus = body.status;
+        if (impStatus !== "approved" && impStatus !== "rejected") {
+          res.statusCode = 400;
+          res.end(JSON.stringify({ ok: false, error: "Invalid improvement status." }));
+          return;
+        }
+        const result = await moderateImprovementSuggestion(
+          supabase,
+          body.improvementId.trim(),
+          impStatus
+        );
+        res.statusCode = result.ok ? 200 : 404;
+        res.end(JSON.stringify(result));
+        return;
+      }
+
       const takeId = typeof body.takeId === "string" ? body.takeId : "";
-      const status = body.status as TakeStatus;
-      if (status !== "published" && status !== "held" && status !== "rejected") {
+      const rawStatus = body.status as TakeStatus | undefined;
+      if (
+        rawStatus !== undefined &&
+        rawStatus !== "published" &&
+        rawStatus !== "held" &&
+        rawStatus !== "rejected"
+      ) {
         res.statusCode = 400;
         res.end(JSON.stringify({ ok: false, error: "Invalid take status." }));
         return;
       }
-      const result = await moderateCommunityTake(supabase, takeId, status);
+      const featured =
+        typeof body.featuredInCarousel === "boolean"
+          ? body.featuredInCarousel
+          : undefined;
+      const result = await moderateCommunityTake(
+        supabase,
+        takeId,
+        rawStatus,
+        featured
+      );
       res.statusCode = result.ok ? 200 : 404;
       res.end(JSON.stringify(result));
     } catch (err) {

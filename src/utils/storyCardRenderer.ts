@@ -223,7 +223,28 @@ export function buildCardTimeSpanFootnote(
 }
 
 /**
- * WP1b: Strict footer attribution policy:
+ * WP11: Determines whether a share card displays the green "✓ Data-checked" seal
+ * top-right next to the wordmark:
+ * - Pending/unverified AI datasets: NEVER
+ * - Single take card: only when takeOverlay.dataChecked is true (contains verified number)
+ * - Split take card: when splitTakeOverlay.dataChecked is true
+ * - Curated preset card (story.presetId): ALWAYS (when !hasPendingDataset)
+ */
+export function shouldShowCardDataCheckedSeal(params: {
+  story: Story;
+  hasPendingDataset: boolean;
+  takeOverlay?: TakeCardOverlay | null;
+  splitTakeOverlay?: SplitTakeCardOverlay | null;
+}): boolean {
+  if (params.hasPendingDataset) return false;
+  if (params.takeOverlay) return Boolean(params.takeOverlay.dataChecked);
+  if (params.splitTakeOverlay) return Boolean(params.splitTakeOverlay.dataChecked);
+  return Boolean(params.story.presetId);
+}
+
+/**
+ * WP1b + WP11: Strict footer attribution policy:
+ * - Split take cards -> "hucurve.com · Two takes" + "Takes are their authors' own."
  * - Take cards -> "hucurve.com · Take by <author>" + "Takes are their authors' own."
  * - Visitor / AI custom cards -> "hucurve.com" only (never Gaspard's name or handle)
  * - Curated preset cards -> Gaspard credit when showCredit is true
@@ -232,8 +253,15 @@ export function resolveCardFooterCredit(params: {
   story: Story;
   platform: SharePlatform;
   takeOverlay?: TakeCardOverlay | null;
+  splitTakeOverlay?: SplitTakeCardOverlay | null;
 }): { creditText: string; disclaimer: string | null } {
-  const { story, platform, takeOverlay } = params;
+  const { story, platform, takeOverlay, splitTakeOverlay } = params;
+  if (splitTakeOverlay) {
+    return {
+      creditText: `${APP_DISPLAY_DOMAIN} · Two takes`,
+      disclaimer: "Takes are their authors' own.",
+    };
+  }
   if (takeOverlay) {
     const author = takeOverlay.authorName.trim() || "Reader";
     return {
@@ -375,6 +403,7 @@ export function drawStoryCardOnCanvas(
     overrideMaxYbp = null,
     hookElapsedMs,
     takeOverlay = null,
+    splitTakeOverlay = null,
   } = opts;
   const spec = SHARE_FORMAT_SPECS[format];
   const W = spec.width;
@@ -447,8 +476,8 @@ export function drawStoryCardOnCanvas(
   ctx.font = `600 ${isWide ? 22 : 26}px ${SANS}`;
   ctx.fillText("Humanity Curve", contentX + logoSize + 14, cursorY + logoSize * 0.68);
 
-  // Phase 10 Part B (Issue #2) & Phase 11: "Unverified data" ribbon on pending AI datasets,
-  // OR green "Data-checked" seal (#1F7A4D) on verified take cards matching v2-take-card.png
+  // Phase 10 Part B (Issue #2) & WP11: "Unverified data" ribbon on pending AI datasets,
+  // OR green "✓ Data-checked" seal (#1F7A4D) on curated preset cards and verified take/split cards
   const hasPendingDataset = trends
     .filter((t) => story.trendIds.includes(t.id))
     .some((t) => t.status === "pending");
@@ -471,7 +500,14 @@ export function drawStoryCardOnCanvas(
     ctx.textAlign = "center";
     ctx.fillText(badgeText, bx + bw / 2, by + bh * 0.67);
     ctx.restore();
-  } else if (takeOverlay?.dataChecked) {
+  } else if (
+    shouldShowCardDataCheckedSeal({
+      story,
+      hasPendingDataset,
+      takeOverlay,
+      splitTakeOverlay,
+    })
+  ) {
     const badgeText = "✓ Data-checked";
     ctx.font = `600 ${isWide ? 16 : 19}px ${SANS}`;
     ctx.save();
@@ -483,7 +519,100 @@ export function drawStoryCardOnCanvas(
 
   cursorY += logoSize + (isWide ? 22 : 36);
 
-  // 3. Editorial Serif Hook OR Signed Take Quote (WP1a: never truncate takes!)
+  // 3. Editorial Serif Hook OR Signed Take Quote OR WP11 Split Card (2 opposing takes)
+  if (splitTakeOverlay) {
+    const colGap = isWide ? 36 : 40;
+    const colW = (contentW - colGap) / 2;
+    const leftX = contentX;
+    const rightX = contentX + colW + colGap;
+    const labelSize = isWide ? 14 : 18;
+    const authorSize = isWide ? 15 : 19;
+
+    const fitSplitQuote = (q: string) => {
+      const quoted = `“${q.trim()}”`;
+      let sz = isWide ? 24 : 30;
+      const floor = isWide ? 18 : 22;
+      const maxL = isWide ? 4 : 6;
+      let lines = wrapAllWords(quoted, colW, (s) => {
+        ctx.font = `italic 500 ${sz}px ${SERIF}`;
+        return ctx.measureText(s).width;
+      });
+      while (lines.length > maxL && sz > floor) {
+        sz = Math.max(floor, sz - 2);
+        lines = wrapAllWords(quoted, colW, (s) => {
+          ctx.font = `italic 500 ${sz}px ${SERIF}`;
+          return ctx.measureText(s).width;
+        });
+      }
+      return { sz, lines };
+    };
+
+    const leftFit = fitSplitQuote(splitTakeOverlay.left.quote);
+    const rightFit = fitSplitQuote(splitTakeOverlay.right.quote);
+    const sharedQuoteSize = Math.min(leftFit.sz, rightFit.sz);
+    const leftLines = wrapAllWords(`“${splitTakeOverlay.left.quote.trim()}”`, colW, (s) => {
+      ctx.font = `italic 500 ${sharedQuoteSize}px ${SERIF}`;
+      return ctx.measureText(s).width;
+    });
+    const rightLines = wrapAllWords(`“${splitTakeOverlay.right.quote.trim()}”`, colW, (s) => {
+      ctx.font = `italic 500 ${sharedQuoteSize}px ${SERIF}`;
+      return ctx.measureText(s).width;
+    });
+    const qLineH = Math.round(sharedQuoteSize * 1.2);
+    const topStart = cursorY;
+
+    // Left (Hope) column
+    ctx.textAlign = "left";
+    ctx.font = `700 ${labelSize}px ${SANS}`;
+    ctx.fillStyle = "#1F7A4D";
+    ctx.fillText(
+      (splitTakeOverlay.left.stanceLabel || "HOPE").toUpperCase(),
+      leftX,
+      topStart + labelSize
+    );
+    let lyCol = topStart + labelSize + 12;
+    ctx.font = `italic 500 ${sharedQuoteSize}px ${SERIF}`;
+    ctx.fillStyle = palette.textPrimary;
+    for (const line of leftLines) {
+      lyCol += qLineH;
+      ctx.fillText(line, leftX, lyCol);
+    }
+    lyCol += authorSize + 10;
+    ctx.font = `600 ${authorSize}px ${SANS}`;
+    ctx.fillStyle = palette.textSecondary;
+    ctx.fillText(`— ${splitTakeOverlay.left.authorName}`, leftX, lyCol);
+
+    // Right (Worry) column
+    ctx.font = `700 ${labelSize}px ${SANS}`;
+    ctx.fillStyle = palette.accent;
+    ctx.fillText(
+      (splitTakeOverlay.right.stanceLabel || "WORRY").toUpperCase(),
+      rightX,
+      topStart + labelSize
+    );
+    let ryCol = topStart + labelSize + 12;
+    ctx.font = `italic 500 ${sharedQuoteSize}px ${SERIF}`;
+    ctx.fillStyle = palette.textPrimary;
+    for (const line of rightLines) {
+      ryCol += qLineH;
+      ctx.fillText(line, rightX, ryCol);
+    }
+    ryCol += authorSize + 10;
+    ctx.font = `600 ${authorSize}px ${SANS}`;
+    ctx.fillStyle = palette.textSecondary;
+    ctx.fillText(`— ${splitTakeOverlay.right.authorName}`, rightX, ryCol);
+
+    // Center hairline divider between opposing takes
+    const bottomCol = Math.max(lyCol, ryCol);
+    ctx.strokeStyle = palette.cardBorder;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(contentX + colW + colGap / 2, topStart + 4);
+    ctx.lineTo(contentX + colW + colGap / 2, bottomCol + 4);
+    ctx.stroke();
+
+    cursorY = bottomCol + (isWide ? 16 : 24);
+  } else {
   const displayHookText = takeOverlay ? `“${takeOverlay.quote}”` : story.hook;
   const hookFontStyle = takeOverlay ? "italic 500" : "500";
   let hookFontSize = isWide ? 40 : format === "story" ? 64 : format === "square" ? 54 : 62;
@@ -578,6 +707,7 @@ export function drawStoryCardOnCanvas(
   }
 
   cursorY += isWide ? 14 : 26;
+  }
 
   // 4. Dedicated Native Chart Layout for This Exact Aspect Ratio
   const footerH = isOg ? 24 : isWide ? 62 : isStory916 ? 186 : 148;
@@ -1130,11 +1260,12 @@ export function drawStoryCardOnCanvas(
       lx += totalW + 28;
     });
 
-    // WP1b: Strict footer attribution + real time-span footnote
+    // WP1b + WP11: Strict footer attribution + real time-span footnote
     const { creditText, disclaimer } = resolveCardFooterCredit({
       story,
       platform,
       takeOverlay,
+      splitTakeOverlay,
     });
     const dynamicSpanLine = buildCardTimeSpanFootnote(activeTrends, maxYbp);
 
@@ -1156,12 +1287,15 @@ export function drawStoryCardOnCanvas(
         : "";
       const factFooterText = takeOverlay
         ? `Fact. ${takeOverlay.factLine}`
-        : remixNote
-          ? `${remixNote} · ${dynamicSpanLine}${shiftedNote}`
-          : `${dynamicSpanLine}${shiftedNote}`;
+        : splitTakeOverlay
+          ? `Fact. ${splitTakeOverlay.factLine}`
+          : remixNote
+            ? `${remixNote} · ${dynamicSpanLine}${shiftedNote}`
+            : `${dynamicSpanLine}${shiftedNote}`;
 
       ctx.textAlign = "left";
-      ctx.fillStyle = takeOverlay ? palette.textPrimary : palette.textMuted;
+      ctx.fillStyle =
+        takeOverlay || splitTakeOverlay ? palette.textPrimary : palette.textMuted;
       ctx.font = `500 ${isStory916 ? 21 : 18}px ${SANS}`;
       const frameLines = wrapTextLines(ctx, factFooterText, contentW, 2);
       let fy = ly + (legRows > 1 ? 26 : isStory916 ? 38 : 34);
@@ -1178,7 +1312,8 @@ export function drawStoryCardOnCanvas(
       }
 
       ctx.textAlign = "right";
-      ctx.fillStyle = takeOverlay ? palette.textSecondary : palette.accent;
+      ctx.fillStyle =
+        takeOverlay || splitTakeOverlay ? palette.textSecondary : palette.accent;
       ctx.font = `600 ${isStory916 ? 21 : 18}px ${MONO}`;
       ctx.fillText(creditText, contentX + contentW, cardY + cardH - 22);
     }

@@ -19,6 +19,7 @@ import {
 } from "../utils/carouselSession";
 import { getClientDeviceId } from "../utils/deviceId";
 import {
+  findOpposingTakesPair,
   formatReactionSummaryLine,
   getVoteToTakePrompt,
   shouldShowReactionPercentages,
@@ -994,7 +995,12 @@ export function LogChartSVG({
     "optimistic" | "worried" | "contrarian" | "neutral"
   >("neutral");
   const [shareTargetTake, setShareTargetTake] = useState<UiCommunityTake | null>(null);
+  const [splitTargetPair, setSplitTargetPair] = useState<{
+    hope: UiCommunityTake;
+    worry: UiCommunityTake;
+  } | null>(null);
   const [likedTakeIds, setLikedTakeIds] = useState<Set<string>>(new Set());
+  const opposingTakesPair = useMemo(() => findOpposingTakesPair(cardTakes), [cardTakes]);
 
   useEffect(() => {
     if (isEmbed || isClassroom) return;
@@ -2169,13 +2175,30 @@ export function LogChartSVG({
           {/* Community Takes List + 1-Tap Share-a-Take + Suggest Improvement */}
           {cardTakes.length > 0 && (
             <div className="pt-2 space-y-2">
-              <div className="flex items-center justify-between text-xs">
+              <div className="flex items-center justify-between gap-2 text-xs flex-wrap">
                 <span className="font-semibold text-[var(--hc-text)]">
                   {cardTakes.length} {cardTakes.length === 1 ? "take" : "takes"} on this curve
                 </span>
-                <span className="text-[11px] text-[var(--hc-text-secondary)]">
-                  Takes are their authors&apos; own.
-                </span>
+                <div className="flex items-center gap-2.5">
+                  {opposingTakesPair && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        markFirstInteraction("two_takes_split");
+                        setShareTargetTake(null);
+                        setSplitTargetPair(opposingTakesPair);
+                        setTakeModalMode("take");
+                        setTakeModalOpen(true);
+                      }}
+                      className="px-2 py-0.5 rounded-full border border-[var(--hc-rule)] bg-[var(--hc-surface)] hover:border-[var(--hc-accent)] text-[11px] font-semibold text-[var(--hc-accent)] cursor-pointer"
+                    >
+                      Two takes
+                    </button>
+                  )}
+                  <span className="text-[11px] text-[var(--hc-text-secondary)]">
+                    Takes are their authors&apos; own.
+                  </span>
+                </div>
               </div>
               {cardTakes.slice(0, 4).map((tk) => (
                 <div
@@ -2798,9 +2821,11 @@ export function LogChartSVG({
             initialMode={takeModalMode}
             initialStance={takeInitialStance}
             initialShareTake={shareTargetTake}
+            initialSplitPair={splitTargetPair}
             onClose={() => {
               setTakeModalOpen(false);
               setShareTargetTake(null);
+              setSplitTargetPair(null);
             }}
             story={currentStory}
             trends={allTrends}

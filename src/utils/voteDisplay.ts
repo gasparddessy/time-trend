@@ -72,3 +72,20 @@ export function applyCoachMultiplierFix(
   const escaped = fix.wrongText.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   return draft.replace(new RegExp(escaped, "i"), fix.rightText);
 }
+
+/**
+ * WP11: Finds the top Hope (optimistic) and Worry (worried) takes on a curve
+ * for the Split Card ("Two takes") feature. Returns null unless both stances exist.
+ */
+export function findOpposingTakesPair<
+  T extends { id: string; stance?: string; likes: number; text: string; authorName: string }
+>(takes: T[]): { hope: T; worry: T } | null {
+  const hopeTakes = takes
+    .filter((t) => t.stance === "optimistic")
+    .sort((a, b) => b.likes - a.likes);
+  const worryTakes = takes
+    .filter((t) => t.stance === "worried")
+    .sort((a, b) => b.likes - a.likes);
+  if (hopeTakes.length === 0 || worryTakes.length === 0) return null;
+  return { hope: hopeTakes[0], worry: worryTakes[0] };
+}
