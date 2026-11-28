@@ -242,3 +242,18 @@ export function buildStoryShareUrl(
   const qs = params.toString();
   return `${APP_PUBLIC_URL}/s/${encodeURIComponent(slug)}${qs ? `?${qs}` : ""}`;
 }
+
+/**
+ * Generates a responsive iframe embed snippet for Substack, Notion, blogs, and articles.
+ */
+export function buildStoryEmbedCode(story: Story): string {
+  const rawQuery = encodeStoryQuery(story).replace(/^\?/, "");
+  const params = new URLSearchParams(rawQuery);
+  params.set("embed", "1");
+  const src = `${APP_PUBLIC_URL}/?${params.toString()}`;
+  const safeTitle = (story.hook || "Humanity Curve interactive chart").replace(
+    /"/g,
+    "&quot;"
+  );
+  return `<iframe src="${src}" title="${safeTitle}" width="100%" height="620" style="border:0;border-radius:16px;overflow:hidden;background:#070C18;" loading="lazy"></iframe>`;
+}

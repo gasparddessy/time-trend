@@ -1,20 +1,72 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AdminStoriesModal } from "./components/AdminStoriesModal";
 import { AiSidebar } from "./components/AiSidebar";
 import { HelpModal } from "./components/HelpModal";
 import { LogChartSVG } from "./components/LogChartSVG";
+import { StoryGallery } from "./components/StoryGallery";
 import { TrendPillBar } from "./components/TrendPillBar";
+import type { StoryPreset } from "./data/stories";
 import { useGeminiResearcher } from "./hooks/useGeminiResearcher";
 import { useTrendsStore } from "./hooks/useTrendsStore";
+import type { Story } from "./types/trend";
+import { trackEvent } from "./utils/analytics";
+import { APP_PUBLIC_URL, encodeStoryQuery } from "./utils/urlState";
+
+function checkIsStoriesRoute(): boolean {
+  if (typeof window === "undefined") return false;
+  return window.location.pathname.startsWith("/stories");
+}
+
+function checkIsEmbedMode(): boolean {
+  if (typeof window === "undefined") return false;
+  const params = new URLSearchParams(window.location.search);
+  return params.get("embed") === "1" || params.get("embed") === "true";
+}
 
 export default function App() {
   const store = useTrendsStore();
+  const [isStoriesRoute, setIsStoriesRoute] = useState<boolean>(
+    checkIsStoriesRoute
+  );
+  const [isEmbed] = useState<boolean>(checkIsEmbedMode);
   const [sidebarOpen, setSidebarOpen] = useState<boolean>(() =>
     typeof window !== "undefined" ? window.innerWidth >= 1024 : true
   );
   const [helpOpen, setHelpOpen] = useState(false);
   const [adminStoriesOpen, setAdminStoriesOpen] = useState(false);
   const [aiFocusTrigger, setAiFocusTrigger] = useState(0);
+
+  useEffect(() => {
+    const onPopState = () => setIsStoriesRoute(checkIsStoriesRoute());
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
+
+  const navigateToStories = () => {
+    if (typeof window !== "undefined" && !window.location.pathname.startsWith("/stories")) {
+      window.history.pushState(null, "", "/stories");
+    }
+    setIsStoriesRoute(true);
+    trackEvent("stories_gallery_opened");
+  };
+
+  const navigateToExplorer = () => {
+    if (typeof window !== "undefined" && window.location.pathname.startsWith("/stories")) {
+      const qs = encodeStoryQuery(store.currentStory);
+      window.history.pushState(null, "", `/${qs}`);
+    }
+    setIsStoriesRoute(false);
+  };
+
+  const handleOpenGalleryStory = (story: StoryPreset | Story) => {
+    store.applyStoryPreset(story);
+    if (typeof window !== "undefined") {
+      const qs = encodeStoryQuery(story);
+      window.history.pushState(null, "", `/${qs}`);
+    }
+    setIsStoriesRoute(false);
+    trackEvent("story_opened", { storyId: story.id, from: "gallery" });
+  };
 
   const ai = useGeminiResearcher({
     activeTrends: store.activeTrends,
@@ -29,6 +81,55 @@ export default function App() {
     setSidebarOpen(true);
     setAiFocusTrigger((n) => n + 1);
   };
+
+  // Compact Embed Shell (/?embed=1) for Substack, Notion, blogs & articles
+  if (isEmbed) {
+    const fullLink = `${APP_PUBLIC_URL}/${encodeStoryQuery(store.currentStory)}`;
+    return (
+      <div className="w-full min-h-screen bg-[#070C18] p-2 sm:p-3 flex flex-col gap-2">
+        <LogChartSVG
+          activeTrends={store.activeTrends}
+          allTrends={store.trends}
+          yMode={store.yMode}
+          onChangeYMode={store.setYMode}
+          pinnedTrendIds={store.pinnedTrendIds}
+          yRatio={store.yRatio}
+          onChangeYRatio={store.setYRatio}
+          p={store.p}
+          onChangeP={store.setP}
+          timeWindow={store.timeWindow}
+          onChangeTimeWindow={store.setTimeWindow}
+          maxYbp={store.timeWindowOption.maxYbp}
+          windowLabel={store.timeWindowOption.label}
+          activeStory={store.activeStory}
+          currentStory={store.currentStory}
+          yOffsets={store.yOffsets}
+          isAutoFit={store.isAutoFit}
+          isEmbed
+          onSelectStory={store.applyStoryPreset}
+          onApplyAutoFit={store.applyAutoFit}
+          onTogglePinScale={store.togglePinScale}
+          onShiftTrendOffset={store.shiftTrendOffset}
+          onChangeHook={store.setCustomHook}
+          onChangeHeadline={store.setCustomHeadline}
+          onChangeTheme={store.setTheme}
+          onChangeShowCredit={store.setShowCredit}
+          onCompareWithTrend={store.compareWithTrend}
+        />
+        <div className="flex items-center justify-between px-1 text-[11px] text-slate-400">
+          <span>Humanity Curve · Fair 1:1 log scale</span>
+          <a
+            href={fullLink}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-sky-400 hover:underline font-semibold"
+          >
+            Explore interactively on hucurve.com ↗
+          </a>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="max-w-[1600px] mx-auto px-2.5 sm:px-5 lg:px-6 py-2.5 sm:py-4">
@@ -73,6 +174,18 @@ export default function App() {
 
         {/* Right Header Actions */}
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={isStoriesRoute ? navigateToExplorer : navigateToStories}
+            className={
+              isStoriesRoute
+                ? "ui-btn inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs sm:text-sm font-semibold bg-sky-500/20 border border-sky-400/40 text-sky-300 cursor-pointer"
+                : "ui-btn inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium bg-[#0F172A] border border-slate-800 text-slate-300 hover:bg-slate-800/80 hover:text-white cursor-pointer"
+            }
+          >
+            <span>{isStoriesRoute ? "Explorer" : "Stories"}</span>
+          </button>
+
           {store.isAdmin && (
             <button
               type="button"
@@ -110,7 +223,7 @@ export default function App() {
           <button
             type="button"
             onClick={store.resetView}
-            className="ui-btn inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium bg-[#0F172A] border border-slate-800 text-slate-300 hover:bg-slate-800/80 hover:text-white cursor-pointer"
+            className="hidden sm:inline-flex ui-btn items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium bg-[#0F172A] border border-slate-800 text-slate-300 hover:bg-slate-800/80 hover:text-white cursor-pointer"
             title="Reset active view, zoom, and scale controls to default"
             aria-label="Reset view"
           >
@@ -130,21 +243,30 @@ export default function App() {
             <span className="hidden sm:inline">Reset View</span>
           </button>
 
-          <button
-            type="button"
-            aria-expanded={sidebarOpen}
-            onClick={() => setSidebarOpen((open) => !open)}
-            className="ui-btn inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs sm:text-sm font-semibold bg-sky-400 text-slate-950 hover:bg-sky-300 shadow-xs cursor-pointer"
-          >
-            <span className="lg:hidden">Datasets ({store.trends.length})</span>
-            <span className="hidden lg:inline">
-              {sidebarOpen ? "Hide Datasets" : "Datasets"}
-            </span>
-          </button>
+          {!isStoriesRoute && (
+            <button
+              type="button"
+              aria-expanded={sidebarOpen}
+              onClick={() => setSidebarOpen((open) => !open)}
+              className="ui-btn inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs sm:text-sm font-semibold bg-sky-400 text-slate-950 hover:bg-sky-300 shadow-xs cursor-pointer"
+            >
+              <span className="lg:hidden">Data ({store.trends.length})</span>
+              <span className="hidden lg:inline">
+                {sidebarOpen ? "Hide Datasets" : "Datasets"}
+              </span>
+            </button>
+          )}
         </div>
       </header>
 
-      {/* Main Workspace: Chart-first on phones (<1024px), 2-Column on Desktop */}
+      {/* Story Gallery (/stories) OR Main Interactive Workspace (/) */}
+      {isStoriesRoute ? (
+        <StoryGallery
+          trends={store.trends}
+          onOpenStory={handleOpenGalleryStory}
+          onBackToExplorer={navigateToExplorer}
+        />
+      ) : (
       <div className="flex flex-col lg:flex-row gap-3 lg:gap-4 items-start">
         {/* LEFT COLUMN: Chart First on Mobile, Plotted Strip Above on Desktop */}
         <section className="w-full lg:flex-1 min-w-0 flex flex-col gap-2.5 lg:gap-3">
@@ -224,6 +346,7 @@ export default function App() {
           </div>
         )}
       </div>
+      )}
 
       {/* Author & Brand Footer (with bottom padding on mobile so sticky Share bar never overlaps) */}
       <footer className="mt-5 pb-16 md:pb-2 pt-3 border-t border-slate-800/70 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">

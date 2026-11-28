@@ -22,7 +22,12 @@ import {
   renderStoryCardBlob,
   SHARE_FORMAT_SPECS,
 } from "../utils/storyCardRenderer";
-import { buildStoryShareUrl } from "../utils/urlState";
+import { trackEvent } from "../utils/analytics";
+import { buildStoryEmbedCode, buildStoryShareUrl } from "../utils/urlState";
+import {
+  isRevealVideoSupported,
+  recordRevealVideo,
+} from "../utils/videoExporter";
 import { StoryCardPreview } from "./StoryCardPreview";
 
 interface ShareModalProps {
@@ -170,6 +175,10 @@ export function ShareModal({
   const [studioTab, setStudioTab] = useState<"post" | "customize">("post");
   const [aiSuggesting, setAiSuggesting] = useState(false);
   const [aiBadge, setAiBadge] = useState<string | null>(null);
+  const [videoExportProgress, setVideoExportProgress] = useState<number | null>(
+    null
+  );
+  const videoSupported = useMemo(() => isRevealVideoSupported(), []);
 
   const shareUrl = buildStoryShareUrl(story, {
     platform,
@@ -295,6 +304,10 @@ export function ShareModal({
       if (data.story?.hook) {
         onChangeHook(data.story.hook);
         if (data.story.headline) onChangeHeadline(data.story.headline);
+        trackEvent("ai_story_generated", {
+          source: data.story.source || "template",
+          cached: Boolean(data.cached),
+        });
         setAiBadge(
           data.cached
             ? "Cached AI copy"
@@ -332,7 +345,45 @@ export function ShareModal({
   const handleCopyLink = async () => {
     void uploadCustomOgCardIfNeeded(story, trends);
     const ok = await copyTextToClipboard(shareUrl);
+    trackEvent("share_clicked", { platform: "link", format });
     flashFeedback(ok ? `Copied ${shareUrl}` : shareUrl, false);
+  };
+
+  const handleCopyEmbed = async () => {
+    const code = buildStoryEmbedCode(story);
+    const ok = await copyTextToClipboard(code);
+    trackEvent("embed_copied", { storyId: story.id });
+    flashFeedback(
+      ok
+        ? "Copied responsive <iframe> embed code for Substack, Notion, or blogs!"
+        : "Embed code ready — copy from clipboard"
+    );
+  };
+
+  const handleExportRevealVideo = async () => {
+    if (videoExportProgress !== null || activeTrends.length === 0) return;
+    setVideoExportProgress(0.02);
+    try {
+      const result = await recordRevealVideo({
+        story,
+        trends,
+        platform,
+        onProgress: (frac) => setVideoExportProgress(frac),
+      });
+      const videoName = `hucurve-${story.id}-reveal.${result.ext}`;
+      triggerDownload(result.blob, videoName, result.mimeType);
+      trackEvent("video_exported", { storyId: story.id, ext: result.ext });
+      flashFeedback(
+        `Saved 9:16 reveal video (${videoName}) — ready for Reels, TikTok & Shorts!`,
+        true
+      );
+    } catch (err) {
+      flashFeedback(
+        err instanceof Error ? err.message : "Could not export reveal video."
+      );
+    } finally {
+      setVideoExportProgress(null);
+    }
   };
 
   const handleCopyDraft = async () => {
@@ -341,6 +392,7 @@ export function ShareModal({
   };
 
   const handleSharePrimary = async () => {
+    trackEvent("share_clicked", { platform, format });
     void uploadCustomOgCardIfNeeded(story, trends);
     await copyTextToClipboard(draftText);
 
@@ -662,6 +714,31 @@ export function ShareModal({
                 className="ui-btn inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium bg-sky-500/15 border border-sky-400/30 text-sky-300 hover:bg-sky-500/25 cursor-pointer"
               >
                 <span>Copy Story Link</span>
+              </button>
+
+              {videoSupported && (
+                <button
+                  type="button"
+                  disabled={videoExportProgress !== null || activeTrends.length === 0}
+                  onClick={() => void handleExportRevealVideo()}
+                  className="ui-btn inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-rose-500/15 border border-rose-400/35 text-rose-200 hover:bg-rose-500/25 disabled:opacity-60 cursor-pointer"
+                  title="Record a 6.5s 9:16 Normal → Humanity Curve reveal video in your browser"
+                >
+                  <span>
+                    {videoExportProgress !== null
+                      ? `Recording ${Math.round(videoExportProgress * 100)}%…`
+                      : "▶ 9:16 Reveal Video"}
+                  </span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => void handleCopyEmbed()}
+                className="ui-btn inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium bg-slate-900 border border-slate-700 text-slate-300 hover:bg-slate-800 hover:text-white cursor-pointer"
+                title="Copy responsive HTML <iframe> embed code for Substack, Notion, or blogs"
+              >
+                <span>&lt;/&gt; Copy Embed</span>
               </button>
             </div>
           </div>

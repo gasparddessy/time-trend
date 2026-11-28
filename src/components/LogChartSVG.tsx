@@ -12,6 +12,7 @@ import type {
   Trend,
 } from "../types/trend";
 import { suggestNextComparison } from "../utils/autoFit";
+import { trackEvent } from "../utils/analytics";
 import {
   buildStoryPostDraft,
   buildTrendsCsv,
@@ -64,6 +65,7 @@ interface LogChartSVGProps {
   currentStory: Story;
   yOffsets: Record<string, number>;
   isAutoFit: boolean;
+  isEmbed?: boolean;
   onSelectStory: (story: StoryPreset) => void;
   onApplyAutoFit: (format?: ShareFormat | "workspace") => void;
   onTogglePinScale: (id: string) => void;
@@ -111,6 +113,7 @@ export function LogChartSVG({
   currentStory,
   yOffsets,
   isAutoFit,
+  isEmbed = false,
   onSelectStory,
   onApplyAutoFit,
   onTogglePinScale,
@@ -211,12 +214,15 @@ export function LogChartSVG({
   );
 
   const skipIntro = useCallback(() => {
+    if (introPhase !== "idle") {
+      trackEvent("intro_skipped");
+    }
     cancelMorphAnimations();
     markIntroSeen();
     setIntroPhase("idle");
     setViewScale("log");
     setMorphT(1);
-  }, [cancelMorphAnimations, markIntroSeen]);
+  }, [cancelMorphAnimations, introPhase, markIntroSeen]);
 
   const handleToggleScaleMode = useCallback(
     (next: "log" | "linear") => {
@@ -224,14 +230,15 @@ export function LogChartSVG({
       setIntroPhase("idle");
       setViewScale(next);
       setHover(null);
+      trackEvent("normal_view_toggled", { mode: next });
       animateMorphTo(next === "log" ? 1 : 0, next === "log" ? 1100 : 850);
     },
     [animateMorphTo, markIntroSeen]
   );
 
-  // First-visit punchy 3.5-4s in-canvas auto-reveal on '/' (skipped on repeat visits & shared links)
+  // First-visit punchy 3.5-4s in-canvas auto-reveal on '/' (skipped on repeat visits, embeds & shared links)
   useEffect(() => {
-    if (typeof window === "undefined") return;
+    if (typeof window === "undefined" || isEmbed) return;
     if (window.location.search.length > 0) return;
     if (window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) return;
     try {
@@ -251,6 +258,7 @@ export function LogChartSVG({
       animateMorphTo(1, 1800, () => {
         setIntroPhase("done_caption");
         markIntroSeen();
+        trackEvent("intro_completed");
         introTimerRef.current = window.setTimeout(() => {
           setIntroPhase("idle");
         }, 1100);
@@ -260,7 +268,7 @@ export function LogChartSVG({
     return () => {
       cancelMorphAnimations();
     };
-  }, [animateMorphTo, cancelMorphAnimations, markIntroSeen]);
+  }, [animateMorphTo, cancelMorphAnimations, isEmbed, markIntroSeen]);
 
   useEffect(() => {
     if (typeof window === "undefined" || !window.matchMedia) return;
@@ -655,6 +663,7 @@ export function LogChartSVG({
                   aria-pressed={isActive}
                   onClick={() => {
                     skipIntro();
+                    trackEvent("story_opened", { storyId: story.id, from: "bar" });
                     onSelectStory(story);
                   }}
                   className={
@@ -882,6 +891,7 @@ export function LogChartSVG({
             <button
               type="button"
               onClick={() => {
+                trackEvent("auto_fit_clicked", { source: "toolbar" });
                 onApplyAutoFit("workspace");
                 showToast("Auto-fitted time window, scales & alignment");
               }}
@@ -1832,6 +1842,9 @@ export function LogChartSVG({
               type="button"
               onClick={() => {
                 skipIntro();
+                trackEvent("compare_suggestion_clicked", {
+                  trendId: nextSuggestion.trend.id,
+                });
                 onCompareWithTrend(nextSuggestion.trend.id);
                 showToast(`Added ${nextSuggestion.trend.name} and auto-fitted`);
               }}
@@ -2177,7 +2190,7 @@ export function LogChartSVG({
       )}
 
       {/* Fixed Mobile Bottom CTA Bar (<768px): Prominent 1-Tap Native Share + Formats */}
-      {!hoveredPoint && activeTrends.length > 0 && (
+      {!isEmbed && !hoveredPoint && activeTrends.length > 0 && (
         <div className="fixed inset-x-0 bottom-0 z-30 md:hidden px-3 py-2.5 bg-[#070C18]/92 backdrop-blur-md border-t border-slate-800 flex items-center gap-2">
           <button
             type="button"

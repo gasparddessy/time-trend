@@ -13,7 +13,10 @@ import {
   computeEndpointBadges,
   computeXAxisTicks,
   computeYScales,
+  lerp,
   xScale,
+  xScaleLinear,
+  yScaleLinear,
 } from "./scales";
 
 export interface FormatSpec {
@@ -260,7 +263,14 @@ export function drawStoryCardOnCanvas(
   canvas: HTMLCanvasElement,
   opts: RenderStoryCardOptions
 ) {
-  const { story, trends, format, platform = "x", overrideCaption } = opts;
+  const {
+    story,
+    trends,
+    format,
+    platform = "x",
+    morphT = 1,
+    overrideCaption,
+  } = opts;
   const spec = SHARE_FORMAT_SPECS[format];
   const W = spec.width;
   const H = spec.height;
@@ -494,6 +504,9 @@ export function drawStoryCardOnCanvas(
   const plotW = plotRight - plotLeft;
   const plotH = plotBottom - plotTop;
 
+  const logAlpha = Math.max(0, Math.min(1, (morphT - 0.45) / 0.55));
+  const linearAlpha = Math.max(0, Math.min(1, (0.45 - morphT) / 0.45));
+
   if (activeTrends.length > 0) {
     const scales = computeYScales({
       activeTrends,
@@ -522,151 +535,206 @@ export function drawStoryCardOnCanvas(
       ctx.restore();
     }
 
-    // Shaded Last 100 Years Cliff Band
-    const rawX100 = xScale(100, story.p, layout, maxYbp);
-    const x100 = Math.max(layout.padLeft, rawX100);
-    const xPres = xScale(1, story.p, layout, maxYbp);
-    const bandW = Math.max(16, xPres - x100);
-
-    const cliffGrad = ctx.createLinearGradient(0, plotTop, 0, plotBottom);
-    cliffGrad.addColorStop(0, palette.cliffFillTop);
-    cliffGrad.addColorStop(1, palette.cliffFillBottom);
-    drawRoundedRect(ctx, ox + x100, plotTop, bandW, plotH, 8);
-    ctx.fillStyle = cliffGrad;
-    ctx.fill();
-
-    if (rawX100 >= layout.padLeft) {
+    // Shaded Last 100 Years Cliff Band (fades in with log scale)
+    if (logAlpha > 0.01) {
       ctx.save();
-      ctx.strokeStyle = palette.cliffStroke;
-      ctx.lineWidth = 1.8;
-      ctx.setLineDash([6, 5]);
-      ctx.globalAlpha = 0.75;
-      ctx.beginPath();
-      ctx.moveTo(ox + x100, plotTop);
-      ctx.lineTo(ox + x100, plotBottom);
-      ctx.stroke();
+      ctx.globalAlpha = logAlpha;
+      const rawX100 = xScale(100, story.p, layout, maxYbp);
+      const x100 = Math.max(layout.padLeft, rawX100);
+      const xPres = xScale(1, story.p, layout, maxYbp);
+      const bandW = Math.max(16, xPres - x100);
+
+      const cliffGrad = ctx.createLinearGradient(0, plotTop, 0, plotBottom);
+      cliffGrad.addColorStop(0, palette.cliffFillTop);
+      cliffGrad.addColorStop(1, palette.cliffFillBottom);
+      drawRoundedRect(ctx, ox + x100, plotTop, bandW, plotH, 8);
+      ctx.fillStyle = cliffGrad;
+      ctx.fill();
+
+      if (rawX100 >= layout.padLeft) {
+        ctx.save();
+        ctx.strokeStyle = palette.cliffStroke;
+        ctx.lineWidth = 1.8;
+        ctx.setLineDash([6, 5]);
+        ctx.globalAlpha = 0.75 * logAlpha;
+        ctx.beginPath();
+        ctx.moveTo(ox + x100, plotTop);
+        ctx.lineTo(ox + x100, plotBottom);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      ctx.textAlign = bandW < 180 ? "right" : "center";
+      ctx.fillStyle = palette.cliffStroke;
+      ctx.font = `600 ${isWide ? 14 : 18}px ${SANS}`;
+      ctx.fillText(
+        "Last 100 Years",
+        bandW < 180 ? plotRight : ox + x100 + bandW / 2,
+        plotTop - 12
+      );
       ctx.restore();
     }
 
-    ctx.textAlign = bandW < 180 ? "right" : "center";
-    ctx.fillStyle = palette.cliffStroke;
-    ctx.font = `600 ${isWide ? 14 : 18}px ${SANS}`;
-    ctx.fillText(
-      "Last 100 Years",
-      bandW < 180 ? plotRight : ox + x100 + bandW / 2,
-      plotTop - 12
-    );
-
-    // Left Y-Axis Rails or Shared Left Axis
-    if (story.yMode === "multi") {
-      for (const rail of scales.leftRails) {
-        ctx.save();
-        ctx.strokeStyle = rail.color;
-        ctx.globalAlpha = 0.5;
-        ctx.lineWidth = 1.8;
-        ctx.beginPath();
-        ctx.moveTo(ox + rail.axisX, oy + rail.railTopY);
-        ctx.lineTo(ox + rail.axisX, oy + rail.railBottomY);
-        ctx.stroke();
-        ctx.restore();
-
-        // Unit label
-        ctx.textAlign = "right";
-        ctx.fillStyle = rail.color;
-        ctx.font = `700 ${axisFontSize - 1}px ${MONO}`;
-        ctx.fillText(
-          rail.shortUnit,
-          ox + rail.axisX - 6,
-          oy + Math.max(layout.padTop - 12, rail.railTopY - 12)
-        );
-
-        let prevLabelY = Infinity;
-        for (const tk of rail.ticks) {
-          if (Math.abs(prevLabelY - tk.y) < axisFontSize * 1.45) continue;
-          prevLabelY = tk.y;
-
+    // Left Y-Axis Rails or Shared Left Axis (fades in with log scale)
+    if (logAlpha > 0.01) {
+      ctx.save();
+      ctx.globalAlpha = logAlpha;
+      if (story.yMode === "multi") {
+        for (const rail of scales.leftRails) {
+          ctx.save();
           ctx.strokeStyle = rail.color;
-          ctx.lineWidth = 1.4;
+          ctx.globalAlpha = 0.5 * logAlpha;
+          ctx.lineWidth = 1.8;
           ctx.beginPath();
-          ctx.moveTo(ox + rail.axisX - 6, oy + tk.y);
-          ctx.lineTo(ox + rail.axisX, oy + tk.y);
+          ctx.moveTo(ox + rail.axisX, oy + rail.railTopY);
+          ctx.lineTo(ox + rail.axisX, oy + rail.railBottomY);
           ctx.stroke();
+          ctx.restore();
 
+          // Unit label
+          ctx.textAlign = "right";
           ctx.fillStyle = rail.color;
+          ctx.font = `700 ${axisFontSize - 1}px ${MONO}`;
+          ctx.fillText(
+            rail.shortUnit,
+            ox + rail.axisX - 6,
+            oy + Math.max(layout.padTop - 12, rail.railTopY - 12)
+          );
+
+          let prevLabelY = Infinity;
+          for (const tk of rail.ticks) {
+            if (Math.abs(prevLabelY - tk.y) < axisFontSize * 1.45) continue;
+            prevLabelY = tk.y;
+
+            ctx.strokeStyle = rail.color;
+            ctx.lineWidth = 1.4;
+            ctx.beginPath();
+            ctx.moveTo(ox + rail.axisX - 6, oy + tk.y);
+            ctx.lineTo(ox + rail.axisX, oy + tk.y);
+            ctx.stroke();
+
+            ctx.fillStyle = rail.color;
+            drawPowerText(
+              ctx,
+              tk.label,
+              ox + rail.axisX - 10,
+              oy + tk.y + axisFontSize * 0.35,
+              "right",
+              axisFontSize,
+              "600",
+              MONO
+            );
+          }
+        }
+      } else {
+        let prevLabelY = Infinity;
+        for (const tk of scales.sharedAxisTicks) {
+          if (Math.abs(prevLabelY - tk.y) < axisFontSize * 1.45 && !tk.bold) continue;
+          prevLabelY = tk.y;
+          ctx.fillStyle = tk.labelColor;
           drawPowerText(
             ctx,
             tk.label,
-            ox + rail.axisX - 10,
+            plotLeft - 14,
             oy + tk.y + axisFontSize * 0.35,
             "right",
             axisFontSize,
-            "600",
+            tk.bold ? "700" : "500",
             MONO
           );
         }
       }
-    } else {
-      let prevLabelY = Infinity;
-      for (const tk of scales.sharedAxisTicks) {
-        if (Math.abs(prevLabelY - tk.y) < axisFontSize * 1.45 && !tk.bold) continue;
-        prevLabelY = tk.y;
-        ctx.fillStyle = tk.labelColor;
-        drawPowerText(
-          ctx,
-          tk.label,
-          plotLeft - 14,
-          oy + tk.y + axisFontSize * 0.35,
-          "right",
-          axisFontSize,
-          tk.bold ? "700" : "500",
-          MONO
-        );
-      }
+      ctx.restore();
     }
 
-    // X-Axis ticks (clean single/staggered row, guaranteed non-overlapping at large card font size!)
-    let prevXRight = -Infinity;
-    for (let i = 0; i < xTicks.length; i++) {
-      const tk = xTicks[i];
-      const isLast = tk.label === "Present";
-      const isAnchor = i === 0 || isLast || tk.isHighlight;
-      ctx.font = `${tk.isHighlight || isLast ? "700" : "500"} ${axisFontSize}px ${MONO}`;
-      const halfW = ctx.measureText(tk.label).width / 2;
-      const cx = Math.max(
-        plotLeft + halfW,
-        Math.min(plotRight - halfW, ox + tk.tx)
-      );
-      if (!isAnchor && cx - halfW < prevXRight + 14) continue;
-      if (isAnchor && cx - halfW < prevXRight + 8 && !isLast) continue;
+    // X-Axis ticks (Log scale)
+    if (logAlpha > 0.01) {
+      ctx.save();
+      ctx.globalAlpha = logAlpha;
+      let prevXRight = -Infinity;
+      for (let i = 0; i < xTicks.length; i++) {
+        const tk = xTicks[i];
+        const isLast = tk.label === "Present";
+        const isAnchor = i === 0 || isLast || tk.isHighlight;
+        ctx.font = `${tk.isHighlight || isLast ? "700" : "500"} ${axisFontSize}px ${MONO}`;
+        const halfW = ctx.measureText(tk.label).width / 2;
+        const cx = Math.max(
+          plotLeft + halfW,
+          Math.min(plotRight - halfW, ox + tk.tx)
+        );
+        if (!isAnchor && cx - halfW < prevXRight + 14) continue;
+        if (isAnchor && cx - halfW < prevXRight + 8 && !isLast) continue;
 
+        ctx.strokeStyle = palette.textMuted;
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(ox + tk.tx, plotBottom);
+        ctx.lineTo(ox + tk.tx, plotBottom + 7);
+        ctx.stroke();
+
+        ctx.textAlign = "center";
+        ctx.fillStyle = tk.isHighlight
+          ? palette.cliffStroke
+          : isLast
+            ? palette.textPrimary
+            : palette.textMuted;
+        ctx.fillText(tk.label, cx, plotBottom + axisFontSize + 12);
+        prevXRight = cx + halfW;
+      }
+      ctx.restore();
+    }
+
+    // Linear X-axis (visible during morphT < 0.45 reveal)
+    if (linearAlpha > 0.01) {
+      ctx.save();
+      ctx.globalAlpha = linearAlpha;
       ctx.strokeStyle = palette.textMuted;
-      ctx.lineWidth = 1.4;
+      ctx.lineWidth = 1.6;
       ctx.beginPath();
-      ctx.moveTo(ox + tk.tx, plotBottom);
-      ctx.lineTo(ox + tk.tx, plotBottom + 7);
+      ctx.moveTo(plotLeft, plotBottom);
+      ctx.lineTo(plotRight, plotBottom);
       ctx.stroke();
 
+      ctx.font = `600 ${axisFontSize}px ${MONO}`;
+      ctx.fillStyle = palette.textMuted;
+      ctx.textAlign = "left";
+      ctx.fillText(
+        getTimeWindow(story.timeWindow).label.split("→")[0].trim(),
+        plotLeft,
+        plotBottom + axisFontSize + 12
+      );
       ctx.textAlign = "center";
-      ctx.fillStyle = tk.isHighlight
-        ? palette.cliffStroke
-        : isLast
-          ? palette.textPrimary
-          : palette.textMuted;
-      ctx.fillText(tk.label, cx, plotBottom + axisFontSize + 12);
-      prevXRight = cx + halfW;
+      ctx.fillStyle = palette.cliffStroke;
+      ctx.fillText("Normal linear scale", plotLeft + plotW / 2, plotBottom + axisFontSize + 12);
+      ctx.textAlign = "right";
+      ctx.fillStyle = palette.textPrimary;
+      ctx.fillText("Present", plotRight, plotBottom + axisFontSize + 12);
+      ctx.restore();
     }
 
-    // Project curves & points
+    // Project curves & points (interpolating Linear -> Log via morphT)
     const seriesPaths = activeTrends.map((trend) => {
       const yFn = scales.yMapByTrend.get(trend.id);
-      const pts: RenderedPoint[] = trend.points.map((pt, pointIndex) => ({
-        x: xScale(pt.yearsBeforePresent, story.p, layout, maxYbp),
-        y: yFn ? yFn(pt.value) : layout.height - layout.padBottom,
-        trend,
-        pt,
-        trendId: trend.id,
-        pointIndex,
-      }));
+      const pts: RenderedPoint[] = trend.points.map((pt, pointIndex) => {
+        const logX = xScale(pt.yearsBeforePresent, story.p, layout, maxYbp);
+        const logY = yFn ? yFn(pt.value) : layout.height - layout.padBottom;
+        const x =
+          morphT >= 0.999
+            ? logX
+            : lerp(xScaleLinear(pt.yearsBeforePresent, layout, maxYbp), logX, morphT);
+        const y =
+          morphT >= 0.999
+            ? logY
+            : lerp(yScaleLinear(pt.value, trend, layout), logY, morphT);
+        return {
+          x,
+          y,
+          trend,
+          pt,
+          trendId: trend.id,
+          pointIndex,
+        };
+      });
       return { trend, pts };
     });
 
@@ -709,7 +777,10 @@ export function drawStoryCardOnCanvas(
     }
     ctx.restore();
 
-    // Direct Milestone Callouts (scaled for card readability >= 20px!)
+    // Direct Milestone Callouts & Endpoint Badges (fade in with log scale)
+    if (logAlpha > 0.01) {
+    ctx.save();
+    ctx.globalAlpha = logAlpha;
     const callouts = computeChartCallouts(seriesPaths, layout, maxYbp, false).slice(
       0,
       spec.maxCallouts
@@ -823,6 +894,8 @@ export function drawStoryCardOnCanvas(
         "700",
         MONO
       );
+    }
+    ctx.restore();
     }
   }
 

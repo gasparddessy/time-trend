@@ -17,6 +17,7 @@ import {
   buildTrendsJson,
 } from "./exporters";
 import {
+  buildStoryEmbedCode,
   buildStoryShareUrl,
   decodeViewFromUrl,
   encodeStoryQuery,
@@ -558,5 +559,14 @@ describe("Formatters, sanitization, export & rate limiting", () => {
       facts
     );
     expect(hype).toBe(false);
+  });
+
+  it("builds valid responsive iframe embed code with embed=1 and canonical hucurve.com origin", () => {
+    const weapons = STORY_PRESETS[0];
+    const embed = buildStoryEmbedCode(weapons);
+    expect(embed).toContain('<iframe src="https://www.hucurve.com/?');
+    expect(embed).toContain("s=weapons");
+    expect(embed).toContain("embed=1");
+    expect(embed).toContain('loading="lazy"');
   });
 });
