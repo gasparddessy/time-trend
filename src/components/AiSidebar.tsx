@@ -27,6 +27,7 @@ interface AiSidebarProps {
   yMode: AxisMode;
   focusTrigger: number;
   isAdmin?: boolean;
+  onClose?: () => void;
   onToggleTrend: (id: string) => void;
   onRemoveCustomTrend: (id: string) => void;
   onSendMessage: (text: string) => void;
@@ -113,6 +114,7 @@ export function AiSidebar({
   yMode,
   focusTrigger,
   isAdmin = false,
+  onClose,
   onToggleTrend,
   onRemoveCustomTrend,
   onSendMessage,
@@ -197,9 +199,14 @@ export function AiSidebar({
   const trimmedQuery = query.trim();
 
   return (
-    <aside className="w-full lg:w-[34%] xl:w-[32%] shrink-0 bg-white rounded-2xl border border-slate-200/80 shadow-xs flex flex-col overflow-hidden lg:sticky lg:top-4 h-[600px] lg:h-[calc(100vh-100px)] lg:min-h-[580px]">
+    <aside className="w-full bg-white rounded-t-3xl lg:rounded-2xl border border-slate-200/80 shadow-xl lg:shadow-xs flex flex-col overflow-hidden lg:sticky lg:top-4 max-h-[84vh] h-[84vh] lg:h-[calc(100vh-100px)] lg:max-h-none lg:min-h-[580px]">
+      {/* Mobile Sheet Handle */}
+      <div className="pt-2 pb-0.5 flex justify-center lg:hidden">
+        <span className="w-10 h-1 rounded-full bg-slate-300" aria-hidden="true" />
+      </div>
+
       {/* Pure, Minimal Header */}
-      <div className="px-4 pt-4 pb-3 space-y-3 border-b border-slate-100">
+      <div className="px-4 pt-2.5 lg:pt-4 pb-3 space-y-3 border-b border-slate-100">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <h2 className="text-sm font-semibold text-slate-900 tracking-tight">
@@ -210,18 +217,40 @@ export function AiSidebar({
             </span>
           </div>
 
-          {hasAiActivity && !isLoading && (
-            <button
-              type="button"
-              onClick={() => {
-                setShowHistory(false);
-                onClearChat();
-              }}
-              className="text-[11px] font-medium text-slate-400 hover:text-slate-700 cursor-pointer"
-            >
-              Clear AI
-            </button>
-          )}
+          <div className="flex items-center gap-2">
+            {hasAiActivity && !isLoading && (
+              <button
+                type="button"
+                onClick={() => {
+                  setShowHistory(false);
+                  onClearChat();
+                }}
+                className="text-[11px] font-medium text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
+                Clear AI
+              </button>
+            )}
+            {onClose && (
+              <button
+                type="button"
+                onClick={onClose}
+                className="lg:hidden ui-btn p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+                aria-label="Close datasets sheet"
+              >
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                >
+                  <path d="M18 6L6 18M6 6l12 12" />
+                </svg>
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Single Unified Search & AI Create Input */}

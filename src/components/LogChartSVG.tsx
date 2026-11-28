@@ -90,7 +90,18 @@ export function LogChartSVG({
   const [exportOpen, setExportOpen] = useState(false);
   const [ratioOpen, setRatioOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
+  const [adjustOpen, setAdjustOpen] = useState(false);
+  const [isCoarsePointer, setIsCoarsePointer] = useState(false);
   const [statusToast, setStatusToast] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !window.matchMedia) return;
+    const mq = window.matchMedia("(pointer: coarse)");
+    const update = () => setIsCoarsePointer(mq.matches);
+    update();
+    mq.addEventListener?.("change", update);
+    return () => mq.removeEventListener?.("change", update);
+  }, []);
 
   useEffect(() => {
     const el = wrapperRef.current;
@@ -140,6 +151,7 @@ export function LogChartSVG({
     [containerWidth, pinnedRailCount, activeTrends.length]
   );
   const isMobile = layout.width < 560;
+  const useTouchSheet = isCoarsePointer || containerWidth < 640;
 
   const plotLeft = layout.padLeft;
   const plotRight = layout.width - layout.padRight;
@@ -230,28 +242,36 @@ export function LogChartSVG({
     }
   };
 
+  const stepMilestone = (direction: -1 | 1) => {
+    if (renderedPoints.length === 0) return;
+    let curIdx = -1;
+    if (hover) {
+      curIdx = renderedPoints.findIndex(
+        (rp) => rp.trendId === hover.trendId && rp.pointIndex === hover.pointIndex
+      );
+    }
+    const nextIdx =
+      direction === 1
+        ? curIdx < 0
+          ? 0
+          : Math.min(renderedPoints.length - 1, curIdx + 1)
+        : curIdx < 0
+          ? renderedPoints.length - 1
+          : Math.max(0, curIdx - 1);
+    const next = renderedPoints[nextIdx];
+    if (next) {
+      setHover({ trendId: next.trendId, pointIndex: next.pointIndex });
+    }
+  };
+
   const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (renderedPoints.length === 0) return;
-    if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+    if (e.key === "ArrowRight") {
       e.preventDefault();
-      let curIdx = -1;
-      if (hover) {
-        curIdx = renderedPoints.findIndex(
-          (rp) => rp.trendId === hover.trendId && rp.pointIndex === hover.pointIndex
-        );
-      }
-      const nextIdx =
-        e.key === "ArrowRight"
-          ? curIdx < 0
-            ? 0
-            : Math.min(renderedPoints.length - 1, curIdx + 1)
-          : curIdx < 0
-            ? renderedPoints.length - 1
-            : Math.max(0, curIdx - 1);
-      const next = renderedPoints[nextIdx];
-      if (next) {
-        setHover({ trendId: next.trendId, pointIndex: next.pointIndex });
-      }
+      stepMilestone(1);
+    } else if (e.key === "ArrowLeft") {
+      e.preventDefault();
+      stepMilestone(-1);
     } else if (e.key === "Escape") {
       setHover(null);
     }
@@ -378,17 +398,80 @@ export function LogChartSVG({
     Math.abs(yRatio - 1.0) < 0.02 ? "1:1 Locked" : `${yRatio.toFixed(2)}×`;
 
   return (
-    <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-4 sm:p-5">
-      {/* Unified Chart Card Header: Title + Y-Mode + Scale Popover + Export */}
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-2.5 mb-3">
-        <div className="min-w-0">
-          <h2 className="text-base sm:text-lg font-semibold text-slate-900 leading-tight truncate">
+    <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-3 sm:p-5">
+      {/* Unified Chart Card Header: Wrapping Title + Desktop Controls / Mobile Adjust + Share */}
+      <div className="flex items-start justify-between gap-2.5 mb-2.5 sm:mb-3">
+        <div className="min-w-0 flex-1">
+          <h2 className="text-[15px] sm:text-lg font-semibold text-slate-900 leading-snug">
             {chartHeading}
           </h2>
-          <p className="text-xs text-slate-500 mt-0.5">{chartSubheading}</p>
+          <p className="text-[11px] sm:text-xs text-slate-500 mt-0.5 leading-snug">
+            {chartSubheading}
+          </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+        {/* Mobile Compact Actions (<768px): Adjust drawer + Share */}
+        <div className="flex md:hidden items-center gap-1.5 shrink-0 pt-0.5">
+          <button
+            type="button"
+            onClick={() => setAdjustOpen(true)}
+            className="ui-btn inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-medium bg-slate-100 border border-slate-200/80 text-slate-700 hover:bg-slate-200/70 cursor-pointer whitespace-nowrap"
+            aria-label="Adjust chart scale, window, and export"
+          >
+            <svg
+              width="12"
+              height="12"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <line x1="4" y1="21" x2="4" y2="14" />
+              <line x1="4" y1="10" x2="4" y2="3" />
+              <line x1="12" y1="21" x2="12" y2="12" />
+              <line x1="12" y1="8" x2="12" y2="3" />
+              <line x1="20" y1="21" x2="20" y2="16" />
+              <line x1="20" y1="12" x2="20" y2="3" />
+              <line x1="1" y1="14" x2="7" y2="14" />
+              <line x1="9" y1="8" x2="15" y2="8" />
+              <line x1="17" y1="16" x2="23" y2="16" />
+            </svg>
+            <span>Adjust</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={activeTrends.length === 0}
+            onClick={() => setShareOpen(true)}
+            className="ui-btn inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-semibold bg-slate-900 text-white hover:bg-slate-800 disabled:opacity-40 cursor-pointer whitespace-nowrap"
+            aria-label="Share graph"
+          >
+            <svg
+              width="12"
+              height="12"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <circle cx="18" cy="5" r="3" />
+              <circle cx="6" cy="12" r="3" />
+              <circle cx="18" cy="19" r="3" />
+              <line x1="8.59" y1="13.51" x2="15.42" y2="17.49" />
+              <line x1="15.41" y1="6.51" x2="8.59" y2="10.49" />
+            </svg>
+            <span>Share</span>
+          </button>
+        </div>
+
+        {/* Desktop Inline Controls (>=768px) */}
+        <div className="hidden md:flex flex-wrap items-center justify-end gap-1.5 shrink-0">
           {/* Y-Axis Mode Segmented Control */}
           <div
             className="inline-flex p-0.5 rounded-xl bg-slate-100 border border-slate-200/80"
@@ -586,10 +669,12 @@ export function LogChartSVG({
       {/* Chart SVG Wrapper */}
       <div
         ref={wrapperRef}
-        className="relative w-full outline-none rounded-xl focus:ring-2 focus:ring-blue-500/30 min-h-[400px] sm:min-h-[460px]"
+        className="relative w-full outline-none rounded-xl focus:ring-2 focus:ring-blue-500/30 min-h-[300px] sm:min-h-[460px]"
         tabIndex={0}
         aria-label="Interactive logarithmic dataset chart. Hover or use Left and Right arrow keys to inspect milestones."
-        onMouseLeave={() => setHover(null)}
+        onMouseLeave={() => {
+          if (!useTouchSheet) setHover(null);
+        }}
         onKeyDown={handleKeyDown}
       >
         {activeTrends.length > 0 && (
@@ -653,9 +738,9 @@ export function LogChartSVG({
                     <g key={rail.trendId} data-rail-id={rail.trendId}>
                       <line
                         x1={rail.axisX}
-                        y1={plotTop}
+                        y1={rail.railTopY}
                         x2={rail.axisX}
-                        y2={plotBottom}
+                        y2={rail.railBottomY}
                         stroke={rail.color}
                         strokeWidth={isHoveredTrend ? "2" : "1.2"}
                         opacity={isHoveredTrend ? "0.9" : "0.45"}
@@ -663,10 +748,10 @@ export function LogChartSVG({
 
                       <text
                         x={rail.axisX - 5}
-                        y={plotTop - 13}
+                        y={Math.max(plotTop - 11, rail.railTopY - 8)}
                         textAnchor="end"
                         fill={rail.color}
-                        fontSize={isMobile ? "9.5" : "10.5"}
+                        fontSize={isMobile ? "9" : "10.5"}
                         fontWeight="700"
                         className="font-mono-num"
                       >
@@ -872,8 +957,8 @@ export function LogChartSVG({
             <g className="endpoint-badges">
               {endpointBadges.map((badge) => {
                 const isHovered = hoveredPoint?.trendId === badge.trend.id;
-                const badgeX = plotRight + 12;
-                const maxBadgeW = layout.padRight - 16;
+                const badgeX = plotRight + (isMobile ? 6 : 12);
+                const maxBadgeW = layout.padRight - (isMobile ? 8 : 16);
                 return (
                   <g
                     key={`badge-${badge.trend.id}`}
@@ -882,7 +967,7 @@ export function LogChartSVG({
                     <line
                       x1={plotRight + 2}
                       y1={badge.rawY}
-                      x2={badgeX - 2}
+                      x2={badgeX - 1}
                       y2={badge.labelY}
                       stroke={badge.color}
                       strokeWidth="1.1"
@@ -891,7 +976,7 @@ export function LogChartSVG({
                     <rect
                       x={badgeX}
                       y={badge.labelY - 9.5}
-                      width={Math.max(46, maxBadgeW)}
+                      width={Math.max(44, maxBadgeW)}
                       height={19}
                       rx={6}
                       fill="#ffffff"
@@ -899,7 +984,7 @@ export function LogChartSVG({
                       strokeWidth={isHovered ? "1.6" : "1"}
                     />
                     <text
-                      x={badgeX + 6}
+                      x={badgeX + (isMobile ? 4.5 : 6)}
                       y={badge.labelY + 3.5}
                       fill={badge.color}
                       fontSize={isMobile ? "8.5" : "9.8"}
@@ -958,11 +1043,13 @@ export function LogChartSVG({
           </div>
         )}
 
-        {/* Floating Tooltip Card */}
+        {/* Floating Tooltip Card (Desktop pointer only; touch/mobile uses bottom sheet below) */}
         <div
           ref={tooltipRef}
           className={`tooltip-card absolute z-30 top-0 left-0 w-72 sm:w-80 bg-white/95 backdrop-blur-sm border border-slate-200/90 rounded-2xl shadow-xl p-3.5 text-left ${
-            hoveredPoint ? "opacity-100 visible" : "opacity-0 invisible"
+            !useTouchSheet && hoveredPoint
+              ? "opacity-100 visible"
+              : "opacity-0 invisible pointer-events-none"
           }`}
           style={{ transform: tooltipTransform }}
           aria-live="polite"
@@ -1053,8 +1140,8 @@ export function LogChartSVG({
         </div>
       </div>
 
-      {/* Inline Single-Row Time Axis Controls (right below the X-Axis) */}
-      <div className="mt-3 px-3 py-2 rounded-xl bg-slate-50/90 border border-slate-200/70 flex flex-wrap items-center justify-between gap-3">
+      {/* Inline Single-Row Time Axis Controls (Desktop >=768px; mobile uses Adjust sheet) */}
+      <div className="hidden md:flex mt-3 px-3 py-2 rounded-xl bg-slate-50/90 border border-slate-200/70 flex-wrap items-center justify-between gap-3">
         {/* Time Window Zoom */}
         <div className="flex items-center gap-2">
           <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
@@ -1155,10 +1242,320 @@ export function LogChartSVG({
           })}
         </div>
 
-        <span className="text-[11px] text-slate-400">
+        <span className="hidden sm:inline text-[11px] text-slate-400">
           Hover or use <span className="font-mono-num text-slate-500">← / →</span> to inspect
         </span>
+        <span className="sm:hidden text-[11px] text-slate-400">
+          Tap any point to inspect milestone
+        </span>
       </div>
+
+      {/* Touch / Mobile Non-Blocking Milestone Bottom Sheet */}
+      {useTouchSheet && hoveredPoint && tooltipStats && (
+        <div
+          className="fixed inset-x-0 bottom-0 z-40 p-2.5 sm:p-4 pointer-events-none"
+          role="region"
+          aria-label="Selected milestone details"
+        >
+          <div className="pointer-events-auto max-w-lg mx-auto bg-white rounded-2xl border border-slate-200 shadow-2xl p-3.5 space-y-2.5">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <span
+                    className="w-2.5 h-2.5 rounded-full shrink-0"
+                    style={{ backgroundColor: hoveredPoint.trend.color }}
+                  />
+                  <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 truncate">
+                    {hoveredPoint.trend.name}
+                  </span>
+                  <span className="text-[11px] font-mono-num font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 shrink-0">
+                    {hoveredPoint.pt.timeLabel}
+                  </span>
+                </div>
+                <div className="text-sm font-semibold text-slate-900 leading-snug mt-0.5">
+                  {hoveredPoint.pt.milestone}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setHover(null)}
+                className="ui-btn p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer shrink-0"
+                aria-label="Close milestone sheet"
+              >
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                >
+                  <path d="M18 6L6 18M6 6l12 12" />
+                </svg>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div className="bg-slate-50 rounded-xl p-2 border border-slate-100">
+                <div className="text-[10px] uppercase tracking-wider font-semibold text-slate-400">
+                  Exact Value
+                </div>
+                <div className="text-xs font-bold text-slate-900 mt-0.5 font-mono-num">
+                  {formatValueHuman(
+                    hoveredPoint.pt.value,
+                    hoveredPoint.trend.shortUnit
+                  )}
+                </div>
+              </div>
+              <div className="bg-slate-50 rounded-xl p-2 border border-slate-100">
+                <div className="text-[10px] uppercase tracking-wider font-semibold text-slate-400">
+                  Log Scale
+                </div>
+                <div className="text-xs font-bold text-blue-700 mt-0.5 font-mono-num">
+                  {tooltipStats.oomText}
+                </div>
+              </div>
+            </div>
+
+            {hoveredPoint.pt.note && (
+              <p className="text-xs text-slate-600 leading-relaxed">
+                {hoveredPoint.pt.note}
+              </p>
+            )}
+
+            <div className="flex items-center justify-between pt-1 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => stepMilestone(-1)}
+                className="ui-btn px-3 py-1 rounded-lg text-xs font-medium bg-slate-100 text-slate-700 hover:bg-slate-200 cursor-pointer"
+              >
+                ← Prev
+              </button>
+              <span className="text-[11px] text-slate-400 font-mono-num">
+                {hoveredPoint.pt.era}
+              </span>
+              <button
+                type="button"
+                onClick={() => stepMilestone(1)}
+                className="ui-btn px-3 py-1 rounded-lg text-xs font-medium bg-slate-100 text-slate-700 hover:bg-slate-200 cursor-pointer"
+              >
+                Next →
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Mobile Adjust Drawer (Y-Mode, Scale Lock, Time Window, Compression, Export) */}
+      {adjustOpen && (
+        <div
+          className="fixed inset-0 z-50 md:hidden bg-slate-900/45 backdrop-blur-[2px] flex items-end"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Adjust chart settings"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setAdjustOpen(false);
+          }}
+        >
+          <div className="w-full bg-white rounded-t-3xl shadow-2xl border-t border-slate-200 p-4 pb-6 space-y-4 max-h-[85vh] overflow-y-auto">
+            <div className="flex flex-col items-center gap-2">
+              <span className="w-10 h-1 rounded-full bg-slate-300" aria-hidden="true" />
+              <div className="w-full flex items-center justify-between">
+                <h3 className="text-sm font-bold text-slate-900">Adjust Chart</h3>
+                <button
+                  type="button"
+                  onClick={() => setAdjustOpen(false)}
+                  className="ui-btn px-2.5 py-1 rounded-lg text-xs font-semibold text-slate-600 bg-slate-100 cursor-pointer"
+                >
+                  Done
+                </button>
+              </div>
+            </div>
+
+            {/* Y-Axis Mode */}
+            <div className="space-y-1.5">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                Y-Axis Mode
+              </div>
+              <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-slate-100">
+                {Y_MODES.map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => onChangeYMode(m.id)}
+                    className={
+                      yMode === m.id
+                        ? "ui-btn py-2 rounded-lg text-xs font-semibold bg-white text-slate-900 shadow-xs cursor-pointer"
+                        : "ui-btn py-2 rounded-lg text-xs font-medium text-slate-600 cursor-pointer"
+                    }
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Scale Lock (Absolute mode with 2+ datasets) */}
+            {yMode === "multi" && activeTrends.length >= 2 && (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                    Y-Axis Scale Lock
+                  </span>
+                  <span className="text-xs font-mono-num font-semibold text-emerald-700">
+                    {yRatio.toFixed(2)}×
+                  </span>
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {RATIO_PRESETS.map((preset) => {
+                    const match = Math.abs(preset.value - yRatio) < 0.03;
+                    return (
+                      <button
+                        key={preset.value}
+                        type="button"
+                        onClick={() => onChangeYRatio(preset.value)}
+                        className={
+                          match
+                            ? "ui-btn py-1.5 px-2 rounded-xl text-[11px] font-semibold bg-slate-900 text-white cursor-pointer"
+                            : "ui-btn py-1.5 px-2 rounded-xl text-[11px] font-medium bg-slate-100 text-slate-600 cursor-pointer"
+                        }
+                      >
+                        {preset.value === 1 ? "1:1 Locked" : `${preset.value}:1`}
+                      </button>
+                    );
+                  })}
+                </div>
+                <input
+                  type="range"
+                  min={1.0}
+                  max={3.5}
+                  step={0.05}
+                  value={yRatio}
+                  onChange={(e) => onChangeYRatio(parseFloat(e.target.value))}
+                  className="w-full h-1.5 bg-slate-200 rounded-lg cursor-pointer"
+                  aria-label="Secondary Y-axis stretch ratio"
+                />
+              </div>
+            )}
+
+            {/* Time Window */}
+            <div className="space-y-1.5">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                Time Window
+              </div>
+              <div className="grid grid-cols-4 gap-1.5 p-1 rounded-xl bg-slate-100">
+                {TIME_WINDOWS.map((win) => (
+                  <button
+                    key={win.id}
+                    type="button"
+                    onClick={() => onChangeTimeWindow(win.id)}
+                    className={
+                      timeWindow === win.id
+                        ? "ui-btn py-1.5 rounded-lg text-xs font-semibold bg-slate-900 text-white cursor-pointer"
+                        : "ui-btn py-1.5 rounded-lg text-xs font-medium text-slate-600 cursor-pointer"
+                    }
+                  >
+                    {win.shortLabel}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Compression */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  Timeline Compression
+                </span>
+                <span className="text-xs font-mono-num font-semibold text-slate-700">
+                  p = {p.toFixed(2)}
+                </span>
+              </div>
+              <div className="grid grid-cols-3 gap-1.5">
+                {X_PRESETS.map((preset) => {
+                  const match = Math.abs(preset.value - p) < 0.015;
+                  return (
+                    <button
+                      key={preset.value}
+                      type="button"
+                      onClick={() => onChangeP(preset.value)}
+                      className={
+                        match
+                          ? "ui-btn py-1.5 rounded-xl text-xs font-mono-num font-semibold bg-slate-900 text-white cursor-pointer"
+                          : "ui-btn py-1.5 rounded-xl text-xs font-mono-num font-medium bg-slate-100 text-slate-600 cursor-pointer"
+                      }
+                    >
+                      p = {preset.label}
+                    </button>
+                  );
+                })}
+              </div>
+              <input
+                type="range"
+                min={0.25}
+                max={1.0}
+                step={0.01}
+                value={p}
+                onChange={(e) => onChangeP(parseFloat(e.target.value))}
+                className="w-full h-1.5 bg-slate-200 rounded-lg cursor-pointer"
+                aria-label="Timeline compression exponent"
+              />
+            </div>
+
+            {/* Export Actions */}
+            <div className="space-y-1.5 pt-2 border-t border-slate-100">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                Export Data &amp; Image
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  disabled={activeTrends.length === 0}
+                  onClick={() => {
+                    setAdjustOpen(false);
+                    void handleExportPng();
+                  }}
+                  className="ui-btn py-2 px-3 rounded-xl text-xs font-medium bg-slate-100 text-slate-700 disabled:opacity-40 cursor-pointer"
+                >
+                  PNG (2× Retina)
+                </button>
+                <button
+                  type="button"
+                  disabled={activeTrends.length === 0}
+                  onClick={() => {
+                    setAdjustOpen(false);
+                    handleExportSvg();
+                  }}
+                  className="ui-btn py-2 px-3 rounded-xl text-xs font-medium bg-slate-100 text-slate-700 disabled:opacity-40 cursor-pointer"
+                >
+                  SVG Vector
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAdjustOpen(false);
+                    handleExportCsv();
+                  }}
+                  className="ui-btn py-2 px-3 rounded-xl text-xs font-medium bg-slate-100 text-slate-700 cursor-pointer"
+                >
+                  CSV Data
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAdjustOpen(false);
+                    handleExportJson();
+                  }}
+                  className="ui-btn py-2 px-3 rounded-xl text-xs font-medium bg-slate-100 text-slate-700 cursor-pointer"
+                >
+                  JSON Data
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       <ShareModal
         open={shareOpen}

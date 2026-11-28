@@ -85,6 +85,33 @@ describe("LogScale mathematical specifications", () => {
     const d2 = y2(10) - y2(100);
     expect(d0).toBeCloseTo(d1, 5);
     expect(d0).toBeCloseTo(d2, 5);
+
+    // Clamped ticks: Population rail must NOT print absurd 10^20 ticks
+    const popRail = scales.leftRails.find((r) => r.trendId === "global_population")!;
+    const popLabels = popRail.ticks.map((t) => t.label);
+    expect(popLabels.some((lbl) => lbl.includes("²⁰") || lbl.includes("10¹⁵"))).toBe(false);
+    expect(popLabels.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("merges close 1945/1961 X-axis ticks into 1945–61 on 375px mobile and formats compact endpoint badges", () => {
+    const mobileLayout = computeLayout(351, 2, true);
+    const ticks = computeXAxisTicks(0.55, mobileLayout, true, 2_000_000);
+    const labels = ticks.map((t) => t.label);
+    expect(labels).toContain("1945–61");
+    expect(labels).toContain("Present");
+    expect(labels).not.toContain("100k ya");
+
+    const active = BUILTIN_TRENDS.filter((t) => t.active);
+    const scales = computeYScales({
+      activeTrends: active,
+      yMode: "multi",
+      pinnedTrendIds: active.map((t) => t.id),
+      yRatio: 1.0,
+      layout: mobileLayout,
+    });
+    const badges = computeEndpointBadges(active, scales.yMapByTrend, mobileLayout, "multi");
+    const popBadge = badges.find((b) => b.trend.id === "global_population")!;
+    expect(popBadge.text).toBe("8.2B");
   });
 
   it("computes anti-collision right-edge endpoint badges with >= 22px separation", () => {

@@ -37,6 +37,27 @@ export function formatValueHuman(val: number, shortUnit?: string): string {
   return `${mant.toFixed(1)}×10${toSup(exp)}${u}`;
 }
 
+/**
+ * Compact endpoint badge formatting for narrow mobile viewports (e.g. "8.2B", "2.1×10¹⁷ J").
+ */
+export function formatCompactEndpoint(val: number, shortUnit?: string): string {
+  const u = shortUnit && shortUnit.length <= 2 ? ` ${shortUnit}` : "";
+  if (val === 0) return `0${u}`;
+  const abs = Math.abs(val);
+  if (abs < 0.01) return `${val.toExponential(0)}${u}`;
+  if (abs < 1000) {
+    const str = abs < 10 ? Number(val.toFixed(1)) : Math.round(val);
+    return `${str}${u}`;
+  }
+  if (abs < 1e6) return `${(val / 1e3).toFixed(abs < 1e4 ? 1 : 0)}k${u}`;
+  if (abs < 1e9) return `${(val / 1e6).toFixed(abs < 1e7 ? 1 : 0)}M${u}`;
+  if (abs < 1e12) return `${(val / 1e9).toFixed(1)}B${u}`;
+  if (abs < 1e15) return `${(val / 1e12).toFixed(1)}T${u}`;
+  const exp = Math.floor(Math.log10(abs));
+  const mant = val / Math.pow(10, exp);
+  return `${mant.toFixed(1)}×10${toSup(exp)}${u}`;
+}
+
 export function formatValueSci(val: number, unit?: string): string {
   const exp = Math.floor(Math.log10(Math.abs(val)));
   if (exp >= -1 && exp <= 4) {
@@ -48,8 +69,9 @@ export function formatValueSci(val: number, unit?: string): string {
 
 export function formatTickPower(exp: number, shortUnit?: string): string {
   const r = Math.round(exp);
-  if (shortUnit === "people" || shortUnit === "People") {
-    const peopleMap: Record<number, string> = {
+  const lowerUnit = (shortUnit || "").toLowerCase();
+  if (lowerUnit === "people" || lowerUnit === "animals") {
+    const countMap: Record<number, string> = {
       3: "1k",
       4: "10k",
       5: "100k",
@@ -61,7 +83,7 @@ export function formatTickPower(exp: number, shortUnit?: string): string {
       11: "100B",
       12: "1T",
     };
-    return peopleMap[r] ?? `10${toSup(r)}`;
+    return countMap[r] ?? `10${toSup(r)}`;
   }
   if (r >= 0 && r <= 3) {
     const base = Math.pow(10, r);

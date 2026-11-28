@@ -1,6 +1,10 @@
 import { MAX_YBP, yearsSinceYear } from "../data/builtinTrends";
 import type { AxisMode, ChartLayout, RenderedPoint, Trend } from "../types/trend";
-import { formatTickPower, formatValueHuman } from "./formatters";
+import {
+  formatCompactEndpoint,
+  formatTickPower,
+  formatValueHuman,
+} from "./formatters";
 
 export const MAX_PINNED_RAILS = 3;
 
@@ -27,6 +31,8 @@ export interface LeftAxisRail {
   shortUnit: string;
   color: string;
   axisX: number;
+  railTopY: number;
+  railBottomY: number;
   isPrimary: boolean;
   ticks: Array<{ y: number; label: string }>;
 }
@@ -117,31 +123,31 @@ export function computeLayout(
   pinnedRailCount: number,
   showEndpointBadges = true
 ): ChartLayout {
-  const safeW = Math.max(320, containerWidth || 820);
+  const safeW = Math.max(300, containerWidth || 820);
   const isMobile = safeW < 560;
   const clampedRails = Math.max(1, Math.min(MAX_PINNED_RAILS, pinnedRailCount));
-  const railWidth = isMobile ? 48 : 66;
+  const railWidth = isMobile ? 42 : 66;
   const padLeft =
     clampedRails === 1
       ? isMobile
-        ? 60
+        ? 52
         : 78
-      : (isMobile ? 10 : 14) + clampedRails * railWidth;
+      : (isMobile ? 8 : 14) + clampedRails * railWidth;
   const padRight = showEndpointBadges
     ? isMobile
-      ? 78
+      ? 66
       : 118
     : isMobile
-      ? 22
+      ? 16
       : 34;
 
   return {
     width: safeW,
-    height: isMobile ? 400 : 460,
+    height: isMobile ? 330 : 460,
     padLeft,
     padRight,
-    padTop: 46,
-    padBottom: 74,
+    padTop: isMobile ? 36 : 46,
+    padBottom: isMobile ? 62 : 74,
     railWidth,
   };
 }
@@ -267,10 +273,18 @@ export function computeYScales(params: {
     }
 
     // Build 1–3 stacked color-coded left rails (primary innermost at plotLeft, others step left)
+    // Preserve exact 1:1 pixel-per-decade spacing, while clamping each rail's visible ticks
+    // to its actual data range (+1 decade margin) so secondary rails never print e.g. 10^20 people.
     effectivePinned.forEach((trend, railIdx) => {
       const isPrimary = railIdx === 0;
       const axisX = layout.padLeft - railIdx * layout.railWidth;
-      const baseL = Math.log10(Math.max(1e-12, trend.points[0].value));
+      const trendLogs = trend.points.map((pt) =>
+        Math.log10(Math.max(1e-12, pt.value))
+      );
+      const baseL = trendLogs[0];
+      const dataMinL = Math.min(...trendLogs);
+      const dataMaxL = Math.max(...trendLogs);
+
       const span = isPrimary ? unified.span : unified.span / stretchRatio;
       const tMin = baseL - unified.baseFrac * span;
       const tMax = tMin + span;
@@ -278,36 +292,50 @@ export function computeYScales(params: {
 
       const step = span <= 6 ? 1 : span <= 12 ? 2 : 3;
       const ticks: Array<{ y: number; label: string }> = [];
-      let lastY = Infinity;
+      let lastTickY = Infinity;
+      let lastGridY = Infinity;
 
-      const startExp = Math.ceil(tMin);
-      const endExp = Math.floor(tMax);
-      for (let e = startExp; e <= endExp; e++) {
-        if (
-          step > 1 &&
-          Math.abs(e - Math.round(baseL)) % step !== 0 &&
-          e !== endExp
-        ) {
-          continue;
-        }
+      const fullStartExp = Math.ceil(tMin);
+      const fullEndExp = Math.floor(tMax);
+      const clampedStartExp = Math.max(fullStartExp, Math.floor(dataMinL) - 1);
+      const clampedEndExp = Math.min(fullEndExp, Math.ceil(dataMaxL) + 1);
+
+      for (let e = fullStartExp; e <= fullEndExp; e++) {
+        const isStepTick =
+          step === 1 ||
+          Math.abs(e - Math.round(baseL)) % step === 0 ||
+          e === fullEndExp;
+        const isClampedEnd = e === clampedEndExp;
+        if (!isStepTick && !isClampedEnd) continue;
+
         const y = yFn(Math.pow(10, e));
         if (y < plotTop - 4 || y > plotBottom + 4) continue;
-        if (Math.abs(lastY - y) < 22) continue;
-        lastY = y;
 
-        const label = formatTickPower(e, trend.shortUnit);
-        ticks.push({ y, label });
-
-        if (isPrimary) {
+        if (isPrimary && isStepTick && Math.abs(lastGridY - y) >= 22) {
+          lastGridY = y;
           gridLines.push({
             y,
-            label,
-            stroke: e === startExp ? "#cbd5e1" : "#e2e8f0",
+            label: formatTickPower(e, trend.shortUnit),
+            stroke: e === fullStartExp ? "#cbd5e1" : "#e2e8f0",
             strokeWidth: 1,
             labelColor: trend.color,
           });
         }
+
+        // Clamp visible rail ticks to the trend's real data span (+ ~1 decade margin)
+        if (e < clampedStartExp || e > clampedEndExp) continue;
+        if (Math.abs(lastTickY - y) < 20) continue;
+        lastTickY = y;
+
+        const label = formatTickPower(e, trend.shortUnit);
+        ticks.push({ y, label });
       }
+
+      const highestTickY =
+        ticks.length > 0 ? Math.min(...ticks.map((t) => t.y)) : plotTop;
+      const railTopY = isPrimary
+        ? plotTop
+        : Math.max(plotTop, highestTickY - 6);
 
       leftRails.push({
         trendId: trend.id,
@@ -315,6 +343,8 @@ export function computeYScales(params: {
         shortUnit: trend.shortUnit,
         color: trend.color,
         axisX,
+        railTopY,
+        railBottomY: plotBottom,
         isPrimary,
         ticks,
       });
@@ -425,6 +455,8 @@ export function computeEndpointBadges(
   const plotBottom = layout.height - layout.padBottom - 10;
   const minGap = 22;
 
+  const isCompact = layout.width < 560;
+
   const raw: EndpointBadge[] = activeTrends.map((trend) => {
     const lastPt = trend.points[trend.points.length - 1];
     const firstPt = trend.points[0];
@@ -439,9 +471,13 @@ export function computeEndpointBadges(
       const gain = Math.log10(
         Math.max(1e-12, lastPt.value) / Math.max(1e-12, firstPt.value)
       );
-      text = `${gain >= 0 ? "+" : ""}${gain.toFixed(1)} OoM`;
+      text = isCompact
+        ? `${gain >= 0 ? "+" : ""}${gain.toFixed(1)}`
+        : `${gain >= 0 ? "+" : ""}${gain.toFixed(1)} OoM`;
     } else {
-      text = formatValueHuman(lastPt.value, trend.shortUnit);
+      text = isCompact
+        ? formatCompactEndpoint(lastPt.value, trend.shortUnit)
+        : formatValueHuman(lastPt.value, trend.shortUnit);
     }
 
     return {
@@ -476,6 +512,20 @@ export function computeEndpointBadges(
   return raw;
 }
 
+const MINOR_NARROW_TICKS = new Set([
+  "100k ya",
+  "1k ya",
+  "3k ya",
+  "300 ya",
+  "1850",
+  "1925",
+  "1980",
+]);
+
+function isFourDigitYear(label: string): boolean {
+  return /^\d{4}$/.test(label);
+}
+
 export function computeXAxisTicks(
   p: number,
   layout: ChartLayout,
@@ -485,43 +535,116 @@ export function computeXAxisTicks(
   const plotLeft = layout.padLeft;
   const plotRight = layout.width - layout.padRight;
   const plotBottom = layout.height - layout.padBottom;
-  const charW = isMobile ? 5.8 : 6.6;
-  const gap = isMobile ? 5 : 9;
+  const charW = isMobile ? 5.6 : 6.6;
+  const gap = isMobile ? 6 : 9;
+  const minYearMergeGap = isMobile ? 36 : 16;
+
+  const isVeryNarrow = layout.width < 480;
+  const rawTicks = getRawXTicksForWindow(maxYbp).filter(
+    (tk) => !isVeryNarrow || !MINOR_NARROW_TICKS.has(tk.label)
+  );
+
+  // Project ticks and merge adjacent close 4-digit years (e.g. "1945" + "1961" -> "1945–61")
+  // Never merge the leftmost window anchor (index 0, e.g. "1800").
+  const projected: Array<{
+    ybp: number;
+    label: string;
+    tx: number;
+    isHighlight: boolean;
+    isAnchor: boolean;
+    isFirst: boolean;
+  }> = [];
+
+  for (let i = 0; i < rawTicks.length; i++) {
+    const tk = rawTicks[i];
+    const tx = xScale(tk.ybp, p, layout, maxYbp);
+    const isHighlight = tk.label === "1945" || tk.label === "1961";
+    const isFirst = i === 0;
+    const isAnchor = isFirst || tk.label === "Present" || isHighlight;
+
+    const prev = projected[projected.length - 1];
+    if (
+      prev &&
+      !prev.isFirst &&
+      isFourDigitYear(prev.label) &&
+      isFourDigitYear(tk.label) &&
+      Math.abs(tx - prev.tx) < minYearMergeGap
+    ) {
+      const mergedLabel =
+        prev.label.slice(0, 2) === tk.label.slice(0, 2)
+          ? `${prev.label}–${tk.label.slice(2)}`
+          : `${prev.label}–${tk.label}`;
+      prev.label = mergedLabel;
+      prev.tx = (prev.tx + tx) / 2;
+      prev.ybp = (prev.ybp + tk.ybp) / 2;
+      prev.isHighlight = prev.isHighlight || isHighlight;
+      prev.isAnchor = true;
+      continue;
+    }
+
+    projected.push({ ybp: tk.ybp, label: tk.label, tx, isHighlight, isAnchor, isFirst });
+  }
 
   let row1Right = -Infinity;
   let row2Right = -Infinity;
+  const result: XAxisTickLayout[] = [];
 
-  const rawTicks = getRawXTicksForWindow(maxYbp);
-
-  return rawTicks.map((tk) => {
-    const tx = xScale(tk.ybp, p, layout, maxYbp);
+  for (const tk of projected) {
     const halfW = (tk.label.length * charW) / 2;
-
-    let lx = Math.max(plotLeft - 10 + halfW, Math.min(plotRight + 10 - halfW, tx));
-    let ly = plotBottom + 19;
+    const minCenter = plotLeft - 8 + halfW;
+    const maxCenter = plotRight + 8 - halfW;
+    let lx = Math.max(minCenter, Math.min(maxCenter, tk.tx));
+    let ly = plotBottom + 18;
     let staggered = false;
 
     if (lx - halfW >= row1Right + gap) {
       row1Right = lx + halfW;
+      result.push({
+        ybp: tk.ybp,
+        label: tk.label,
+        tx: tk.tx,
+        lx,
+        ly,
+        staggered,
+        isHighlight: tk.isHighlight,
+      });
     } else {
-      ly = plotBottom + 34;
+      ly = plotBottom + 33;
       staggered = true;
-      if (lx - halfW < row2Right + gap) {
-        lx = Math.min(plotRight + 10 - halfW, row2Right + gap + halfW);
+      const neededCenter = Math.max(lx, row2Right + gap + halfW);
+      if (neededCenter <= maxCenter + 4) {
+        lx = Math.min(maxCenter, neededCenter);
+        row2Right = lx + halfW;
+        result.push({
+          ybp: tk.ybp,
+          label: tk.label,
+          tx: tk.tx,
+          lx,
+          ly,
+          staggered,
+          isHighlight: tk.isHighlight,
+        });
+      } else if (tk.isAnchor) {
+        // Ensure final Present anchor never disappears: drop previous colliding non-anchor on row 2 if needed
+        if (result.length > 0 && result[result.length - 1].staggered) {
+          result.pop();
+        }
+        lx = maxCenter;
+        row2Right = lx + halfW;
+        result.push({
+          ybp: tk.ybp,
+          label: tk.label,
+          tx: tk.tx,
+          lx,
+          ly,
+          staggered,
+          isHighlight: tk.isHighlight,
+        });
       }
-      row2Right = lx + halfW;
     }
+  }
 
-    return {
-      ybp: tk.ybp,
-      label: tk.label,
-      tx,
-      lx,
-      ly,
-      staggered,
-      isHighlight: tk.label === "1945" || tk.label === "1961",
-    };
-  });
+  return result;
 }
 
 export function findNearestRenderedPoint(

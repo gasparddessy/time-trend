@@ -8,7 +8,9 @@ import { useTrendsStore } from "./hooks/useTrendsStore";
 
 export default function App() {
   const store = useTrendsStore();
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [sidebarOpen, setSidebarOpen] = useState<boolean>(() =>
+    typeof window !== "undefined" ? window.innerWidth >= 1024 : true
+  );
   const [helpOpen, setHelpOpen] = useState(false);
   const [aiFocusTrigger, setAiFocusTrigger] = useState(0);
 
@@ -27,14 +29,14 @@ export default function App() {
   };
 
   return (
-    <div className="max-w-[1600px] mx-auto px-3 sm:px-5 lg:px-6 py-4">
+    <div className="max-w-[1600px] mx-auto px-2.5 sm:px-5 lg:px-6 py-2.5 sm:py-4">
       {/* Global App Header */}
-      <header className="flex flex-wrap items-center justify-between gap-3 mb-3.5">
-        <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-xl bg-slate-900 text-white flex items-center justify-center shadow-sm shrink-0">
+      <header className="flex items-center justify-between gap-2 sm:gap-3 mb-2.5 sm:mb-3.5">
+        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+          <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-slate-900 text-white flex items-center justify-center shadow-sm shrink-0">
             <svg
-              width="20"
-              height="20"
+              width="18"
+              height="18"
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
@@ -49,23 +51,24 @@ export default function App() {
               <circle cx="19.5" cy="4.5" r="2" fill="#60a5fa" stroke="none" />
             </svg>
           </div>
-          <div>
-            <h1 className="text-lg sm:text-xl font-bold tracking-tight text-slate-900 leading-tight">
+          <div className="min-w-0">
+            <h1 className="text-base sm:text-xl font-bold tracking-tight text-slate-900 leading-tight truncate">
               Humanity Curve
             </h1>
-            <p className="text-xs sm:text-sm text-slate-500">
+            <p className="hidden sm:block text-xs sm:text-sm text-slate-500">
               2 million years of human progress, on one log scale
             </p>
           </div>
         </div>
 
         {/* Right Header Actions */}
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           <button
             type="button"
             onClick={() => setHelpOpen(true)}
-            className="ui-btn inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium bg-white border border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-slate-900 cursor-pointer"
+            className="ui-btn inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium bg-white border border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-slate-900 cursor-pointer"
             title="Learn how Humanity Curve works"
+            aria-label="How Humanity Curve works"
           >
             <svg
               width="14"
@@ -88,8 +91,9 @@ export default function App() {
           <button
             type="button"
             onClick={store.resetView}
-            className="ui-btn inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium bg-white border border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-slate-900 cursor-pointer"
+            className="ui-btn inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium bg-white border border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-slate-900 cursor-pointer"
             title="Reset active view, zoom, and scale controls to default"
+            aria-label="Reset view"
           >
             <svg
               width="13"
@@ -113,64 +117,79 @@ export default function App() {
             onClick={() => setSidebarOpen((open) => !open)}
             className="ui-btn inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium bg-slate-900 text-white hover:bg-slate-800 shadow-xs cursor-pointer"
           >
-            <span>{sidebarOpen ? "Hide Datasets" : "Datasets"}</span>
+            <span className="lg:hidden">Datasets ({store.trends.length})</span>
+            <span className="hidden lg:inline">
+              {sidebarOpen ? "Hide Datasets" : "Datasets"}
+            </span>
           </button>
         </div>
       </header>
 
-      {/* Main 2-Column Workspace */}
-      <div className="flex flex-col lg:flex-row gap-4 items-start">
-        {/* LEFT COLUMN: Slim Active-Only Strip + All-in-One Interactive Chart Card */}
-        <section className="w-full lg:flex-1 min-w-0 flex flex-col gap-3">
-          <TrendPillBar
-            activeTrends={store.activeTrends}
-            totalCount={store.trends.length}
-            yMode={store.yMode}
-            pinnedTrendIds={store.pinnedTrendIds}
-            dbSource={store.dbSource}
-            sidebarOpen={sidebarOpen}
-            onHideFromChart={store.toggleTrend}
-            onTogglePinScale={store.togglePinScale}
-            onOpenExplorer={handleOpenExplorer}
-          />
+      {/* Main Workspace: Chart-first on phones (<1024px), 2-Column on Desktop */}
+      <div className="flex flex-col lg:flex-row gap-3 lg:gap-4 items-start">
+        {/* LEFT COLUMN: Chart First on Mobile, Plotted Strip Above on Desktop */}
+        <section className="w-full lg:flex-1 min-w-0 flex flex-col gap-2.5 lg:gap-3">
+          <div className="order-2 lg:order-1">
+            <TrendPillBar
+              activeTrends={store.activeTrends}
+              totalCount={store.trends.length}
+              yMode={store.yMode}
+              pinnedTrendIds={store.pinnedTrendIds}
+              dbSource={store.dbSource}
+              sidebarOpen={sidebarOpen}
+              onHideFromChart={store.toggleTrend}
+              onTogglePinScale={store.togglePinScale}
+              onOpenExplorer={handleOpenExplorer}
+            />
+          </div>
 
-          <LogChartSVG
-            activeTrends={store.activeTrends}
-            allTrends={store.trends}
-            yMode={store.yMode}
-            onChangeYMode={store.setYMode}
-            pinnedTrendIds={store.pinnedTrendIds}
-            yRatio={store.yRatio}
-            onChangeYRatio={store.setYRatio}
-            p={store.p}
-            onChangeP={store.setP}
-            timeWindow={store.timeWindow}
-            onChangeTimeWindow={store.setTimeWindow}
-            maxYbp={store.timeWindowOption.maxYbp}
-            windowLabel={store.timeWindowOption.label}
-          />
+          <div className="order-1 lg:order-2">
+            <LogChartSVG
+              activeTrends={store.activeTrends}
+              allTrends={store.trends}
+              yMode={store.yMode}
+              onChangeYMode={store.setYMode}
+              pinnedTrendIds={store.pinnedTrendIds}
+              yRatio={store.yRatio}
+              onChangeYRatio={store.setYRatio}
+              p={store.p}
+              onChangeP={store.setP}
+              timeWindow={store.timeWindow}
+              onChangeTimeWindow={store.setTimeWindow}
+              maxYbp={store.timeWindowOption.maxYbp}
+              windowLabel={store.timeWindowOption.label}
+            />
+          </div>
         </section>
 
-        {/* RIGHT COLUMN: Unified Explore Library + Gemini AI Researcher Panel */}
+        {/* RIGHT COLUMN on Desktop / BOTTOM SHEET on Mobile & Tablet (<1024px) */}
         {sidebarOpen && (
-          <AiSidebar
-            trends={store.trends}
-            messages={ai.messages}
-            isLoading={ai.isLoading}
-            geminiConfigured={ai.geminiConfigured}
-            dbSource={store.dbSource}
-            dbWarning={store.dbWarning}
-            modelName={ai.modelName}
-            activeCount={store.activeTrends.length}
-            yMode={store.yMode}
-            focusTrigger={aiFocusTrigger}
-            isAdmin={store.isAdmin}
-            onToggleTrend={store.toggleTrend}
-            onRemoveCustomTrend={store.removeCustomTrend}
-            onSendMessage={ai.sendMessage}
-            onClearChat={ai.clearChat}
-            onSwitchToRelative={() => store.setYMode("relative")}
-          />
+          <div
+            className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-[2px] flex items-end lg:static lg:inset-auto lg:z-auto lg:bg-transparent lg:backdrop-blur-none lg:block lg:w-[34%] xl:w-[32%] lg:shrink-0"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setSidebarOpen(false);
+            }}
+          >
+            <AiSidebar
+              trends={store.trends}
+              messages={ai.messages}
+              isLoading={ai.isLoading}
+              geminiConfigured={ai.geminiConfigured}
+              dbSource={store.dbSource}
+              dbWarning={store.dbWarning}
+              modelName={ai.modelName}
+              activeCount={store.activeTrends.length}
+              yMode={store.yMode}
+              focusTrigger={aiFocusTrigger}
+              isAdmin={store.isAdmin}
+              onClose={() => setSidebarOpen(false)}
+              onToggleTrend={store.toggleTrend}
+              onRemoveCustomTrend={store.removeCustomTrend}
+              onSendMessage={ai.sendMessage}
+              onClearChat={ai.clearChat}
+              onSwitchToRelative={() => store.setYMode("relative")}
+            />
+          </div>
         )}
       </div>
 

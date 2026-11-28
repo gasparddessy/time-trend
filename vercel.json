@@ -5,5 +5,18 @@
     "api/research-trend.ts": {
       "maxDuration": 60
     }
-  }
+  },
+  "redirects": [
+    {
+      "source": "/(.*)",
+      "has": [
+        {
+          "type": "host",
+          "value": "time-trend.vercel.app"
+        }
+      ],
+      "destination": "https://www.hucurve.com/$1",
+      "permanent": true
+    }
+  ]
 }
