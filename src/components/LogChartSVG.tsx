@@ -12,6 +12,11 @@ import type {
   Trend,
 } from "../types/trend";
 import { trackEvent } from "../utils/analytics";
+import {
+  clearCarouselSessionInteracted,
+  hasCarouselSessionInteracted,
+  markCarouselSessionInteracted,
+} from "../utils/carouselSession";
 import { recordComboClientEvent } from "../utils/comboTracker";
 import { computeEraBands } from "../utils/eraBands";
 import {
@@ -192,6 +197,7 @@ export function LogChartSVG({
   const [carouselStopped, setCarouselStopped] = useState<boolean>(
     () =>
       isEmbed ||
+      hasCarouselSessionInteracted() ||
       (typeof window !== "undefined" && window.location.search.length > 0)
   );
   const [carouselHoverPaused, setCarouselHoverPaused] = useState(false);
@@ -232,7 +238,8 @@ export function LogChartSVG({
 
   const markFirstInteraction = useCallback(
     (source: string) => {
-      // Stop the auto-sliding Stories carousel permanently on the user's first interaction
+      // WP2: Stop the auto-sliding Stories carousel permanently for this session on any interaction
+      markCarouselSessionInteracted();
       setCarouselStopped((prev) => {
         if (!prev) {
           trackEvent("carousel_stopped", { source, storyId: currentStory.id });
@@ -250,6 +257,32 @@ export function LogChartSVG({
     },
     [currentStory.id]
   );
+
+  // WP2: Permanently stop carousel auto-advance when the visitor scrolls past the chart or starts typing
+  useEffect(() => {
+    if (carouselStopped || isEmbed || isClassroom) return;
+    const onScroll = () => {
+      if (window.scrollY > 80) {
+        markFirstInteraction("scroll");
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement ||
+        e.key === "ArrowLeft" ||
+        e.key === "ArrowRight"
+      ) {
+        markFirstInteraction("typing");
+      }
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [carouselStopped, isEmbed, isClassroom, markFirstInteraction]);
 
   const carouselSlides: CarouselSlideItem[] = useMemo(
     () => [
@@ -1028,7 +1061,10 @@ export function LogChartSVG({
             guessOpen
           }
           onSelectIndex={handleSelectCarouselIndex}
-          onResumeCarousel={() => setCarouselStopped(false)}
+          onResumeCarousel={() => {
+            clearCarouselSessionInteracted();
+            setCarouselStopped(false);
+          }}
           onPauseToggle={(paused) =>
             trackEvent("carousel_paused", { paused, storyId: currentStory.id })
           }
@@ -1732,42 +1768,17 @@ export function LogChartSVG({
           </svg>
         )}
 
-        {/* Non-Blocking In-Canvas First-Visit Reveal Caption */}
-        {introPhase !== "idle" && activeTrends.length > 0 && (
-          <div className="absolute top-2.5 inset-x-3 z-30 flex justify-center pointer-events-none">
-            <div className="pointer-events-auto inline-flex items-center gap-2.5 px-3.5 py-1.5 rounded-full bg-[#070C18]/92 border border-sky-400/40 shadow-2xl backdrop-blur-md text-xs sm:text-[13px] text-slate-100">
-              <span
-                className={`w-2 h-2 rounded-full shrink-0 ${
-                  introPhase === "linear_hold" ? "bg-rose-400" : "bg-sky-400"
-                }`}
-              />
-              <span className="font-medium">
-                {introPhase === "linear_hold"
-                  ? "On a normal chart, 99.9% of history is flat."
-                  : "On Humanity Curve, every era gets room."}
-              </span>
-              <button
-                type="button"
-                onClick={skipIntro}
-                className="text-[11px] font-semibold text-slate-400 hover:text-white pl-1 border-l border-slate-700 cursor-pointer"
-              >
-                Skip
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* Final Carousel Slide Overlay: "Make your own curve" */}
+        {/* WP2: Final Carousel Slide Overlay in calm editorial light theme */}
         {createSlideActive && !isEmbed && (
-          <div className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-[#070C18]/92 backdrop-blur-sm rounded-xl p-6 text-center space-y-3">
-            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-500/20 border border-indigo-400/40 text-indigo-200">
+          <div className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-[var(--hc-surface)]/95 backdrop-blur-xs rounded-xl border border-[var(--hc-rule)] p-6 text-center space-y-3">
+            <span className="text-[11px] font-bold uppercase tracking-[0.08em] text-[var(--hc-accent)]">
               Your turn
             </span>
-            <h3 className="text-lg sm:text-xl font-bold text-slate-50">
+            <h3 className="font-editorial text-xl sm:text-2xl font-medium text-[var(--hc-text)]">
               Make your own curve
             </h3>
-            <p className="text-xs sm:text-sm text-slate-400 max-w-md">
-              Combine any two datasets or ask AI to research any historical trend across 2 million years — then share your custom card.
+            <p className="text-xs sm:text-sm text-[var(--hc-text-secondary)] max-w-md">
+              Combine any two datasets or ask AI to research any historical trend across time — then share your custom card.
             </p>
             <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
               {onOpenExplorer && (
@@ -1778,7 +1789,7 @@ export function LogChartSVG({
                     markFirstInteraction("create_slide_add");
                     onOpenExplorer();
                   }}
-                  className="ui-btn px-4 py-2 rounded-xl text-xs font-bold bg-sky-400 text-slate-950 hover:bg-sky-300 cursor-pointer"
+                  className="ui-btn px-4 py-2 rounded-xl text-xs font-semibold bg-[var(--hc-accent)] text-white hover:opacity-95 cursor-pointer"
                 >
                   + Add a curve (AI)
                 </button>
@@ -1915,6 +1926,33 @@ export function LogChartSVG({
           )}
         </div>
       </div>
+      )}
+
+      {/* WP2: Non-overlapping calm intro caption placed BELOW the chart plot area */}
+      {introPhase !== "idle" && activeTrends.length > 0 && (
+        <div className="mt-2 px-3 py-1.5 rounded-xl bg-[var(--hc-subtle)] border border-[var(--hc-rule)] flex items-center justify-between gap-2 text-xs text-[var(--hc-text)]">
+          <div className="flex items-center gap-2 min-w-0">
+            <span
+              className="w-2 h-2 rounded-full shrink-0"
+              style={{
+                backgroundColor:
+                  introPhase === "linear_hold" ? "#C2410C" : "#1F7A4D",
+              }}
+            />
+            <span className="font-medium truncate">
+              {introPhase === "linear_hold"
+                ? "On a normal chart, 99.9% of history is flat."
+                : "On Humanity Curve, every era gets room."}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={skipIntro}
+            className="text-[11px] font-semibold text-[var(--hc-text-secondary)] hover:text-[var(--hc-text)] shrink-0 cursor-pointer"
+          >
+            Dismiss
+          </button>
+        </div>
       )}
 
       {/* Clean Two-Line Editorial Legend (matching docs/design/v1-story.png) */}
