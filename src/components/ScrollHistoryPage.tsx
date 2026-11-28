@@ -366,13 +366,13 @@ export function ScrollHistoryPage({
 
   return (
     <main className="space-y-4 pb-10">
-      <div className="bg-[#0F172A] rounded-2xl border border-slate-800 p-4 sm:p-6 space-y-3">
+      <div className="bg-[var(--hc-surface)] rounded-2xl border border-[var(--hc-rule)] p-4 sm:p-6 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-rose-400">
+            <span className="text-[11px] font-bold uppercase tracking-[0.08em] text-[var(--hc-accent)]">
               Scroll Through History (Linear Scale)
             </span>
-            <h2 className="font-editorial text-xl sm:text-3xl font-semibold text-slate-50 leading-tight mt-0.5">
+            <h2 className="font-editorial text-xl sm:text-3xl font-medium text-[var(--hc-text)] leading-tight mt-0.5">
               1 screen-width = 1,000 years. Scroll right until the wall appears.
             </h2>
           </div>
@@ -389,7 +389,7 @@ export function ScrollHistoryPage({
                   setAutoPlaying(true);
                 }
               }}
-              className="ui-btn px-3 py-2 rounded-xl text-xs font-bold bg-amber-400/20 border border-amber-400/40 text-amber-200 hover:bg-amber-400/30 cursor-pointer"
+              className="ui-btn px-3 py-2 rounded-xl text-xs font-semibold bg-[var(--hc-subtle)] border border-[var(--hc-rule)] text-[var(--hc-text)] hover:border-[var(--hc-text)] cursor-pointer"
             >
               {autoPlaying
                 ? `Pause (${autoPlayYbp ? `${autoPlayYbp.toLocaleString("en-US")} ya` : "2M ya"})`
@@ -400,17 +400,17 @@ export function ScrollHistoryPage({
                 type="button"
                 disabled={recording !== null}
                 onClick={() => void handleRecordScrollVideo()}
-                className="ui-btn px-3 py-2 rounded-xl text-xs font-semibold bg-rose-500/15 border border-rose-400/35 text-rose-200 hover:bg-rose-500/25 cursor-pointer"
+                className="ui-btn px-3 py-2 rounded-xl text-xs font-medium bg-[var(--hc-subtle)] border border-[var(--hc-rule)] text-[var(--hc-text)] hover:border-[var(--hc-text)] cursor-pointer"
               >
                 {recording !== null
                   ? `Recording ${Math.round(recording * 100)}%…`
-                  : "▶ Record 9:16 Scroll Video"}
+                  : "Record 9:16 video"}
               </button>
             )}
             <button
               type="button"
               onClick={() => onOpenFairLogScale(preset)}
-              className="ui-btn px-4 py-2 rounded-xl text-xs font-bold bg-sky-400 text-slate-950 hover:bg-sky-300 cursor-pointer"
+              className="ui-btn px-4 py-2 rounded-xl text-xs font-semibold bg-[var(--hc-accent)] text-white hover:opacity-95 cursor-pointer"
             >
               Open Fair Log Scale →
             </button>
@@ -430,8 +430,8 @@ export function ScrollHistoryPage({
               }}
               className={
                 preset.id === s.id
-                  ? "px-2.5 py-1 rounded-full text-xs font-semibold bg-sky-400/15 text-sky-300 border border-sky-400/40 whitespace-nowrap cursor-pointer"
-                  : "px-2.5 py-1 rounded-full text-xs text-slate-400 bg-[#070C18] border border-slate-800 hover:text-white whitespace-nowrap cursor-pointer"
+                  ? "px-3 py-1 rounded-full text-xs font-semibold bg-[var(--hc-text)] text-[var(--hc-bg)] whitespace-nowrap cursor-pointer"
+                  : "px-3 py-1 rounded-full text-xs text-[var(--hc-text-secondary)] bg-[var(--hc-subtle)] border border-[var(--hc-rule)] hover:text-[var(--hc-text)] whitespace-nowrap cursor-pointer"
               }
             >
               {s.shortLabel}

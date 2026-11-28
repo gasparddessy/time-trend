@@ -1,3 +1,4 @@
+import { GoogleGenAI } from "@google/genai";
 import type { SupabaseConfig } from "./comboStats.js";
 import { verifyTextMultipliers } from "../src/utils/multiplierMath.js";
 import { isBlockedSourceDomain } from "./sourceQuality.js";
@@ -47,6 +48,19 @@ export interface ModerationResult {
   status: TakeStatus;
   reasons: string[];
   dataChecked: boolean;
+}
+
+export interface TakeCoachAngle {
+  stance: "optimistic" | "worried" | "contrarian";
+  label: string;
+  suggestion: string;
+}
+
+export interface TakeCoachResult {
+  angles: TakeCoachAngle[];
+  sharpened?: string;
+  warnings: string[];
+  source?: "ai" | "template";
 }
 
 const ABUSIVE_PATTERNS: ReadonlyArray<{ re: RegExp; reason: string }> = [
@@ -137,41 +151,41 @@ export function screenTakeBeforePublish(params: {
 }
 
 /**
- * Generates 3 starting angles (optimistic, worried, contrarian) strictly from a card's computed facts,
- * plus optional sharpening / number-check feedback on a draft take.
+ * Deterministic fallback take coach (zero latency, zero API dependency).
  */
 export function buildTakeCoachResponse(params: {
   cardTitle: string;
   factLine: string;
   computedRatios: number[];
   draftText?: string;
-}): {
-  angles: Array<{ stance: "optimistic" | "worried" | "contrarian"; label: string; suggestion: string }>;
-  sharpened?: string;
-  warnings: string[];
-} {
+}): TakeCoachResult {
   const { cardTitle, factLine, computedRatios, draftText } = params;
   const shortTitle = cardTitle.slice(0, 42);
 
-  const angles: Array<{
-    stance: "optimistic" | "worried" | "contrarian";
-    label: string;
-    suggestion: string;
-  }> = [
+  const angles: TakeCoachAngle[] = [
     {
       stance: "optimistic",
       label: "Optimistic",
-      suggestion: `The steep climb in ${shortTitle} shows how fast human ingenuity can solve problems once knowledge compounds.`.slice(0, 140),
+      suggestion: `The steep climb in ${shortTitle} shows how fast human ingenuity can solve problems once knowledge compounds.`.slice(
+        0,
+        140
+      ),
     },
     {
       stance: "worried",
       label: "Worried",
-      suggestion: `Our institutions evolved for the flat part of ${shortTitle} — not the vertical cliff we're living through now.`.slice(0, 140),
+      suggestion: `Our institutions evolved for the flat part of ${shortTitle} — not the vertical cliff we're living through now.`.slice(
+        0,
+        140
+      ),
     },
     {
       stance: "contrarian",
       label: "Contrarian",
-      suggestion: `What looks like an overnight shock in ${shortTitle} was actually 2 million years of slow preparation paying off at once.`.slice(0, 140),
+      suggestion: `What looks like an overnight shock in ${shortTitle} was actually 2 million years of slow preparation paying off at once.`.slice(
+        0,
+        140
+      ),
     },
   ];
 
@@ -181,7 +195,9 @@ export function buildTakeCoachResponse(params: {
   if (draftText && draftText.trim().length > 0) {
     const trimmed = draftText.trim();
     if (trimmed.length > 140) {
-      warnings.push(`Over 140 characters (${trimmed.length}/140). Trim ${trimmed.length - 140} chars.`);
+      warnings.push(
+        `Over 140 characters (${trimmed.length}/140). Trim ${trimmed.length - 140} chars.`
+      );
     }
     const multCheck = verifyTextMultipliers(trimmed, computedRatios);
     if (!multCheck.ok) {
@@ -192,11 +208,12 @@ export function buildTakeCoachResponse(params: {
     }
     for (const pat of OVERCLAIM_PATTERNS) {
       if (pat.test(trimmed)) {
-        warnings.push("Possible overclaim — soften absolute wording so it stays grounded in the chart.");
+        warnings.push(
+          "Possible overclaim — soften absolute wording so it stays grounded in the chart."
+        );
         break;
       }
     }
-    // Crisp sharpened version removing filler words
     sharpened = trimmed
       .replace(/\b(literally|basically|actually|honestly|very|really)\s+/gi, "")
       .replace(/\s+/g, " ")
@@ -204,7 +221,108 @@ export function buildTakeCoachResponse(params: {
       .slice(0, 140);
   }
 
-  return { angles, sharpened, warnings };
+  return { angles, sharpened, warnings, source: "template" };
+}
+
+// 6-hour per-card cache for Gemini Flash-Lite starting angles
+const coachAnglesCache = new Map<string, { angles: TakeCoachAngle[]; expiresAt: number }>();
+
+/**
+ * P1 #4: Real Gemini Flash-Lite Take Coach (cached 6h per cardKey),
+ * with deterministic fallback if key is unset or call fails.
+ */
+export async function generateAiTakeCoachResponse(params: {
+  cardKey: string;
+  cardTitle: string;
+  factLine: string;
+  computedRatios: number[];
+  draftText?: string;
+  geminiApiKey?: string;
+}): Promise<TakeCoachResult> {
+  const fallback = buildTakeCoachResponse(params);
+  const apiKey = (params.geminiApiKey || "").trim();
+  if (!apiKey) return fallback;
+
+  const hasDraft = Boolean(params.draftText && params.draftText.trim().length > 0);
+  const cacheKey = `${params.cardKey}|${params.factLine.slice(0, 80)}`;
+  const cached = coachAnglesCache.get(cacheKey);
+  if (!hasDraft && cached && cached.expiresAt > Date.now()) {
+    return { ...fallback, angles: cached.angles, source: "ai" };
+  }
+
+  try {
+    const ai = new GoogleGenAI({ apiKey });
+    const prompt = hasDraft
+      ? `You are an editorial coach for Humanity Curve.
+Card: "${params.cardTitle}"
+Verified fact: "${params.factLine}"
+User's draft take: "${params.draftText!.trim()}"
+
+Return ONLY valid JSON:
+{
+  "sharpened": "One tighter, punchier editorial rewrite of the user's take (<= 135 chars, keep their core meaning, NEVER invent new numbers)"
+}`
+      : `You are an editorial coach for Humanity Curve.
+Card: "${params.cardTitle}"
+Verified fact: "${params.factLine}"
+
+Write 3 distinct, thoughtful, human-sounding starting takes (each <= 130 characters, no hashtags, no emojis, NEVER invent numbers beyond the verified fact):
+Return ONLY valid JSON:
+{
+  "optimistic": "...",
+  "worried": "...",
+  "contrarian": "..."
+}`;
+
+    const resp = await ai.models.generateContent({
+      model: "gemini-2.5-flash-lite",
+      contents: prompt,
+      config: {
+        temperature: 0.5,
+        responseMimeType: "application/json",
+      },
+    });
+    const raw = (resp.text || "").trim();
+    const jsonMatch = raw.match(/\{[\s\S]*\}/);
+    if (!jsonMatch) return fallback;
+    const parsed = JSON.parse(jsonMatch[0]) as Record<string, unknown>;
+
+    if (hasDraft) {
+      const candidate =
+        typeof parsed.sharpened === "string" ? parsed.sharpened.trim().slice(0, 140) : "";
+      if (candidate.length >= 8) {
+        const multCheck = verifyTextMultipliers(candidate, params.computedRatios);
+        if (multCheck.ok) {
+          return {
+            ...fallback,
+            sharpened: candidate,
+            source: "ai",
+          };
+        }
+      }
+      return fallback;
+    }
+
+    const opt = typeof parsed.optimistic === "string" ? parsed.optimistic.trim().slice(0, 140) : "";
+    const wor = typeof parsed.worried === "string" ? parsed.worried.trim().slice(0, 140) : "";
+    const con = typeof parsed.contrarian === "string" ? parsed.contrarian.trim().slice(0, 140) : "";
+
+    if (opt.length >= 12 && wor.length >= 12 && con.length >= 12) {
+      const angles: TakeCoachAngle[] = [
+        { stance: "optimistic", label: "Optimistic", suggestion: opt },
+        { stance: "worried", label: "Worried", suggestion: wor },
+        { stance: "contrarian", label: "Contrarian", suggestion: con },
+      ];
+      coachAnglesCache.set(cacheKey, {
+        angles,
+        expiresAt: Date.now() + 6 * 60 * 60 * 1000,
+      });
+      return { ...fallback, angles, source: "ai" };
+    }
+    return fallback;
+  } catch {
+    return fallback;
+  }
 }
 
 /**
@@ -236,7 +354,8 @@ export function validateImprovementSubmission(params: {
     if (isBlockedSourceDomain(url)) {
       return {
         ok: false,
-        error: "Please cite an authoritative primary or statistical source (not a quiz/listicle site).",
+        error:
+          "Please cite an authoritative primary or statistical source (not a quiz/listicle site).",
         aiPrecheckNote: "Blocked source domain",
       };
     }
@@ -250,16 +369,82 @@ export function validateImprovementSubmission(params: {
   };
 }
 
-// In-memory stores (work smoothly before and after Supabase migration)
+// In-memory mirrors (fallback when offline / in unit tests)
 const memoryTakes: CommunityTake[] = [];
 const memoryReactions = new Map<string, { hope: number; worry: number }>();
 const memoryImprovements: CardImprovementSuggestion[] = [];
 const ipAbuseStrikes = new Map<string, number>();
 
-export function listTakesForCard(
+function hasSupabase(cfg?: SupabaseConfig): cfg is SupabaseConfig {
+  return Boolean(
+    cfg &&
+      typeof cfg.url === "string" &&
+      cfg.url.trim() &&
+      typeof cfg.apiKey === "string" &&
+      cfg.apiKey.trim()
+  );
+}
+
+function sbHeaders(cfg: SupabaseConfig, extra?: Record<string, string>) {
+  return {
+    apikey: cfg.apiKey,
+    Authorization: `Bearer ${cfg.apiKey}`,
+    "Content-Type": "application/json",
+    ...(extra ?? {}),
+  };
+}
+
+function mapDbTake(r: Record<string, unknown>): CommunityTake {
+  return {
+    id: String(r.id ?? ""),
+    cardKey: String(r.card_key ?? ""),
+    text: String(r.text ?? ""),
+    authorName: String(r.author_name ?? "Reader"),
+    authorHandle: r.author_handle ? String(r.author_handle) : undefined,
+    stance:
+      r.stance === "optimistic" ||
+      r.stance === "worried" ||
+      r.stance === "contrarian"
+        ? r.stance
+        : "neutral",
+    dataChecked: Boolean(r.data_checked),
+    likes: Number(r.likes ?? 0),
+    status:
+      r.status === "held" || r.status === "rejected" ? r.status : "published",
+    holdReason: r.hold_reason ? String(r.hold_reason) : undefined,
+    featuredInCarousel: Boolean(r.featured_in_carousel),
+    createdAt: String(r.created_at ?? new Date().toISOString()),
+  };
+}
+
+export async function listTakesForCard(
+  supabase: SupabaseConfig,
   cardKey: string,
   includeHeld = false
-): CommunityTake[] {
+): Promise<CommunityTake[]> {
+  if (hasSupabase(supabase)) {
+    try {
+      const base = `${supabase.url.replace(/\/+$/, "")}/rest/v1/takes`;
+      const params = new URLSearchParams();
+      params.set("select", "*");
+      params.set("order", "likes.desc,created_at.desc");
+      params.set("limit", "60");
+      if (cardKey) params.set("card_key", `eq.${cardKey}`);
+      if (includeHeld) params.set("status", "neq.rejected");
+      else params.set("status", "eq.published");
+
+      const res = await fetch(`${base}?${params.toString()}`, {
+        headers: sbHeaders(supabase),
+      });
+      if (res.ok) {
+        const rows = (await res.json()) as Array<Record<string, unknown>>;
+        if (Array.isArray(rows)) return rows.map(mapDbTake);
+      }
+    } catch {
+      // Fall back cleanly to in-memory
+    }
+  }
+
   return memoryTakes
     .filter(
       (t) =>
@@ -269,29 +454,86 @@ export function listTakesForCard(
     .sort((a, b) => b.likes - a.likes || b.createdAt.localeCompare(a.createdAt));
 }
 
-export function getCardReactions(cardKey: string): CardReactionSummary {
-  const entry = memoryReactions.get(cardKey) ?? { hope: 0, worry: 0 };
-  const total = entry.hope + entry.worry;
+function buildReactionSummary(
+  cardKey: string,
+  hope: number,
+  worry: number
+): CardReactionSummary {
+  const total = hope + worry;
   return {
     cardKey,
-    hope: entry.hope,
-    worry: entry.worry,
+    hope,
+    worry,
     total,
-    hopePct: total > 0 ? Math.round((entry.hope / total) * 100) : 50,
-    worryPct: total > 0 ? Math.round((entry.worry / total) * 100) : 50,
+    hopePct: total > 0 ? Math.round((hope / total) * 100) : 50,
+    worryPct: total > 0 ? Math.round((worry / total) * 100) : 50,
   };
 }
 
+export async function getCardReactions(
+  supabase: SupabaseConfig,
+  cardKey: string
+): Promise<CardReactionSummary> {
+  if (hasSupabase(supabase) && cardKey) {
+    try {
+      const res = await fetch(
+        `${supabase.url.replace(/\/+$/, "")}/rest/v1/card_reactions?card_key=eq.${encodeURIComponent(cardKey)}&select=hope_count,worry_count`,
+        { headers: sbHeaders(supabase) }
+      );
+      if (res.ok) {
+        const rows = (await res.json()) as Array<{
+          hope_count?: number;
+          worry_count?: number;
+        }>;
+        if (Array.isArray(rows) && rows.length > 0) {
+          return buildReactionSummary(
+            cardKey,
+            Number(rows[0].hope_count ?? 0),
+            Number(rows[0].worry_count ?? 0)
+          );
+        }
+        return buildReactionSummary(cardKey, 0, 0);
+      }
+    } catch {
+      // Fall back cleanly
+    }
+  }
+
+  const entry = memoryReactions.get(cardKey) ?? { hope: 0, worry: 0 };
+  return buildReactionSummary(cardKey, entry.hope, entry.worry);
+}
+
 export async function recordCardReaction(
-  _supabase: SupabaseConfig,
+  supabase: SupabaseConfig,
   cardKey: string,
   reaction: ReactionKind
 ): Promise<CardReactionSummary> {
-  const cur = memoryReactions.get(cardKey) ?? { hope: 0, worry: 0 };
-  if (reaction === "hope") cur.hope += 1;
-  else cur.worry += 1;
-  memoryReactions.set(cardKey, cur);
-  return getCardReactions(cardKey);
+  const existing = await getCardReactions(supabase, cardKey);
+  const nextHope = existing.hope + (reaction === "hope" ? 1 : 0);
+  const nextWorry = existing.worry + (reaction === "worry" ? 1 : 0);
+  memoryReactions.set(cardKey, { hope: nextHope, worry: nextWorry });
+
+  if (hasSupabase(supabase) && cardKey) {
+    try {
+      await fetch(
+        `${supabase.url.replace(/\/+$/, "")}/rest/v1/card_reactions?on_conflict=card_key`,
+        {
+          method: "POST",
+          headers: sbHeaders(supabase, { Prefer: "resolution=merge-duplicates" }),
+          body: JSON.stringify({
+            card_key: cardKey,
+            hope_count: nextHope,
+            worry_count: nextWorry,
+            updated_at: new Date().toISOString(),
+          }),
+        }
+      );
+    } catch {
+      // Graceful fallback
+    }
+  }
+
+  return buildReactionSummary(cardKey, nextHope, nextWorry);
 }
 
 export async function createCommunityTake(params: {
@@ -312,7 +554,9 @@ export async function createCommunityTake(params: {
       moderation: {
         allowed: false,
         status: "held",
-        reasons: ["This device has been temporarily blocked due to repeated moderation flags."],
+        reasons: [
+          "This device has been temporarily blocked due to repeated moderation flags.",
+        ],
         dataChecked: false,
       },
     };
@@ -337,7 +581,8 @@ export async function createCommunityTake(params: {
     cardKey: params.cardKey.trim().slice(0, 120),
     text: params.text.trim().slice(0, 140),
     authorName: (params.authorName.trim() || "Anonymous").slice(0, 50),
-    authorHandle: params.authorHandle?.trim().replace(/^@+/, "").slice(0, 32) || undefined,
+    authorHandle:
+      params.authorHandle?.trim().replace(/^@+/, "").slice(0, 32) || undefined,
     stance: params.stance ?? "neutral",
     dataChecked: moderation.dataChecked,
     likes: 0,
@@ -347,41 +592,136 @@ export async function createCommunityTake(params: {
   };
 
   memoryTakes.unshift(take);
+
+  if (hasSupabase(params.supabase)) {
+    try {
+      await fetch(`${params.supabase.url.replace(/\/+$/, "")}/rest/v1/takes`, {
+        method: "POST",
+        headers: sbHeaders(params.supabase),
+        body: JSON.stringify({
+          id: take.id,
+          card_key: take.cardKey,
+          text: take.text,
+          author_name: take.authorName,
+          author_handle: take.authorHandle ?? null,
+          stance: take.stance ?? "neutral",
+          data_checked: take.dataChecked,
+          likes: 0,
+          status: take.status,
+          hold_reason: take.holdReason ?? null,
+          featured_in_carousel: false,
+        }),
+      });
+    } catch {
+      // Graceful fallback
+    }
+  }
+
   return { ok: true, take, moderation };
 }
 
-export function likeCommunityTake(takeId: string): { ok: boolean; likes?: number } {
-  const found = memoryTakes.find((t) => t.id === takeId && t.status === "published");
-  if (!found) return { ok: false };
-  found.likes += 1;
-  return { ok: true, likes: found.likes };
+export async function likeCommunityTake(
+  supabase: SupabaseConfig,
+  takeId: string
+): Promise<{ ok: boolean; likes?: number }> {
+  const mem = memoryTakes.find((t) => t.id === takeId && t.status === "published");
+  if (mem) mem.likes += 1;
+
+  if (hasSupabase(supabase) && takeId) {
+    try {
+      const base = `${supabase.url.replace(/\/+$/, "")}/rest/v1/takes`;
+      const getRes = await fetch(
+        `${base}?id=eq.${encodeURIComponent(takeId)}&status=eq.published&select=likes`,
+        { headers: sbHeaders(supabase) }
+      );
+      if (getRes.ok) {
+        const rows = (await getRes.json()) as Array<{ likes?: number }>;
+        if (Array.isArray(rows) && rows.length > 0) {
+          const nextLikes = Number(rows[0].likes ?? 0) + 1;
+          await fetch(`${base}?id=eq.${encodeURIComponent(takeId)}`, {
+            method: "PATCH",
+            headers: sbHeaders(supabase),
+            body: JSON.stringify({ likes: nextLikes }),
+          });
+          return { ok: true, likes: nextLikes };
+        }
+      }
+    } catch {
+      // Fall through
+    }
+  }
+
+  if (!mem) return { ok: false };
+  return { ok: true, likes: mem.likes };
 }
 
-export function reportCommunityTake(takeId: string, reason?: string): { ok: boolean } {
-  const found = memoryTakes.find((t) => t.id === takeId);
-  if (!found) return { ok: false };
-  found.status = "held";
-  found.holdReason = reason?.trim().slice(0, 120) || "Reported by community member";
-  return { ok: true };
+export async function reportCommunityTake(
+  supabase: SupabaseConfig,
+  takeId: string,
+  reason?: string
+): Promise<{ ok: boolean }> {
+  const cleanReason =
+    reason?.trim().slice(0, 120) || "Reported by community member";
+  const mem = memoryTakes.find((t) => t.id === takeId);
+  if (mem) {
+    mem.status = "held";
+    mem.holdReason = cleanReason;
+  }
+
+  if (hasSupabase(supabase) && takeId) {
+    try {
+      const res = await fetch(
+        `${supabase.url.replace(/\/+$/, "")}/rest/v1/takes?id=eq.${encodeURIComponent(takeId)}`,
+        {
+          method: "PATCH",
+          headers: sbHeaders(supabase),
+          body: JSON.stringify({ status: "held", hold_reason: cleanReason }),
+        }
+      );
+      if (res.ok) return { ok: true };
+    } catch {
+      // Fall through
+    }
+  }
+
+  return { ok: Boolean(mem) };
 }
 
-export function moderateCommunityTake(
+export async function moderateCommunityTake(
+  supabase: SupabaseConfig,
   takeId: string,
   status: TakeStatus
-): { ok: boolean } {
-  const found = memoryTakes.find((t) => t.id === takeId);
-  if (!found) return { ok: false };
-  found.status = status;
-  return { ok: true };
+): Promise<{ ok: boolean }> {
+  const mem = memoryTakes.find((t) => t.id === takeId);
+  if (mem) mem.status = status;
+
+  if (hasSupabase(supabase) && takeId) {
+    try {
+      const res = await fetch(
+        `${supabase.url.replace(/\/+$/, "")}/rest/v1/takes?id=eq.${encodeURIComponent(takeId)}`,
+        {
+          method: "PATCH",
+          headers: sbHeaders(supabase),
+          body: JSON.stringify({ status }),
+        }
+      );
+      if (res.ok) return { ok: true };
+    } catch {
+      // Fall through
+    }
+  }
+
+  return { ok: Boolean(mem) };
 }
 
-export function createImprovementSuggestion(params: {
+export async function createImprovementSuggestion(params: {
+  supabase?: SupabaseConfig;
   cardKey: string;
   kind: ImprovementKind;
   suggestion: string;
   sourceUrl?: string;
   contributorName: string;
-}): { ok: boolean; error?: string; item?: CardImprovementSuggestion } {
+}): Promise<{ ok: boolean; error?: string; item?: CardImprovementSuggestion }> {
   const check = validateImprovementSubmission(params);
   if (!check.ok) return { ok: false, error: check.error };
 
@@ -397,9 +737,68 @@ export function createImprovementSuggestion(params: {
     createdAt: new Date().toISOString(),
   };
   memoryImprovements.unshift(item);
+
+  if (hasSupabase(params.supabase)) {
+    try {
+      await fetch(
+        `${params.supabase.url.replace(/\/+$/, "")}/rest/v1/card_improvements`,
+        {
+          method: "POST",
+          headers: sbHeaders(params.supabase),
+          body: JSON.stringify({
+            id: item.id,
+            card_key: item.cardKey,
+            kind: item.kind,
+            suggestion: item.suggestion,
+            source_url: item.sourceUrl ?? null,
+            contributor_name: item.contributorName,
+            status: item.status,
+            ai_precheck_note: item.aiPrecheckNote ?? null,
+          }),
+        }
+      );
+    } catch {
+      // Graceful fallback
+    }
+  }
+
   return { ok: true, item };
 }
 
-export function listImprovementSuggestions(): CardImprovementSuggestion[] {
+export async function listImprovementSuggestions(
+  supabase: SupabaseConfig
+): Promise<CardImprovementSuggestion[]> {
+  if (hasSupabase(supabase)) {
+    try {
+      const res = await fetch(
+        `${supabase.url.replace(/\/+$/, "")}/rest/v1/card_improvements?select=*&order=created_at.desc&limit=50`,
+        { headers: sbHeaders(supabase) }
+      );
+      if (res.ok) {
+        const rows = (await res.json()) as Array<Record<string, unknown>>;
+        if (Array.isArray(rows)) {
+          return rows.map((r) => ({
+            id: String(r.id ?? ""),
+            cardKey: String(r.card_key ?? ""),
+            kind: (r.kind as ImprovementKind) || "hook",
+            suggestion: String(r.suggestion ?? ""),
+            sourceUrl: r.source_url ? String(r.source_url) : undefined,
+            contributorName: String(r.contributor_name ?? "Reader"),
+            status:
+              r.status === "approved" || r.status === "rejected"
+                ? r.status
+                : "pending",
+            aiPrecheckNote: r.ai_precheck_note
+              ? String(r.ai_precheck_note)
+              : undefined,
+            createdAt: String(r.created_at ?? new Date().toISOString()),
+          }));
+        }
+      }
+    } catch {
+      // Fall back cleanly
+    }
+  }
+
   return [...memoryImprovements];
 }

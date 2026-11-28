@@ -267,7 +267,7 @@ export function GuessCurveGame({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/80 backdrop-blur-[3px]"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/45 backdrop-blur-[2px]"
       role="dialog"
       aria-modal="true"
       aria-label="Guess the curve game"
@@ -275,20 +275,20 @@ export function GuessCurveGame({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-3xl bg-[#0F172A] rounded-2xl border border-slate-800 shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
-        <div className="px-4 sm:px-5 py-3.5 border-b border-slate-800 flex items-center justify-between bg-[#0B1221]">
+      <div className="w-full max-w-3xl bg-[var(--hc-surface)] text-[var(--hc-text)] rounded-2xl border border-[var(--hc-rule)] shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
+        <div className="px-4 sm:px-5 py-3.5 border-b border-[var(--hc-rule)] flex items-center justify-between bg-[var(--hc-subtle)]">
           <div>
-            <h3 className="text-base font-bold text-slate-50">
+            <h3 className="font-editorial text-lg font-medium text-[var(--hc-text)]">
               Guess the Curve: {primaryTrend.name}
             </h3>
-            <p className="text-xs text-slate-400">
+            <p className="text-xs text-[var(--hc-text-secondary)]">
               We hid the last {GUESS_CUTOFF_YBP} years. Draw where you think the line goes up to Present, then reveal!
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="ui-btn px-2.5 py-1 rounded-lg text-xs font-medium text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
+            className="ui-btn px-2.5 py-1 rounded-lg text-xs font-medium text-[var(--hc-text-secondary)] hover:text-[var(--hc-text)] hover:bg-[var(--hc-surface)] cursor-pointer"
           >
             Close
           </button>
@@ -402,16 +402,16 @@ export function GuessCurveGame({
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs text-slate-400">
+                <span className="text-xs text-[var(--hc-text-secondary)]">
                   {drawnPoints.length > 0
                     ? `Current guess at Present: ${formatValueHuman(drawnPoints[drawnPoints.length - 1].value, primaryTrend.shortUnit)}`
-                    : "Click or drag inside the yellow box from 300 ya to Present."}
+                    : "Click or drag inside the amber box from 300 ya to Present."}
                 </span>
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
                     onClick={() => setDrawnPoints([])}
-                    className="ui-btn px-3 py-2 rounded-xl text-xs font-medium bg-slate-800 text-slate-300 hover:text-white cursor-pointer"
+                    className="ui-btn px-3 py-2 rounded-xl text-xs font-medium bg-[var(--hc-subtle)] border border-[var(--hc-rule)] text-[var(--hc-text)] cursor-pointer"
                   >
                     Redraw
                   </button>
@@ -419,7 +419,7 @@ export function GuessCurveGame({
                     type="button"
                     disabled={drawnPoints.length === 0}
                     onClick={handleReveal}
-                    className="ui-btn px-5 py-2 rounded-xl text-xs font-bold bg-sky-400 text-slate-950 hover:bg-sky-300 disabled:opacity-40 cursor-pointer shadow-md"
+                    className="ui-btn px-5 py-2 rounded-xl text-xs font-semibold bg-[var(--hc-accent)] text-white hover:opacity-95 disabled:opacity-40 cursor-pointer"
                   >
                     Reveal Reality →
                   </button>

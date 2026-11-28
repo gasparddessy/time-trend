@@ -1,9 +1,9 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { verifyAdminToken } from "../server/adminAuth.js";
 import {
-  buildTakeCoachResponse,
   createCommunityTake,
   createImprovementSuggestion,
+  generateAiTakeCoachResponse,
   getCardReactions,
   likeCommunityTake,
   listImprovementSuggestions,
@@ -51,7 +51,7 @@ function getClientIp(req: IncomingMessage): string {
 }
 
 /**
- * Phase 11 Takes, Hope/Worry Reactions, AI Coach & Improvement Queue API.
+ * Phase 11 Takes, Hope/Worry Reactions, AI Coach & Improvement Queue API (Supabase-persisted).
  * GET   /api/takes?cardKey=...(&admin=1)
  * POST  /api/takes { action: "create" | "coach" | "react" | "like" | "report" | "improve", ... }
  * PATCH /api/takes (admin moderation: { takeId, status })
@@ -69,6 +69,7 @@ export default async function handler(
       process.env.SUPABASE_SERVICE_ROLE_KEY ||
       "",
   };
+  const geminiApiKey = process.env.GEMINI_API_KEY || "";
   const isAdmin = verifyAdminToken(
     req.headers.authorization,
     process.env.ADMIN_TOKEN
@@ -79,9 +80,11 @@ export default async function handler(
     const cardKey = (url.searchParams.get("cardKey") || "").trim();
     const wantAdmin = url.searchParams.get("admin") === "1" && isAdmin;
 
-    const takes = listTakesForCard(cardKey, wantAdmin);
-    const reactions = cardKey ? getCardReactions(cardKey) : null;
-    const improvements = wantAdmin ? listImprovementSuggestions() : undefined;
+    const [takes, reactions, improvements] = await Promise.all([
+      listTakesForCard(supabase, cardKey, wantAdmin),
+      cardKey ? getCardReactions(supabase, cardKey) : Promise.resolve(null),
+      wantAdmin ? listImprovementSuggestions(supabase) : Promise.resolve(undefined),
+    ]);
 
     res.statusCode = 200;
     res.end(JSON.stringify({ takes, reactions, improvements }));
@@ -95,13 +98,15 @@ export default async function handler(
       const cardKey = typeof body.cardKey === "string" ? body.cardKey.trim() : "";
 
       if (action === "coach") {
-        const result = buildTakeCoachResponse({
+        const result = await generateAiTakeCoachResponse({
+          cardKey,
           cardTitle: String(body.cardTitle ?? "this curve"),
           factLine: String(body.factLine ?? ""),
           computedRatios: Array.isArray(body.computedRatios)
             ? body.computedRatios.filter((n): n is number => typeof n === "number")
             : [],
           draftText: typeof body.draftText === "string" ? body.draftText : undefined,
+          geminiApiKey,
         });
         res.statusCode = 200;
         res.end(JSON.stringify(result));
@@ -123,7 +128,7 @@ export default async function handler(
 
       if (action === "like") {
         const takeId = typeof body.takeId === "string" ? body.takeId : "";
-        const result = likeCommunityTake(takeId);
+        const result = await likeCommunityTake(supabase, takeId);
         res.statusCode = result.ok ? 200 : 404;
         res.end(JSON.stringify(result));
         return;
@@ -132,7 +137,7 @@ export default async function handler(
       if (action === "report") {
         const takeId = typeof body.takeId === "string" ? body.takeId : "";
         const reason = typeof body.reason === "string" ? body.reason : undefined;
-        const result = reportCommunityTake(takeId, reason);
+        const result = await reportCommunityTake(supabase, takeId, reason);
         res.statusCode = result.ok ? 200 : 404;
         res.end(JSON.stringify(result));
         return;
@@ -140,7 +145,8 @@ export default async function handler(
 
       if (action === "improve") {
         const kind = (body.kind as ImprovementKind) || "hook";
-        const result = createImprovementSuggestion({
+        const result = await createImprovementSuggestion({
+          supabase,
           cardKey,
           kind,
           suggestion: String(body.suggestion ?? ""),
@@ -152,14 +158,14 @@ export default async function handler(
         return;
       }
 
-      // Default: create a new take
       const result = await createCommunityTake({
         supabase,
         ip: getClientIp(req),
         cardKey,
         text: String(body.text ?? ""),
         authorName: String(body.authorName ?? ""),
-        authorHandle: typeof body.authorHandle === "string" ? body.authorHandle : undefined,
+        authorHandle:
+          typeof body.authorHandle === "string" ? body.authorHandle : undefined,
         stance:
           body.stance === "optimistic" ||
           body.stance === "worried" ||
@@ -201,7 +207,7 @@ export default async function handler(
         res.end(JSON.stringify({ ok: false, error: "Invalid take status." }));
         return;
       }
-      const result = moderateCommunityTake(takeId, status);
+      const result = await moderateCommunityTake(supabase, takeId, status);
       res.statusCode = result.ok ? 200 : 404;
       res.end(JSON.stringify(result));
     } catch (err) {

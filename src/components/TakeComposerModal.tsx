@@ -20,6 +20,7 @@ export interface UiCommunityTake {
 interface TakeComposerModalProps {
   open: boolean;
   initialMode?: "take" | "improve";
+  initialShareTake?: UiCommunityTake | null;
   onClose: () => void;
   story: Story;
   trends: Trend[];
@@ -32,6 +33,7 @@ interface TakeComposerModalProps {
 export function TakeComposerModal({
   open,
   initialMode = "take",
+  initialShareTake = null,
   onClose,
   story,
   trends,
@@ -85,7 +87,9 @@ export function TakeComposerModal({
     setFeedback(null);
     setCoachWarnings([]);
     setSharpened(null);
-    setPublishedTake(null);
+    setPublishedTake(initialShareTake ?? null);
+
+    if (initialShareTake) return;
 
     void fetch("/api/takes", {
       method: "POST",
@@ -103,7 +107,7 @@ export function TakeComposerModal({
         if (Array.isArray(data?.angles)) setAngles(data.angles);
       })
       .catch(() => {});
-  }, [open, initialMode, story.id, story.label, story.headline, computedRatios]);
+  }, [open, initialMode, initialShareTake, story.id, story.label, story.headline, computedRatios]);
 
   useEffect(() => {
     if (!publishedTake) return;
@@ -298,12 +302,14 @@ export function TakeComposerModal({
           publishedTake ? (
             <div className="space-y-3">
               <div className="text-xs font-semibold text-[#1F7A4D]">
-                Your take is live! Share your signed take card:
+                {initialShareTake
+                  ? `Share take by ${publishedTake.authorName}`
+                  : "Your take is live! Share your signed take card:"}
               </div>
               {cardUrl && (
                 <img
                   src={cardUrl}
-                  alt="Your signed take card"
+                  alt="Signed take card"
                   className="max-h-[260px] mx-auto rounded-xl border border-[var(--hc-rule)]"
                 />
               )}
@@ -323,18 +329,43 @@ export function TakeComposerModal({
                   </button>
                 ))}
               </div>
-              <button
-                type="button"
-                disabled={!cardBlob}
-                onClick={() => {
-                  if (cardBlob) {
-                    triggerDownload(cardBlob, `hucurve-take-${story.id}-${cardFormat}.png`, "image/png");
-                  }
-                }}
-                className="ui-btn w-full py-3 rounded-xl text-sm font-semibold bg-[var(--hc-accent)] text-white cursor-pointer"
-              >
-                Save take card
-              </button>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const shareUrl = `${window.location.origin}/?s=${encodeURIComponent(story.presetId || story.id)}&take=${encodeURIComponent(publishedTake.id)}`;
+                    const textLine = `“${publishedTake.text}” — ${publishedTake.authorName}\n${shareUrl}`;
+                    if (typeof navigator !== "undefined" && navigator.share) {
+                      void navigator
+                        .share({ title: story.label, text: `“${publishedTake.text}” — ${publishedTake.authorName}`, url: shareUrl })
+                        .catch(() => {});
+                    } else if (navigator.clipboard?.writeText) {
+                      void navigator.clipboard.writeText(textLine);
+                      setFeedback("Take link copied!");
+                    }
+                  }}
+                  className="ui-btn py-2.5 rounded-xl text-sm font-semibold border border-[var(--hc-text)] text-[var(--hc-text)] cursor-pointer"
+                >
+                  Copy / Send link
+                </button>
+                <button
+                  type="button"
+                  disabled={!cardBlob}
+                  onClick={() => {
+                    if (cardBlob) {
+                      triggerDownload(cardBlob, `hucurve-take-${story.id}-${cardFormat}.png`, "image/png");
+                    }
+                  }}
+                  className="ui-btn py-2.5 rounded-xl text-sm font-semibold bg-[var(--hc-accent)] text-white cursor-pointer"
+                >
+                  Save card
+                </button>
+              </div>
+              {feedback && (
+                <div className="text-center text-xs font-medium text-[#1F7A4D]">
+                  {feedback}
+                </div>
+              )}
             </div>
           ) : (
             <div className="space-y-3">

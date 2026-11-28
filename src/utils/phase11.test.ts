@@ -59,7 +59,7 @@ describe("Phase 11 — Takes, AI Coach, Moderation & Improvement Guardrails", ()
     expect(coach.warnings.some((w) => /overclaim/i.test(w))).toBe(true);
   });
 
-  it("refuses data corrections without an authoritative source URL", () => {
+  it("refuses data corrections without an authoritative source URL", async () => {
     const noSource = validateImprovementSubmission({
       kind: "data_correction",
       suggestion: "The 1945 value should be slightly higher based on newer estimates.",
@@ -73,7 +73,7 @@ describe("Phase 11 — Takes, AI Coach, Moderation & Improvement Guardrails", ()
     });
     expect(blockedSource.ok).toBe(false);
 
-    const valid = createImprovementSuggestion({
+    const valid = await createImprovementSuggestion({
       cardKey: "weapons",
       kind: "data_correction",
       suggestion: "Update 1945 yield reference to match Nuclear Weapon Archive table.",

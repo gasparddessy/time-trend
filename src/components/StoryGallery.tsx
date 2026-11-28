@@ -131,16 +131,16 @@ export function StoryGallery({
 
   return (
     <main className="space-y-6 pb-8">
-      {/* Gallery Header */}
-      <div className="bg-[#0F172A] rounded-2xl border border-slate-800/90 p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+      {/* Calm Editorial Gallery Header */}
+      <div className="bg-[var(--hc-surface)] rounded-2xl border border-[var(--hc-rule)] p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div className="space-y-1">
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-sky-400/15 border border-sky-400/30 text-sky-300">
-            <span>Story Gallery</span>
+          <div className="text-[11px] font-bold uppercase tracking-[0.08em] text-[var(--hc-accent)]">
+            Story Gallery
           </div>
-          <h2 className="text-xl sm:text-2xl font-bold text-slate-50 tracking-tight">
+          <h2 className="font-editorial text-2xl sm:text-3xl font-medium text-[var(--hc-text)] tracking-tight leading-tight">
             Human progress in {STORY_PRESETS.length} moments — and community discoveries
           </h2>
-          <p className="text-xs sm:text-sm text-slate-400 max-w-2xl">
+          <p className="text-xs sm:text-sm text-[var(--hc-text-secondary)] max-w-2xl">
             Every card uses Humanity Curve&apos;s fair 1:1 logarithmic scale. Browse Featured, Trending, Top, or New discoveries — 1 click into the live chart.
           </p>
         </div>
@@ -149,16 +149,16 @@ export function StoryGallery({
           <button
             type="button"
             onClick={onSurpriseMe}
-            className="ui-btn inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold bg-indigo-500/20 border border-indigo-400/40 text-indigo-200 hover:bg-indigo-500/30 cursor-pointer"
+            className="ui-btn inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-medium bg-[var(--hc-subtle)] border border-[var(--hc-rule)] text-[var(--hc-text)] hover:border-[var(--hc-text)] cursor-pointer"
           >
-            <span>🎲 Surprise me</span>
+            <span>Surprise me</span>
           </button>
           <button
             type="button"
             onClick={onBackToExplorer}
-            className="ui-btn inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold bg-sky-400 text-slate-950 hover:bg-sky-300 shadow-md cursor-pointer"
+            className="ui-btn inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold bg-[var(--hc-accent)] text-white hover:opacity-95 cursor-pointer"
           >
-            <span>← Interactive Explorer</span>
+            <span>← Back to story</span>
           </button>
         </div>
       </div>
@@ -166,7 +166,7 @@ export function StoryGallery({
       {/* Gallery Tabs: Featured | Trending | Top | New */}
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <div
-          className="inline-flex p-1 rounded-xl bg-[#0B1221] border border-slate-800 gap-1"
+          className="inline-flex p-1 rounded-xl bg-[var(--hc-subtle)] border border-[var(--hc-rule)] gap-1"
           role="tablist"
           aria-label="Filter stories by ranking"
         >
@@ -184,8 +184,8 @@ export function StoryGallery({
                 }}
                 className={
                   active
-                    ? "ui-btn px-3.5 py-1.5 rounded-lg text-xs font-bold bg-sky-400 text-slate-950 cursor-pointer"
-                    : "ui-btn px-3.5 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-white cursor-pointer"
+                    ? "ui-btn px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-[var(--hc-surface)] text-[var(--hc-text)] shadow-xs cursor-pointer"
+                    : "ui-btn px-3.5 py-1.5 rounded-lg text-xs font-medium text-[var(--hc-text-secondary)] hover:text-[var(--hc-text)] cursor-pointer"
                 }
               >
                 {item.label}
@@ -193,14 +193,14 @@ export function StoryGallery({
             );
           })}
         </div>
-        <span className="text-[11px] text-slate-500">
+        <span className="text-[11px] text-[var(--hc-text-secondary)]">
           {tab === "trending"
             ? "Ranked by 7-day decaying interest score"
             : tab === "top"
               ? "Ranked by all-time interest & share rate"
               : tab === "new"
                 ? "Most recently explored combinations"
-                : "Hand-picked opening stories"}
+                : "Ranked by popularity & editorial order"}
         </span>
       </div>
 
@@ -222,7 +222,7 @@ export function StoryGallery({
             return (
               <article
                 key={preset.id}
-                className="group bg-[#0F172A] rounded-2xl border border-slate-800/90 hover:border-sky-400/50 transition-colors overflow-hidden flex flex-col shadow-lg"
+                className="group bg-[var(--hc-surface)] rounded-2xl border border-[var(--hc-rule)] hover:border-[var(--hc-accent)] transition-colors overflow-hidden flex flex-col shadow-xs"
               >
                 <button
                   type="button"
@@ -242,21 +242,21 @@ export function StoryGallery({
                   <div className="p-4 space-y-2 flex-1 flex flex-col justify-between">
                     <div className="space-y-1">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-[11px] font-semibold uppercase tracking-wider text-sky-400">
+                        <span className="text-[11px] font-bold uppercase tracking-[0.06em] text-[var(--hc-accent)]">
                           {preset.label}
                         </span>
-                        <span className="text-[11px] font-mono-num text-slate-500">
+                        <span className="text-[11px] font-mono-num text-[var(--hc-text-secondary)]">
                           {preset.subheading}
                         </span>
                       </div>
-                      <h4 className="font-editorial text-lg font-semibold text-slate-50 leading-snug group-hover:text-sky-300 transition-colors">
+                      <h4 className="font-editorial text-lg font-medium text-[var(--hc-text)] leading-snug group-hover:text-[var(--hc-accent)] transition-colors">
                         {preset.hook}
                       </h4>
-                      <p className="text-xs text-slate-400 leading-relaxed">
+                      <p className="text-xs text-[var(--hc-text-secondary)] leading-relaxed">
                         {preset.headline}
                       </p>
                       {counter && (
-                        <p className="text-[11px] font-mono-num text-sky-300/80 pt-0.5">
+                        <p className="text-[11px] font-mono-num text-[var(--hc-text-secondary)] pt-0.5">
                           {counter}
                         </p>
                       )}

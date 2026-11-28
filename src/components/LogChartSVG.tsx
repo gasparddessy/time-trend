@@ -926,6 +926,7 @@ export function LogChartSVG({
   const [userReaction, setUserReaction] = useState<"hope" | "worry" | null>(null);
   const [takeModalOpen, setTakeModalOpen] = useState(false);
   const [takeModalMode, setTakeModalMode] = useState<"take" | "improve">("take");
+  const [shareTargetTake, setShareTargetTake] = useState<UiCommunityTake | null>(null);
   const [likedTakeIds, setLikedTakeIds] = useState<Set<string>>(new Set());
 
   useEffect(() => {
@@ -1035,7 +1036,7 @@ export function LogChartSVG({
       )}
 
       {/* Calm Story Header: Category Label + Unverified Ribbon (Issue #2) + Animated Editorial Serif Hook + Subtitle */}
-      <div className="mb-3 min-w-0">
+      <div className="mb-2 sm:mb-3 min-w-0">
         {!isClassroom && (
           <div className="mb-1 flex items-center justify-between gap-2 flex-wrap">
             <div className="flex items-center gap-2">
@@ -1942,9 +1943,9 @@ export function LogChartSVG({
 
       {/* Phase 11 v2: One-Tap Hope/Worry Reaction Split + Primary "What's your take?" & "Share" CTA (matching docs/design/v2-story.png) */}
       {!isEmbed && !isClassroom && activeTrends.length > 0 && (
-        <div className="mt-4 pt-3.5 border-t border-[var(--hc-rule)] space-y-3.5">
+        <div className="mt-2.5 sm:mt-4 pt-3 border-t border-[var(--hc-rule)] space-y-2.5 sm:space-y-3.5">
           {/* Does this curve give you hope or worry? */}
-          <div className="space-y-2">
+          <div className="space-y-1.5">
             <div className="text-[13px] font-medium text-[var(--hc-text)]">
               Does this curve give you hope or worry?
             </div>
@@ -1953,7 +1954,7 @@ export function LogChartSVG({
                 type="button"
                 disabled={Boolean(userReaction)}
                 onClick={() => void handleVoteReaction("hope")}
-                className={`ui-btn min-h-[44px] px-4 py-2 rounded-full border text-sm font-medium cursor-pointer transition-colors ${
+                className={`ui-btn min-h-[42px] px-4 py-1.5 rounded-full border text-sm font-medium cursor-pointer transition-colors ${
                   userReaction === "hope"
                     ? "border-[#1F7A4D] bg-[#1F7A4D]/10 text-[#1F7A4D] font-semibold"
                     : "border-[var(--hc-rule)] bg-[var(--hc-surface)] text-[var(--hc-text)] hover:border-[var(--hc-text)]"
@@ -1965,7 +1966,7 @@ export function LogChartSVG({
                 type="button"
                 disabled={Boolean(userReaction)}
                 onClick={() => void handleVoteReaction("worry")}
-                className={`ui-btn min-h-[44px] px-4 py-2 rounded-full border text-sm font-medium cursor-pointer transition-colors ${
+                className={`ui-btn min-h-[42px] px-4 py-1.5 rounded-full border text-sm font-medium cursor-pointer transition-colors ${
                   userReaction === "worry"
                     ? "border-[var(--hc-accent)] bg-[var(--hc-accent)]/10 text-[var(--hc-accent)] font-semibold"
                     : "border-[var(--hc-rule)] bg-[var(--hc-surface)] text-[var(--hc-text)] hover:border-[var(--hc-text)]"
@@ -1976,8 +1977,10 @@ export function LogChartSVG({
             </div>
             <div className="text-xs text-[var(--hc-text-secondary)]">
               {userReaction
-                ? `${reactionSummary.hopePct}% hope · ${reactionSummary.worryPct}% worry (${reactionSummary.total} votes) · ${cardTakes.length} takes on this curve`
-                : `Answer to see what others think · ${cardTakes.length} takes on this curve`}
+                ? `${reactionSummary.hopePct}% hope · ${reactionSummary.worryPct}% worry (${reactionSummary.total} votes) · ${cardTakes.length} ${cardTakes.length === 1 ? "take" : "takes"} on this curve`
+                : cardTakes.length > 0
+                  ? `Answer to see what others think · ${cardTakes.length} ${cardTakes.length === 1 ? "take" : "takes"} on this curve`
+                  : "Answer to see what others think · Be the first to share your take"}
             </div>
           </div>
 
@@ -1987,10 +1990,11 @@ export function LogChartSVG({
               type="button"
               onClick={() => {
                 markFirstInteraction("take_open");
+                setShareTargetTake(null);
                 setTakeModalMode("take");
                 setTakeModalOpen(true);
               }}
-              className="ui-btn min-h-[48px] px-4 py-3 rounded-xl bg-[var(--hc-accent)] hover:opacity-95 text-white text-[15px] font-semibold inline-flex items-center justify-center cursor-pointer"
+              className="ui-btn min-h-[46px] px-4 py-2.5 rounded-xl bg-[var(--hc-accent)] hover:opacity-95 text-white text-[15px] font-semibold inline-flex items-center justify-center cursor-pointer"
             >
               What&apos;s your take?
             </button>
@@ -2004,7 +2008,7 @@ export function LogChartSVG({
                   openShareStudio();
                 }
               }}
-              className="ui-btn min-h-[48px] px-4 py-3 rounded-xl border border-[var(--hc-text)] bg-[var(--hc-surface)] text-[var(--hc-text)] hover:bg-[var(--hc-subtle)] text-[15px] font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              className="ui-btn min-h-[46px] px-4 py-2.5 rounded-xl border border-[var(--hc-text)] bg-[var(--hc-surface)] text-[var(--hc-text)] hover:bg-[var(--hc-subtle)] text-[15px] font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <svg
                 width="16"
@@ -2025,7 +2029,7 @@ export function LogChartSVG({
             </button>
           </div>
 
-          {/* Community Takes List + Suggest Improvement */}
+          {/* Community Takes List + 1-Tap Share-a-Take + Suggest Improvement */}
           {cardTakes.length > 0 && (
             <div className="pt-2 space-y-2">
               <div className="flex items-center justify-between text-xs">
@@ -2052,13 +2056,24 @@ export function LogChartSVG({
                         <span className="ml-1.5 text-[#1F7A4D] font-semibold">✓ Data-checked</span>
                       )}
                     </span>
-                    <div className="flex items-center gap-2.5">
+                    <div className="flex items-center gap-3">
                       <button
                         type="button"
                         onClick={() => void handleLikeTake(tk.id)}
                         className="hover:text-[var(--hc-text)] cursor-pointer font-mono-num"
                       >
                         ▲ {tk.likes}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShareTargetTake(tk);
+                          setTakeModalMode("take");
+                          setTakeModalOpen(true);
+                        }}
+                        className="font-semibold text-[var(--hc-accent)] hover:underline cursor-pointer"
+                      >
+                        Share
                       </button>
                       <button
                         type="button"
@@ -2079,6 +2094,7 @@ export function LogChartSVG({
               type="button"
               onClick={() => {
                 markFirstInteraction("suggest_improvement");
+                setShareTargetTake(null);
                 setTakeModalMode("improve");
                 setTakeModalOpen(true);
               }}
@@ -2641,7 +2657,11 @@ export function LogChartSVG({
           <TakeComposerModal
             open={takeModalOpen}
             initialMode={takeModalMode}
-            onClose={() => setTakeModalOpen(false)}
+            initialShareTake={shareTargetTake}
+            onClose={() => {
+              setTakeModalOpen(false);
+              setShareTargetTake(null);
+            }}
             story={currentStory}
             trends={allTrends}
             activeTrends={activeTrends}

@@ -257,20 +257,20 @@ export function AiSidebar({
   const trimmedQuery = query.trim();
 
   return (
-    <aside className="w-full bg-[#0F172A] rounded-t-3xl lg:rounded-2xl border border-slate-800/90 shadow-2xl lg:shadow-xs flex flex-col overflow-hidden lg:sticky lg:top-4 max-h-[84vh] h-[84vh] lg:h-[calc(100vh-100px)] lg:max-h-none lg:min-h-[580px]">
+    <aside className="w-full bg-[var(--hc-surface)] text-[var(--hc-text)] rounded-t-3xl lg:rounded-2xl border border-[var(--hc-rule)] shadow-2xl lg:shadow-xs flex flex-col overflow-hidden lg:sticky lg:top-4 max-h-[84vh] h-[84vh] lg:h-[calc(100vh-100px)] lg:max-h-none lg:min-h-[580px]">
       {/* Mobile Sheet Handle */}
       <div className="pt-2 pb-0.5 flex justify-center lg:hidden">
-        <span className="w-10 h-1 rounded-full bg-slate-700" aria-hidden="true" />
+        <span className="w-10 h-1 rounded-full bg-[var(--hc-rule)]" aria-hidden="true" />
       </div>
 
       {/* Pure, Minimal Header */}
-      <div className="px-4 pt-2.5 lg:pt-4 pb-3 space-y-3 border-b border-slate-800/80">
+      <div className="px-4 pt-2.5 lg:pt-4 pb-3 space-y-3 border-b border-[var(--hc-rule)]">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <h2 className="text-sm font-semibold text-slate-50 tracking-tight">
-              Datasets
+            <h2 className="text-sm font-semibold text-[var(--hc-text)] tracking-tight">
+              Datasets &amp; AI Builder
             </h2>
-            <span className="text-[11px] font-mono-num text-slate-500">
+            <span className="text-[11px] font-mono-num text-[var(--hc-text-secondary)]">
               {trends.length}
             </span>
           </div>
@@ -283,7 +283,7 @@ export function AiSidebar({
                   setShowHistory(false);
                   onClearChat();
                 }}
-                className="text-[11px] font-medium text-slate-400 hover:text-slate-100 cursor-pointer"
+                className="text-[11px] font-medium text-[var(--hc-text-secondary)] hover:text-[var(--hc-text)] cursor-pointer"
               >
                 Clear AI
               </button>
@@ -292,7 +292,7 @@ export function AiSidebar({
               <button
                 type="button"
                 onClick={onClose}
-                className="lg:hidden ui-btn p-1 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800 cursor-pointer"
+                className="ui-btn p-1 rounded-lg text-[var(--hc-text-secondary)] hover:text-[var(--hc-text)] hover:bg-[var(--hc-subtle)] cursor-pointer"
                 aria-label="Close datasets sheet"
               >
                 <svg
@@ -319,10 +319,10 @@ export function AiSidebar({
               submitAiQuery(trimmedQuery);
             }
           }}
-          className={`flex items-center gap-2 bg-[#080E1E] focus-within:bg-[#0B1221] rounded-xl border px-3 py-2 transition-all ${
+          className={`flex items-center gap-2 bg-[var(--hc-subtle)] rounded-xl border px-3 py-2 transition-all ${
             highlightInput
-              ? "border-sky-400 ring-3 ring-sky-400/20"
-              : "border-slate-800 focus-within:border-sky-400/70 focus-within:ring-3 focus-within:ring-sky-400/15"
+              ? "border-[var(--hc-accent)] ring-3 ring-[var(--hc-accent)]/20"
+              : "border-[var(--hc-rule)] focus-within:border-[var(--hc-accent)]"
           }`}
         >
           <svg
@@ -334,7 +334,7 @@ export function AiSidebar({
             strokeWidth="2.2"
             strokeLinecap="round"
             strokeLinejoin="round"
-            className="text-slate-500 shrink-0"
+            className="text-[var(--hc-text-secondary)] shrink-0"
             aria-hidden="true"
           >
             <circle cx="11" cy="11" r="7" />
@@ -347,7 +347,7 @@ export function AiSidebar({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search or build a curve card with AI..."
-            className="flex-1 min-w-0 bg-transparent text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none"
+            className="flex-1 min-w-0 bg-transparent text-sm text-[var(--hc-text)] placeholder:text-[var(--hc-text-secondary)] focus:outline-none"
             aria-label="Search existing datasets or build a new card with AI"
           />
 
@@ -733,15 +733,15 @@ export function AiSidebar({
 
         {/* Your cards — visitor's own session-added datasets at top of their list only */}
         {yourSessionTrends.length > 0 && (
-          <div className="mb-3 pb-2 border-b border-slate-800/80">
-            <div className="px-1.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-sky-400">
+          <div className="mb-3 pb-2 border-b border-[var(--hc-rule)]">
+            <div className="px-1.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-[var(--hc-accent)]">
               Your cards
             </div>
-            <div className="divide-y divide-slate-800/70">
+            <div className="divide-y divide-[var(--hc-rule)]">
               {yourSessionTrends.map((trend) => (
                 <div
                   key={trend.id}
-                  className="group py-2 px-1.5 rounded-xl hover:bg-slate-800/50 flex items-center justify-between gap-2 transition-colors"
+                  className="group py-2 px-1.5 rounded-xl hover:bg-[var(--hc-subtle)] flex items-center justify-between gap-2 transition-colors"
                 >
                   <button
                     type="button"
@@ -750,17 +750,17 @@ export function AiSidebar({
                   >
                     <MarkerIcon shape={trend.marker} color={trend.color} size={10} />
                     <div className="min-w-0">
-                      <div className="text-[13px] font-medium text-slate-100 truncate leading-snug">
+                      <div className="text-[13px] font-medium text-[var(--hc-text)] truncate leading-snug">
                         {trend.name}
                       </div>
-                      <div className="text-[11px] text-slate-400 font-mono-num flex items-center gap-1.5">
+                      <div className="text-[11px] text-[var(--hc-text-secondary)] font-mono-num flex items-center gap-1.5">
                         <span>{trend.shortUnit}</span>
-                        <span className="text-slate-600">·</span>
+                        <span>·</span>
                         <span>{getOomGainText(trend)}</span>
                         {trend.status === "pending" && (
                           <>
-                            <span className="text-slate-600">·</span>
-                            <span className="text-amber-400 font-sans font-medium">
+                            <span>·</span>
+                            <span className="text-amber-700 font-sans font-medium">
                               Unverified
                             </span>
                           </>
@@ -774,8 +774,8 @@ export function AiSidebar({
                     onClick={() => onToggleTrend(trend.id)}
                     className={
                       trend.active
-                        ? "ui-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-sky-400 text-slate-950 cursor-pointer"
-                        : "ui-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-800 text-slate-200 hover:bg-slate-700 cursor-pointer"
+                        ? "ui-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-[var(--hc-accent)] text-white cursor-pointer"
+                        : "ui-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-[var(--hc-subtle)] text-[var(--hc-text)] border border-[var(--hc-rule)] cursor-pointer"
                     }
                   >
                     {trend.active ? "Plotted" : "+ Plot"}
@@ -788,16 +788,16 @@ export function AiSidebar({
 
         {/* Clean Dataset List */}
         {visibleTrends.length === 0 ? (
-          <div className="py-6 text-center text-xs text-slate-500">
+          <div className="py-6 text-center text-xs text-[var(--hc-text-secondary)]">
             No dataset named &ldquo;{trimmedQuery}&rdquo; yet — press{" "}
-            <strong className="text-slate-200">Create</strong> above to add it.
+            <strong className="text-[var(--hc-text)]">Create</strong> above to add it.
           </div>
         ) : (
-          <div className="divide-y divide-slate-800/70">
+          <div className="divide-y divide-[var(--hc-rule)]">
             {visibleTrends.map((trend) => (
               <div
                 key={trend.id}
-                className="group py-2 px-1.5 rounded-xl hover:bg-slate-800/50 flex items-center justify-between gap-2 transition-colors"
+                className="group py-2 px-1.5 rounded-xl hover:bg-[var(--hc-subtle)] flex items-center justify-between gap-2 transition-colors"
               >
                 <button
                   type="button"
@@ -810,18 +810,18 @@ export function AiSidebar({
                     size={10}
                   />
                   <div className="min-w-0">
-                    <div className="text-[13px] font-medium text-slate-100 truncate leading-snug">
+                    <div className="text-[13px] font-medium text-[var(--hc-text)] truncate leading-snug">
                       {trend.name}
                     </div>
-                    <div className="text-[11px] text-slate-400 font-mono-num flex items-center gap-1.5">
+                    <div className="text-[11px] text-[var(--hc-text-secondary)] font-mono-num flex items-center gap-1.5">
                       <span>{trend.shortUnit}</span>
-                      <span className="text-slate-600">·</span>
+                      <span>·</span>
                       <span>{getOomGainText(trend)}</span>
                       {trend.status === "pending" && (
                         <>
-                          <span className="text-slate-600">·</span>
-                          <span className="text-amber-400 font-sans font-medium">
-                            Pending
+                          <span>·</span>
+                          <span className="text-amber-700 font-sans font-medium">
+                            Unverified
                           </span>
                         </>
                       )}

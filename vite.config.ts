@@ -39,9 +39,9 @@ import {
 } from "./server/rankingEngine";
 import { ALL_STORY_PRESETS } from "./src/data/stories";
 import {
-  buildTakeCoachResponse,
   createCommunityTake,
   createImprovementSuggestion,
+  generateAiTakeCoachResponse,
   getCardReactions,
   likeCommunityTake,
   listImprovementSuggestions,
@@ -639,11 +639,14 @@ function logscaleApiPlugin(mode: string): Plugin {
         const url = new URL(req.url || "/api/takes", "http://localhost");
         const cardKey = (url.searchParams.get("cardKey") || "").trim();
         const wantAdmin = url.searchParams.get("admin") === "1" && isAdmin;
-        sendJson(res, 200, {
-          takes: listTakesForCard(cardKey, wantAdmin),
-          reactions: cardKey ? getCardReactions(cardKey) : null,
-          improvements: wantAdmin ? listImprovementSuggestions() : undefined,
-        });
+        const [takes, reactions, improvements] = await Promise.all([
+          listTakesForCard(cfg.supabase, cardKey, wantAdmin),
+          cardKey ? getCardReactions(cfg.supabase, cardKey) : Promise.resolve(null),
+          wantAdmin
+            ? listImprovementSuggestions(cfg.supabase)
+            : Promise.resolve(undefined),
+        ]);
+        sendJson(res, 200, { takes, reactions, improvements });
         return;
       }
 
@@ -654,18 +657,18 @@ function logscaleApiPlugin(mode: string): Plugin {
           const cardKey = typeof body.cardKey === "string" ? body.cardKey.trim() : "";
 
           if (action === "coach") {
-            sendJson(
-              res,
-              200,
-              buildTakeCoachResponse({
-                cardTitle: String(body.cardTitle ?? "this curve"),
-                factLine: String(body.factLine ?? ""),
-                computedRatios: Array.isArray(body.computedRatios)
-                  ? body.computedRatios.filter((n): n is number => typeof n === "number")
-                  : [],
-                draftText: typeof body.draftText === "string" ? body.draftText : undefined,
-              })
-            );
+            const coach = await generateAiTakeCoachResponse({
+              cardKey,
+              cardTitle: String(body.cardTitle ?? "this curve"),
+              factLine: String(body.factLine ?? ""),
+              computedRatios: Array.isArray(body.computedRatios)
+                ? body.computedRatios.filter((n): n is number => typeof n === "number")
+                : [],
+              draftText:
+                typeof body.draftText === "string" ? body.draftText : undefined,
+              geminiApiKey: cfg.geminiApiKey,
+            });
+            sendJson(res, 200, coach);
             return;
           }
           if (action === "react") {
@@ -675,12 +678,13 @@ function logscaleApiPlugin(mode: string): Plugin {
             return;
           }
           if (action === "like") {
-            const r = likeCommunityTake(String(body.takeId ?? ""));
+            const r = await likeCommunityTake(cfg.supabase, String(body.takeId ?? ""));
             sendJson(res, r.ok ? 200 : 404, r);
             return;
           }
           if (action === "report") {
-            const r = reportCommunityTake(
+            const r = await reportCommunityTake(
+              cfg.supabase,
               String(body.takeId ?? ""),
               typeof body.reason === "string" ? body.reason : undefined
             );
@@ -688,11 +692,13 @@ function logscaleApiPlugin(mode: string): Plugin {
             return;
           }
           if (action === "improve") {
-            const r = createImprovementSuggestion({
+            const r = await createImprovementSuggestion({
+              supabase: cfg.supabase,
               cardKey,
               kind: (body.kind as ImprovementKind) || "hook",
               suggestion: String(body.suggestion ?? ""),
-              sourceUrl: typeof body.sourceUrl === "string" ? body.sourceUrl : undefined,
+              sourceUrl:
+                typeof body.sourceUrl === "string" ? body.sourceUrl : undefined,
               contributorName: String(body.contributorName ?? "Reader"),
             });
             sendJson(res, r.ok ? 200 : 400, r);
@@ -733,7 +739,8 @@ function logscaleApiPlugin(mode: string): Plugin {
           return;
         }
         const body = (await readJsonBody(req)) as Record<string, unknown>;
-        const r = moderateCommunityTake(
+        const r = await moderateCommunityTake(
+          cfg.supabase,
           String(body.takeId ?? ""),
           body.status as TakeStatus
         );
