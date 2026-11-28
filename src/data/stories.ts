@@ -8,10 +8,14 @@ import type {
 import { formatValueHuman } from "../utils/formatters";
 
 export type StoryPresetId =
+  | "speed"
+  | "livestock_people"
   | "weapons"
-  | "information"
+  | "compute"
+  | "reach"
+  | "energy"
   | "great_acceleration"
-  | "energy";
+  | "information";
 
 export const DEFAULT_FRAME_LINE =
   "2 million years of human history on one fair log scale, where every era gets room.";
@@ -20,12 +24,65 @@ export interface StoryPreset extends Story {
   id: StoryPresetId;
   presetId: StoryPresetId;
   subheading: string;
+  order: number;
+  /** True when awaiting dataset verification before public featuring */
+  hidden?: boolean;
+  /** Eligible for the opening-story 2-week rotation test (stories 1–5) */
+  inOpeningRotation?: boolean;
 }
 
-export const STORY_PRESETS: readonly StoryPreset[] = [
+export const ALL_STORY_PRESETS: readonly StoryPreset[] = [
+  {
+    id: "speed",
+    presetId: "speed",
+    order: 1,
+    inOpeningRotation: true,
+    label: "Max Human Speed",
+    shortLabel: "Speed",
+    trendIds: ["travel_speed"],
+    pinnedTrendIds: ["travel_speed"],
+    yOffsets: {},
+    timeWindow: "full",
+    yMode: "multi",
+    yRatio: 1.0,
+    p: 0.55,
+    hook: "For almost all of history we moved at walking pace. Today, 8,000× faster.",
+    headline:
+      "From 5 km/h walking to Apollo 10's 39,897 km/h return speed.",
+    frameLine: DEFAULT_FRAME_LINE,
+    subheading: "Fair 1:1 log scale · 2M ya → Present",
+    theme: "dark",
+    showCredit: true,
+    source: "human",
+  },
+  {
+    id: "livestock_people",
+    presetId: "livestock_people",
+    order: 2,
+    inOpeningRotation: true,
+    label: "Farm animals vs people",
+    shortLabel: "Farm animals",
+    trendIds: ["livestock_population", "global_population"],
+    pinnedTrendIds: ["livestock_population", "global_population"],
+    yOffsets: {},
+    timeWindow: "holocene",
+    yMode: "multi",
+    yRatio: 1.0,
+    p: 0.55,
+    hook: "There are now 4 farm animals for every human on Earth.",
+    headline:
+      "36 billion domesticated farm animals vs. 8.2 billion people today.",
+    frameLine: DEFAULT_FRAME_LINE,
+    subheading: "Fair 1:1 log scale · 10k ya → Present",
+    theme: "dark",
+    showCredit: true,
+    source: "human",
+  },
   {
     id: "weapons",
     presetId: "weapons",
+    order: 3,
+    inOpeningRotation: true,
     label: "Weapons vs. People",
     shortLabel: "Weapons",
     trendIds: ["weapon_power", "global_population"],
@@ -45,8 +102,102 @@ export const STORY_PRESETS: readonly StoryPreset[] = [
     source: "human",
   },
   {
+    id: "compute",
+    presetId: "compute",
+    order: 4,
+    inOpeningRotation: true,
+    hidden: true, // Stays hidden until Gaspard verifies the AI-researched Compute per Dollar dataset
+    label: "Compute per Dollar",
+    shortLabel: "Compute",
+    trendIds: ["compute_per_dollar"],
+    pinnedTrendIds: ["compute_per_dollar"],
+    yOffsets: {},
+    timeWindow: "century",
+    yMode: "multi",
+    yRatio: 1.0,
+    p: 0.55,
+    hook: "A dollar buys about 10²² times more computing than in 1890.",
+    headline:
+      "Computing power per dollar climbed from mechanical tabulators to modern AI clusters.",
+    frameLine: DEFAULT_FRAME_LINE,
+    subheading: "Fair 1:1 log scale · 1900 → Present",
+    theme: "dark",
+    showCredit: true,
+    source: "human",
+  },
+  {
+    id: "reach",
+    presetId: "reach",
+    order: 5,
+    inOpeningRotation: true,
+    label: "Human Reach",
+    shortLabel: "Reach",
+    trendIds: ["farthest_reach"],
+    pinnedTrendIds: ["farthest_reach"],
+    yOffsets: {},
+    timeWindow: "full",
+    yMode: "multi",
+    yRatio: 1.0,
+    p: 0.55,
+    hook: "From a 2-metre throw to 25 billion km away.",
+    headline:
+      "From surface vantage points to Voyager 1 in interstellar space.",
+    frameLine: DEFAULT_FRAME_LINE,
+    subheading: "Fair 1:1 log scale · 2M ya → Present",
+    theme: "dark",
+    showCredit: true,
+    source: "human",
+  },
+  {
+    id: "energy",
+    presetId: "energy",
+    order: 6,
+    label: "Light",
+    shortLabel: "Light",
+    trendIds: ["global_energy", "artificial_light"],
+    pinnedTrendIds: ["global_energy", "artificial_light"],
+    yOffsets: {},
+    timeWindow: "full",
+    yMode: "multi",
+    yRatio: 1.0,
+    p: 0.55,
+    hook: "Your hour of work buys 80 million× more light.",
+    headline:
+      "Artificial light became 80 million× cheaper per hour of labour since 40,000 years ago.",
+    frameLine: DEFAULT_FRAME_LINE,
+    subheading: "Fair 1:1 log scale · 2M ya → Present",
+    theme: "dark",
+    showCredit: true,
+    source: "human",
+  },
+  {
+    id: "great_acceleration",
+    presetId: "great_acceleration",
+    order: 7,
+    label: "The Great Acceleration",
+    shortLabel: "Great Acceleration",
+    trendIds: ["global_gdp", "livestock_population", "global_energy"],
+    pinnedTrendIds: ["global_gdp", "livestock_population"],
+    yOffsets: {},
+    timeWindow: "modern",
+    yMode: "relative",
+    yRatio: 1.0,
+    p: 0.55,
+    hook: "Almost everything here happened in the last 0.01% of history.",
+    headline:
+      "Since 1800, world GDP grew 145× while livestock reached 36 billion.",
+    frameLine: DEFAULT_FRAME_LINE,
+    subheading: "Shared growth scale · 1800 → Present",
+    theme: "dark",
+    showCredit: true,
+    source: "human",
+  },
+  // Legacy preset kept resolvable for existing /s/information links
+  {
     id: "information",
     presetId: "information",
+    order: 8,
+    hidden: true,
     label: "Information Explosion",
     shortLabel: "Information",
     trendIds: ["stored_information", "global_population"],
@@ -65,54 +216,23 @@ export const STORY_PRESETS: readonly StoryPreset[] = [
     showCredit: true,
     source: "human",
   },
-  {
-    id: "great_acceleration",
-    presetId: "great_acceleration",
-    label: "The Great Acceleration",
-    shortLabel: "Great Acceleration",
-    trendIds: ["global_gdp", "livestock_population", "global_energy"],
-    pinnedTrendIds: ["global_gdp", "livestock_population"],
-    yOffsets: {},
-    timeWindow: "modern",
-    yMode: "relative",
-    yRatio: 1.0,
-    p: 0.55,
-    hook: "Almost everything on this chart happened in the last 0.01% of human history.",
-    headline:
-      "Since 1800, world GDP grew 145× while livestock reached 36 billion.",
-    frameLine: DEFAULT_FRAME_LINE,
-    subheading: "Shared growth scale · 1800 → Present",
-    theme: "dark",
-    showCredit: true,
-    source: "human",
-  },
-  {
-    id: "energy",
-    presetId: "energy",
-    label: "Energy & Light",
-    shortLabel: "Energy",
-    trendIds: ["global_energy", "artificial_light"],
-    pinnedTrendIds: ["global_energy", "artificial_light"],
-    yOffsets: {},
-    timeWindow: "full",
-    yMode: "multi",
-    yRatio: 1.0,
-    p: 0.55,
-    hook: "From campfires to LEDs, your hour of work buys 80 million× more light.",
-    headline:
-      "Artificial light became 80 million× cheaper per hour of labour since 40,000 years ago.",
-    frameLine: DEFAULT_FRAME_LINE,
-    subheading: "Fair 1:1 log scale · 2M ya → Present",
-    theme: "dark",
-    showCredit: true,
-    source: "human",
-  },
 ];
 
-export function getStoryPresetById(id: string | null | undefined): StoryPreset | null {
+/** Visible curated first-set stories (excludes unverified/hidden presets such as Compute) */
+export const STORY_PRESETS: readonly StoryPreset[] = ALL_STORY_PRESETS.filter(
+  (s) => !s.hidden
+);
+
+/** Visible opening-rotation candidates from stories 1–5 */
+export const OPENING_ROTATION_STORIES: readonly StoryPreset[] =
+  STORY_PRESETS.filter((s) => s.inOpeningRotation);
+
+export function getStoryPresetById(
+  id: string | null | undefined
+): StoryPreset | null {
   if (!id) return null;
   const clean = id.trim().toLowerCase();
-  return STORY_PRESETS.find((s) => s.id === clean) ?? null;
+  return ALL_STORY_PRESETS.find((s) => s.id === clean) ?? null;
 }
 
 export function findMatchingStory(
@@ -121,7 +241,7 @@ export function findMatchingStory(
   yMode: AxisMode
 ): StoryPreset | null {
   const activeIds = new Set(activeTrends.map((t) => t.id));
-  for (const story of STORY_PRESETS) {
+  for (const story of ALL_STORY_PRESETS) {
     if (
       story.timeWindow === timeWindow &&
       story.yMode === yMode &&
@@ -298,8 +418,9 @@ export function buildActiveStory(params: {
     p,
     yMode,
     yRatio,
-    hook: (customHook?.trim() || buildPlainHook(activeTrends, matchedStory)),
-    headline: (customHeadline?.trim() || buildPlainHeadline(activeTrends, matchedStory)),
+    hook: customHook?.trim() || buildPlainHook(activeTrends, matchedStory),
+    headline:
+      customHeadline?.trim() || buildPlainHeadline(activeTrends, matchedStory),
     frameLine: matchedStory?.frameLine ?? DEFAULT_FRAME_LINE,
     pinnedCallouts,
     theme,

@@ -23,6 +23,7 @@ import {
   SHARE_FORMAT_SPECS,
 } from "../utils/storyCardRenderer";
 import { trackEvent } from "../utils/analytics";
+import { recordComboClientEvent } from "../utils/comboTracker";
 import { buildStoryEmbedCode, buildStoryShareUrl } from "../utils/urlState";
 import {
   isRevealVideoSupported,
@@ -392,37 +393,18 @@ export function ShareModal({
   };
 
   const handleSharePrimary = async () => {
-    trackEvent("share_clicked", { platform, format });
+    trackEvent("share_clicked", { platform, format, storyId: story.id });
+    recordComboClientEvent({
+      trendIds: story.trendIds,
+      timeWindow: story.timeWindow,
+      yMode: story.yMode,
+      event: "share",
+      storyId: story.id,
+    });
     void uploadCustomOgCardIfNeeded(story, trends);
-    await copyTextToClipboard(draftText);
 
-    if (imageBlob) {
-      const file = new File([imageBlob], filename, { type: "image/png" });
-      const nav = navigator as Navigator & {
-        canShare?: (data: ShareData) => boolean;
-      };
-      const isCoarse =
-        typeof window !== "undefined" &&
-        window.matchMedia?.("(pointer: coarse)")?.matches;
-      if (
-        (isCoarse || platform === "instagram") &&
-        nav.canShare &&
-        nav.canShare({ files: [file] })
-      ) {
-        try {
-          await navigator.share({
-            files: [file],
-            title: story.hook,
-            text: draftText,
-            url: shareUrl,
-          });
-          flashFeedback("Shared via native sheet!", true);
-          return;
-        } catch {
-          // Fall through to desktop web composer
-        }
-      }
-    }
+    // Desktop web composers (on phones, MobileShareSheet handles native share cleanly)
+    await copyTextToClipboard(draftText);
 
     if (platform === "x") {
       let copiedImg = false;
@@ -1130,8 +1112,8 @@ export function ShareModal({
               </div>
             )}
 
-            {/* Primary Share CTA */}
-            <div className="pt-1 border-t border-slate-800 space-y-2">
+            {/* Primary Share CTA (Desktop inline; mobile gets sticky footer bar below!) */}
+            <div className="hidden lg:block pt-1 border-t border-slate-800 space-y-2">
               <button
                 type="button"
                 disabled={!imageBlob}
@@ -1165,6 +1147,19 @@ export function ShareModal({
               </div>
             )}
           </div>
+        </div>
+
+        {/* Sticky Bottom Share Bar on Phones/Tablets (<1024px) so primary CTA is always 1 tap away */}
+        <div className="lg:hidden px-4 py-3 border-t border-slate-800 bg-[#0B1221] flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            disabled={!imageBlob}
+            onClick={handleSharePrimary}
+            className={`ui-btn flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold shadow-md disabled:opacity-50 cursor-pointer ${primaryBtnStyles}`}
+          >
+            <PlatformIcon platform={platform} />
+            <span>{primaryBtnLabel}</span>
+          </button>
         </div>
       </div>
     </div>

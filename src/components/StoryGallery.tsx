@@ -99,7 +99,7 @@ export function StoryGallery({
             <span>Story Gallery</span>
           </div>
           <h2 className="text-xl sm:text-2xl font-bold text-slate-50 tracking-tight">
-            Human progress in 4 moments — and community discoveries
+            Human progress in {STORY_PRESETS.length} moments — and community discoveries
           </h2>
           <p className="text-xs sm:text-sm text-slate-400 max-w-2xl">
             Every card is rendered on Humanity Curve&apos;s fair 1:1 logarithmic scale. Click any story to explore its milestones live, compare datasets, or export a 4:5 card or 9:16 reveal video.

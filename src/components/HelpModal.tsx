@@ -165,19 +165,21 @@ export function HelpModal({ open, onClose }: HelpModalProps) {
               </div>
               <div className="min-w-0">
                 <div className="text-xs sm:text-sm font-bold text-slate-50">
-                  Built by Gaspard Dessy
+                  Gaspard Dessy
                 </div>
-                <p className="text-[11px] sm:text-xs text-slate-400 mt-0.5 leading-snug">
-                  Entrepreneur &amp; builder at{" "}
+                <div className="text-[11px] font-medium text-sky-400">
+                  CEO of{" "}
                   <a
                     href="https://portcities.net/?utm_source=hucurve"
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="text-sky-400 hover:underline font-medium"
+                    className="hover:underline"
                   >
                     Portcities
                   </a>
-                  . I built Humanity Curve so anyone can see 2 million years of human acceleration without linear charts flattening history.
+                </div>
+                <p className="text-[11px] sm:text-xs text-slate-400 mt-1 leading-snug">
+                  Humanity Curve is my personal project, so anyone can see 2 million years of acceleration without linear charts flattening history.
                 </p>
                 <div className="flex flex-wrap items-center gap-2 mt-2">
                   <a

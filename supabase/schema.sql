@@ -211,3 +211,83 @@ as $$
     set share_count = share_count + 1
     where id = p_id;
 $$;
+
+-- Phase 7: Automatic combination memory & interest ranking (no personal data stored)
+create table if not exists public.combo_stats (
+  combo_key text primary key,
+  trend_ids text[] not null,
+  time_window text not null default 'full',
+  y_mode text not null default 'multi',
+  story_id text,
+  view_count integer not null default 0,
+  explore_count integer not null default 0,
+  studio_count integer not null default 0,
+  share_count integer not null default 0,
+  link_open_count integer not null default 0,
+  first_seen_at timestamptz not null default now(),
+  last_seen_at timestamptz not null default now()
+);
+
+create index if not exists combo_stats_last_seen_idx
+  on public.combo_stats (last_seen_at desc);
+
+alter table public.combo_stats enable row level security;
+
+drop policy if exists "Public read combo_stats" on public.combo_stats;
+create policy "Public read combo_stats"
+  on public.combo_stats
+  for select
+  using (true);
+
+create or replace function public.increment_combo_stat(
+  p_combo_key text,
+  p_trend_ids text[],
+  p_time_window text,
+  p_y_mode text,
+  p_event text,
+  p_story_id text default null
+)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  insert into public.combo_stats (
+    combo_key,
+    trend_ids,
+    time_window,
+    y_mode,
+    story_id,
+    view_count,
+    explore_count,
+    studio_count,
+    share_count,
+    link_open_count,
+    first_seen_at,
+    last_seen_at
+  )
+  values (
+    p_combo_key,
+    p_trend_ids,
+    coalesce(nullif(trim(p_time_window), ''), 'full'),
+    coalesce(nullif(trim(p_y_mode), ''), 'multi'),
+    p_story_id,
+    case when p_event = 'view' then 1 else 0 end,
+    case when p_event = 'explore' then 1 else 0 end,
+    case when p_event = 'studio' then 1 else 0 end,
+    case when p_event = 'share' then 1 else 0 end,
+    case when p_event = 'link_open' then 1 else 0 end,
+    now(),
+    now()
+  )
+  on conflict (combo_key) do update set
+    story_id = coalesce(excluded.story_id, public.combo_stats.story_id),
+    view_count = public.combo_stats.view_count + case when p_event = 'view' then 1 else 0 end,
+    explore_count = public.combo_stats.explore_count + case when p_event = 'explore' then 1 else 0 end,
+    studio_count = public.combo_stats.studio_count + case when p_event = 'studio' then 1 else 0 end,
+    share_count = public.combo_stats.share_count + case when p_event = 'share' then 1 else 0 end,
+    link_open_count = public.combo_stats.link_open_count + case when p_event = 'link_open' then 1 else 0 end,
+    last_seen_at = now();
+end;
+$$;

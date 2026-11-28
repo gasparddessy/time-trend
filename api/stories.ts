@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { verifyAdminToken } from "../server/adminAuth.js";
+import { listRankedCombos } from "../server/comboStats.js";
 import {
   listStoriesFromDb,
   updateStoryStatusInDb,
@@ -59,14 +60,21 @@ export default async function handler(
   if (req.method === "GET") {
     const url = new URL(req.url || "/api/stories", "http://localhost");
     const wantAdmin = url.searchParams.get("admin") === "1";
+    const rawSort = (url.searchParams.get("sort") || "trending").toLowerCase();
+    const comboSort: "trending" | "top" | "new" =
+      rawSort === "top" || rawSort === "new" ? rawSort : "trending";
+
     if (wantAdmin && !isAdmin) {
       res.statusCode = 401;
       res.end(JSON.stringify({ error: "Admin authentication required." }));
       return;
     }
-    const stories = await listStoriesFromDb(config, { includeAll: wantAdmin });
+    const [stories, combos] = await Promise.all([
+      listStoriesFromDb(config, { includeAll: wantAdmin }),
+      listRankedCombos(config, comboSort, 24),
+    ]);
     res.statusCode = 200;
-    res.end(JSON.stringify({ stories }));
+    res.end(JSON.stringify({ stories, combos, sort: comboSort }));
     return;
   }
 

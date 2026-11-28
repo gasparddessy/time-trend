@@ -20,7 +20,10 @@ import type {
   Trend,
 } from "../types/trend";
 import { autoFit } from "../utils/autoFit";
+import { setAnalyticsStoryContext, trackEvent } from "../utils/analytics";
+import { recordComboClientEvent } from "../utils/comboTracker";
 import { MAX_PINNED_RAILS } from "../utils/scales";
+import { resolveOpeningRotationStory } from "../utils/storyRotation";
 import { sanitizeTrendInput } from "../utils/trendSanitizer";
 import {
   decodeViewFromUrl,
@@ -59,9 +62,41 @@ function getInitialUrlState(): DecodedUrlView | null {
 
 export function useTrendsStore() {
   const initialUrlRef = useRef<DecodedUrlView | null>(getInitialUrlState());
+  const openingAssignmentRef = useRef<ReturnType<typeof resolveOpeningRotationStory> | null>(
+    null
+  );
+  if (openingAssignmentRef.current === null) {
+    const hasSearch =
+      typeof window !== "undefined" && window.location.search.length > 0;
+    const isSharePath =
+      typeof window !== "undefined" &&
+      window.location.pathname.startsWith("/s/");
+    // Rotation applies ONLY to fresh `/` arrivals with no query/share params;
+    // links without a story id fall back to Weapons.
+    if (!initialUrlRef.current && !hasSearch && !isSharePath) {
+      openingAssignmentRef.current = resolveOpeningRotationStory();
+    } else {
+      const weapons = getStoryPresetById("weapons")!;
+      openingAssignmentRef.current = { preset: weapons, isNewAssignment: false };
+    }
+  }
+
   const initialPreset = initialUrlRef.current?.presetId
     ? getStoryPresetById(initialUrlRef.current.presetId)
-    : null;
+    : initialUrlRef.current?.trendIds
+      ? null
+      : openingAssignmentRef.current.preset;
+
+  // Record opening story assignment once on mount
+  useEffect(() => {
+    const assigned = openingAssignmentRef.current;
+    if (assigned && !initialUrlRef.current) {
+      setAnalyticsStoryContext(assigned.preset.id);
+      if (assigned.isNewAssignment) {
+        trackEvent("first_story_assigned", { storyId: assigned.preset.id });
+      }
+    }
+  }, []);
 
   const [trends, setTrends] = useState<Trend[]>(() => {
     const base = cloneBuiltinTrends();
@@ -216,6 +251,27 @@ export function useTrendsStore() {
       showCredit,
     ]
   );
+
+  // Keep analytics storyId context synced with the active story
+  useEffect(() => {
+    setAnalyticsStoryContext(currentStory.id);
+  }, [currentStory.id]);
+
+  // Automatic combination memory: fire `view` event after combination stays on screen >= 5s
+  useEffect(() => {
+    if (activeTrends.length === 0) return;
+    const trendIds = activeTrends.map((t) => t.id);
+    const timer = window.setTimeout(() => {
+      recordComboClientEvent({
+        trendIds,
+        timeWindow,
+        yMode,
+        event: "view",
+        storyId: currentStory.id,
+      });
+    }, 5000);
+    return () => window.clearTimeout(timer);
+  }, [activeTrends, timeWindow, yMode, currentStory.id]);
 
   // Sync view state quietly to URL via history.replaceState once user interacts or opened a share link
   useEffect(() => {

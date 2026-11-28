@@ -23,6 +23,11 @@ import {
   updateStoryStatusInDb,
   type StoredStoryStatus,
 } from "./server/supabaseStories";
+import {
+  isValidComboEvent,
+  listRankedCombos,
+  recordComboEvent,
+} from "./server/comboStats";
 import type { TrendStatus } from "./src/types/trend";
 import type { ComputedStoryFacts } from "./src/utils/autoFit";
 
@@ -317,6 +322,44 @@ function logscaleApiPlugin(mode: string): Plugin {
       }
     });
 
+    middlewares.use("/api/combo", async (req, res, next) => {
+      if (req.method !== "POST") return next();
+      const cfg = getConfig();
+      try {
+        const body = (await readJsonBody(req)) as Record<string, unknown>;
+        const trendIds = Array.isArray(body.trendIds)
+          ? body.trendIds
+              .filter((x): x is string => typeof x === "string" && x.trim().length > 0)
+              .slice(0, 8)
+          : [];
+        const timeWindow =
+          typeof body.timeWindow === "string" ? body.timeWindow.trim() : "full";
+        const yMode = typeof body.yMode === "string" ? body.yMode.trim() : "multi";
+        const storyId =
+          typeof body.storyId === "string" && body.storyId.trim()
+            ? body.storyId.trim().slice(0, 48)
+            : null;
+        if (trendIds.length === 0 || !isValidComboEvent(body.event)) {
+          sendJson(res, 400, { ok: false, error: "Invalid combination event." });
+          return;
+        }
+        const result = await recordComboEvent(cfg.supabase, {
+          trendIds,
+          timeWindow,
+          yMode,
+          event: body.event,
+          storyId,
+          ip: getClientIp(req),
+        });
+        sendJson(res, result.ok ? 200 : 429, result);
+      } catch (err) {
+        sendJson(res, 400, {
+          ok: false,
+          error: err instanceof Error ? err.message : "Invalid request",
+        });
+      }
+    });
+
     middlewares.use("/api/stories", async (req, res, next) => {
       const cfg = getConfig();
       const isAdmin = verifyAdminToken(req.headers.authorization, cfg.adminToken);
@@ -324,14 +367,18 @@ function logscaleApiPlugin(mode: string): Plugin {
       if (req.method === "GET") {
         const url = new URL(req.url || "/", "http://localhost");
         const wantAdmin = url.searchParams.get("admin") === "1";
+        const rawSort = (url.searchParams.get("sort") || "trending").toLowerCase();
+        const comboSort: "trending" | "top" | "new" =
+          rawSort === "top" || rawSort === "new" ? rawSort : "trending";
         if (wantAdmin && !isAdmin) {
           sendJson(res, 401, { error: "Admin authentication required." });
           return;
         }
-        const stories = await listStoriesFromDb(cfg.supabase, {
-          includeAll: wantAdmin,
-        });
-        sendJson(res, 200, { stories });
+        const [stories, combos] = await Promise.all([
+          listStoriesFromDb(cfg.supabase, { includeAll: wantAdmin }),
+          listRankedCombos(cfg.supabase, comboSort, 24),
+        ]);
+        sendJson(res, 200, { stories, combos, sort: comboSort });
         return;
       }
 

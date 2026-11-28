@@ -11,7 +11,24 @@ export type AnalyticsEventName =
   | "ai_story_generated"
   | "auto_fit_clicked"
   | "compare_suggestion_clicked"
-  | "stories_gallery_opened";
+  | "stories_gallery_opened"
+  // Phase 7 additions
+  | "mobile_share_sheet_opened"
+  | "mobile_share_link"
+  | "mobile_share_image"
+  | "mobile_share_cancelled"
+  | "mobile_share_fallback"
+  | "why_log_replayed"
+  | "adjust_opened"
+  | "first_story_assigned"
+  | "first_interaction"
+  | "combo_recorded";
+
+let currentStoryId = "weapons";
+
+export function setAnalyticsStoryContext(storyId: string) {
+  if (storyId) currentStoryId = storyId;
+}
 
 export function trackEvent(
   name: AnalyticsEventName,
@@ -19,7 +36,10 @@ export function trackEvent(
 ) {
   try {
     if (typeof window === "undefined") return;
-    track(name, properties);
+    track(name, {
+      storyId: currentStoryId,
+      ...properties,
+    });
   } catch {
     // Analytics must never throw or block UX
   }

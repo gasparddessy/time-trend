@@ -350,9 +350,9 @@ export default function App() {
 
       {/* Author & Brand Footer (with bottom padding on mobile so sticky Share bar never overlaps) */}
       <footer className="mt-5 pb-16 md:pb-2 pt-3 border-t border-slate-800/70 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
           <span>
-            Made by{" "}
+            A personal project by{" "}
             <button
               type="button"
               onClick={() => setHelpOpen(true)}
@@ -360,10 +360,7 @@ export default function App() {
             >
               Gaspard Dessy
             </button>
-          </span>
-          <span className="text-slate-700">·</span>
-          <span>
-            Built with{" "}
+            , CEO of{" "}
             <a
               href="https://portcities.net/?utm_source=hucurve"
               target="_blank"
