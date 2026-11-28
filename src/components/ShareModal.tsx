@@ -1,15 +1,23 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { getTimeWindow } from "../data/builtinTrends";
 import type {
+  AxisMode,
   ShareFormat,
   SharePlatform,
   Story,
+  StoryTheme,
   Trend,
 } from "../types/trend";
+import {
+  evaluateReadabilityScore,
+  extractStoryFacts,
+} from "../utils/autoFit";
 import {
   APP_DISPLAY_DOMAIN,
   buildStoryPostDraft,
   triggerDownload,
 } from "../utils/exporters";
+import { computeLayout } from "../utils/scales";
 import {
   renderStoryCardBlob,
   SHARE_FORMAT_SPECS,
@@ -22,18 +30,28 @@ interface ShareModalProps {
   onClose: () => void;
   story: Story;
   trends: Trend[];
+  activeTrends: Trend[];
   initialFormat?: ShareFormat;
+  isAutoFit: boolean;
+  onApplyAutoFit: (format: ShareFormat) => void;
+  onChangeHook: (hook: string | null) => void;
+  onChangeHeadline: (headline: string | null) => void;
+  onChangeP: (p: number) => void;
+  onChangeYMode: (mode: AxisMode) => void;
+  onTogglePinScale: (id: string) => void;
+  onShiftTrendOffset: (id: string, delta: number) => void;
+  onChangeTheme: (theme: StoryTheme) => void;
+  onChangeShowCredit: (show: boolean) => void;
 }
 
 const PLATFORMS: ReadonlyArray<{
   id: SharePlatform;
   label: string;
-  defaultFormat: ShareFormat;
 }> = [
-  { id: "x", label: "X", defaultFormat: "portrait" },
-  { id: "linkedin", label: "LinkedIn", defaultFormat: "portrait" },
-  { id: "instagram", label: "Instagram", defaultFormat: "portrait" },
-  { id: "threads", label: "Threads", defaultFormat: "portrait" },
+  { id: "x", label: "X" },
+  { id: "linkedin", label: "LinkedIn" },
+  { id: "instagram", label: "Instagram" },
+  { id: "threads", label: "Threads" },
 ];
 
 const SELECTABLE_FORMATS: readonly ShareFormat[] = [
@@ -41,6 +59,12 @@ const SELECTABLE_FORMATS: readonly ShareFormat[] = [
   "story",
   "landscape",
   "square",
+];
+
+const STUDIO_Y_MODES: ReadonlyArray<{ id: AxisMode; label: string }> = [
+  { id: "multi", label: "Real values" },
+  { id: "relative", label: "Growth" },
+  { id: "normalized", label: "Shape" },
 ];
 
 function PlatformIcon({ platform }: { platform: SharePlatform }) {
@@ -121,7 +145,18 @@ export function ShareModal({
   onClose,
   story,
   trends,
+  activeTrends,
   initialFormat = "portrait",
+  isAutoFit,
+  onApplyAutoFit,
+  onChangeHook,
+  onChangeHeadline,
+  onChangeP,
+  onChangeYMode,
+  onTogglePinScale,
+  onShiftTrendOffset,
+  onChangeTheme,
+  onChangeShowCredit,
 }: ShareModalProps) {
   const [platform, setPlatform] = useState<SharePlatform>("x");
   const [format, setFormat] = useState<ShareFormat>(initialFormat);
@@ -132,11 +167,35 @@ export function ShareModal({
   const [imageBlob, setImageBlob] = useState<Blob | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [showFollowToast, setShowFollowToast] = useState(false);
+  const [studioTab, setStudioTab] = useState<"post" | "customize">("post");
+  const [aiSuggesting, setAiSuggesting] = useState(false);
+  const [aiBadge, setAiBadge] = useState<string | null>(null);
 
   const shareUrl = buildStoryShareUrl(story, {
     platform,
     includeCustomText: !story.presetId,
   });
+
+  const readability = useMemo(() => {
+    const win = getTimeWindow(story.timeWindow);
+    const targetW =
+      format === "landscape" || format === "og" ? 1080 : 960;
+    const layout = computeLayout(
+      targetW,
+      Math.max(1, story.pinnedTrendIds.length),
+      activeTrends.length > 0
+    );
+    return evaluateReadabilityScore({
+      activeTrends,
+      yMode: story.yMode,
+      pinnedTrendIds: story.pinnedTrendIds,
+      yRatio: story.yRatio ?? 1.0,
+      yOffsets: story.yOffsets ?? {},
+      p: story.p,
+      maxYbp: win.maxYbp,
+      layout,
+    });
+  }, [activeTrends, format, story]);
 
   const flashFeedback = (msg: string, withFollow = false) => {
     setFeedback(msg);
@@ -150,6 +209,7 @@ export function ShareModal({
     if (!open) return;
     setFormat(initialFormat);
     setShowFollowToast(false);
+    setAiBadge(null);
   }, [open, initialFormat]);
 
   useEffect(() => {
@@ -207,6 +267,50 @@ export function ShareModal({
     }
   };
 
+  const handleSuggestWithAi = async () => {
+    if (aiSuggesting || activeTrends.length === 0) return;
+    setAiSuggesting(true);
+    setAiBadge(null);
+    try {
+      const win = getTimeWindow(story.timeWindow);
+      const facts = extractStoryFacts(activeTrends, win.label);
+      const res = await fetch("/api/story", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          storyId: story.id,
+          timeWindow: story.timeWindow,
+          facts,
+          forceRefresh: Boolean(aiBadge),
+        }),
+      });
+      if (!res.ok) {
+        flashFeedback("AI suggestion unavailable right now — edit copy directly.");
+        return;
+      }
+      const data = (await res.json()) as {
+        story?: { hook?: string; headline?: string; source?: string };
+        cached?: boolean;
+      };
+      if (data.story?.hook) {
+        onChangeHook(data.story.hook);
+        if (data.story.headline) onChangeHeadline(data.story.headline);
+        setAiBadge(
+          data.cached
+            ? "Cached AI copy"
+            : data.story.source === "ai"
+              ? "AI suggested"
+              : "Data template"
+        );
+        flashFeedback("Updated card hook & headline from verified data.");
+      }
+    } catch {
+      flashFeedback("Could not reach AI story service.");
+    } finally {
+      setAiSuggesting(false);
+    }
+  };
+
   const handleDownloadPng = () => {
     if (!imageBlob) return;
     void uploadCustomOgCardIfNeeded(story, trends);
@@ -240,7 +344,6 @@ export function ShareModal({
     void uploadCustomOgCardIfNeeded(story, trends);
     await copyTextToClipboard(draftText);
 
-    // Native share sheet with image + post + link on phones / Safari
     if (imageBlob) {
       const file = new File([imageBlob], filename, { type: "image/png" });
       const nav = navigator as Navigator & {
@@ -264,7 +367,7 @@ export function ShareModal({
           flashFeedback("Shared via native sheet!", true);
           return;
         } catch {
-          // Fall through to desktop web composer if cancelled/unsupported
+          // Fall through to desktop web composer
         }
       }
     }
@@ -309,21 +412,31 @@ export function ShareModal({
       );
       flashFeedback(
         linkInFirstComment
-          ? `Card saved & post opened — remember to drop ${shareUrl} in the first comment!`
+          ? `Card saved & post opened — drop ${shareUrl} in the first comment!`
           : "Card saved & post opened in LinkedIn!",
         true
       );
       return;
     }
 
-    // Instagram desktop fallback
     if (imageBlob) triggerDownload(imageBlob, filename, "image/png");
     window.open("https://www.instagram.com/", "_blank", "noopener,noreferrer");
     flashFeedback("Card downloaded & caption copied — ready to post on Instagram!", true);
   };
 
-  const charCount = draftText.length;
+  // X shortens every https:// URL to 23 chars via t.co
+  const charCount =
+    platform === "x"
+      ? draftText.replace(/https?:\/\/\S+/g, "x".repeat(23)).length
+      : draftText.length;
   const xOverLimit = (platform === "x" || platform === "threads") && charCount > 280;
+
+  const scoreTone =
+    readability.score >= 85
+      ? "bg-emerald-500/15 border-emerald-400/35 text-emerald-300"
+      : readability.score >= 75
+        ? "bg-sky-500/15 border-sky-400/35 text-sky-300"
+        : "bg-amber-500/15 border-amber-400/40 text-amber-300";
 
   const primaryBtnStyles =
     platform === "x"
@@ -345,7 +458,7 @@ export function ShareModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/80 backdrop-blur-[3px]"
+      className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-slate-950/80 backdrop-blur-[3px]"
       role="dialog"
       aria-modal="true"
       aria-labelledby="share-modal-title"
@@ -354,8 +467,8 @@ export function ShareModal({
       }}
     >
       <div className="w-full max-w-5xl bg-[#0F172A] rounded-2xl shadow-2xl border border-slate-800 overflow-hidden flex flex-col max-h-[94vh]">
-        {/* Header */}
-        <div className="px-4 sm:px-5 py-3.5 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3 bg-[#0B1221]">
+        {/* Studio Header */}
+        <div className="px-4 sm:px-5 py-3 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2.5 bg-[#0B1221]">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-8 h-8 rounded-xl bg-sky-400/15 border border-sky-400/30 text-sky-400 flex items-center justify-center shrink-0">
               <svg
@@ -377,14 +490,26 @@ export function ShareModal({
               </svg>
             </div>
             <div className="min-w-0">
-              <h3
-                id="share-modal-title"
-                className="text-base font-bold text-slate-50 leading-tight"
-              >
-                Share Story Card
-              </h3>
+              <div className="flex items-center gap-2">
+                <h3
+                  id="share-modal-title"
+                  className="text-base font-bold text-slate-50 leading-tight"
+                >
+                  Share Studio
+                </h3>
+                <span
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono-num font-semibold border ${scoreTone}`}
+                  title={
+                    readability.warnings.length > 0
+                      ? readability.warnings.join(" ")
+                      : "Card readability score (no overlaps, clean framing)"
+                  }
+                >
+                  <span>Readability {readability.score}</span>
+                </span>
+              </div>
               <p className="text-xs text-slate-400 truncate">
-                Native {spec.width}×{spec.height} layout ·{" "}
+                Native {spec.width}×{spec.height} ·{" "}
                 <span className="font-mono-num text-sky-400">
                   {APP_DISPLAY_DOMAIN}/s/{story.id}
                 </span>
@@ -425,7 +550,7 @@ export function ShareModal({
               type="button"
               onClick={onClose}
               className="ui-btn p-1.5 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800 cursor-pointer"
-              aria-label="Close share dialog"
+              aria-label="Close share studio"
             >
               <svg
                 width="18"
@@ -444,12 +569,9 @@ export function ShareModal({
 
         {/* Body */}
         <div className="p-4 sm:p-5 overflow-y-auto custom-scroll grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-          {/* Left: Format-Aware StoryCard Preview */}
+          {/* Left: Format-Aware StoryCard Preview + Quick Export Bar */}
           <div className="lg:col-span-7 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                Card Format ({spec.width} × {spec.height})
-              </span>
               <div
                 className="inline-flex p-0.5 rounded-lg bg-[#070C18] border border-slate-800 gap-0.5"
                 role="group"
@@ -475,7 +597,36 @@ export function ShareModal({
                   );
                 })}
               </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  onApplyAutoFit(format);
+                  flashFeedback(`Auto-fitted layout for ${spec.shortLabel}`);
+                }}
+                className={
+                  isAutoFit
+                    ? "ui-btn inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 hover:bg-emerald-500/25 cursor-pointer"
+                    : "ui-btn inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-amber-500/15 border border-amber-400/35 text-amber-300 hover:bg-amber-500/25 cursor-pointer"
+                }
+                title="Automatically optimize time window, compression, scales, and vertical alignment for this card format"
+              >
+                <span>✦ {isAutoFit ? "Auto-fit" : "Re-fit"}</span>
+              </button>
             </div>
+
+            {readability.score < 75 && readability.warnings.length > 0 && (
+              <div className="px-3 py-1.5 rounded-xl bg-amber-500/10 border border-amber-400/30 text-amber-200 text-[11px] flex items-center justify-between gap-2">
+                <span>{readability.warnings[0]}</span>
+                <button
+                  type="button"
+                  onClick={() => onApplyAutoFit(format)}
+                  className="text-amber-300 font-semibold underline shrink-0 cursor-pointer"
+                >
+                  Fix automatically
+                </button>
+              </div>
+            )}
 
             <StoryCardPreview
               story={story}
@@ -515,94 +666,394 @@ export function ShareModal({
             </div>
           </div>
 
-          {/* Right: Hook-First Post Draft & Share CTA */}
+          {/* Right: Studio Tabs (Post & Copy vs Customize Card) + Primary Share CTA */}
           <div className="lg:col-span-5 flex flex-col gap-3">
-            <div className="flex items-center justify-between gap-2">
-              <label
-                htmlFor="share-draft-textarea"
-                className="text-[11px] font-semibold uppercase tracking-wider text-slate-400"
+            {/* Compact Mode Tabs */}
+            <div
+              className="grid grid-cols-2 p-0.5 rounded-xl bg-[#070C18] border border-slate-800"
+              role="tablist"
+              aria-label="Share studio panels"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={studioTab === "post"}
+                onClick={() => setStudioTab("post")}
+                className={
+                  studioTab === "post"
+                    ? "ui-btn py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-white cursor-pointer"
+                    : "ui-btn py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-slate-100 cursor-pointer"
+                }
               >
-                Hook-First Post Draft
-              </label>
-              <div className="flex items-center gap-2">
-                {isEdited && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setDraftText(
-                        buildStoryPostDraft({
-                          platform,
-                          story,
-                          shareUrl,
-                          linkInFirstComment,
-                          includeViaCredit,
-                        })
-                      );
-                      setIsEdited(false);
-                    }}
-                    className="text-[11px] text-sky-400 hover:underline cursor-pointer"
-                  >
-                    Reset
-                  </button>
-                )}
-                <span
-                  className={
-                    xOverLimit
-                      ? "text-[11px] font-mono-num font-semibold text-rose-400"
-                      : "text-[11px] font-mono-num text-slate-500"
-                  }
-                >
-                  {platform === "x" || platform === "threads"
-                    ? `${charCount} / 280`
-                    : `${charCount} chars`}
-                </span>
-              </div>
+                Copy &amp; Post
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={studioTab === "customize"}
+                onClick={() => setStudioTab("customize")}
+                className={
+                  studioTab === "customize"
+                    ? "ui-btn py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-white cursor-pointer"
+                    : "ui-btn py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-slate-100 cursor-pointer"
+                }
+              >
+                Customize Card
+              </button>
             </div>
 
-            <textarea
-              id="share-draft-textarea"
-              rows={8}
-              value={draftText}
-              onChange={(e) => {
-                setDraftText(e.target.value);
-                setIsEdited(true);
-              }}
-              className="w-full rounded-xl border border-slate-800 bg-[#080E1E] focus:bg-[#0B1221] focus:border-sky-400 focus:ring-2 focus:ring-sky-400/20 outline-none p-3 text-xs sm:text-[13px] text-slate-100 leading-relaxed resize-none"
-            />
+            {studioTab === "post" ? (
+              <>
+                {/* Inline Hook & Headline Editor + Suggest with AI */}
+                <div className="p-3 rounded-xl bg-[#080E1E] border border-slate-800 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                      Card Title &amp; Hook
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      {aiBadge && (
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-400/25">
+                          {aiBadge}
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        disabled={aiSuggesting || activeTrends.length === 0}
+                        onClick={() => void handleSuggestWithAi()}
+                        className="ui-btn inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-semibold bg-indigo-500/20 border border-indigo-400/35 text-indigo-200 hover:bg-indigo-500/30 disabled:opacity-50 cursor-pointer"
+                      >
+                        <span>
+                          {aiSuggesting ? "Writing…" : "✨ Suggest with AI"}
+                        </span>
+                      </button>
+                    </div>
+                  </div>
 
-            {/* Platform-specific smart toggles */}
-            {platform === "linkedin" && (
-              <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={linkInFirstComment}
-                  onChange={(e) => setLinkInFirstComment(e.target.checked)}
-                  className="rounded border-slate-700 bg-slate-900 accent-sky-400"
-                />
-                <span>Move link to first comment (better LinkedIn reach)</span>
-              </label>
+                  <div>
+                    <div className="flex items-center justify-between mb-0.5">
+                      <label
+                        htmlFor="studio-hook-input"
+                        className="text-[10px] font-medium text-slate-500"
+                      >
+                        Hook (top of card)
+                      </label>
+                      <span
+                        className={`text-[10px] font-mono-num ${
+                          story.hook.length > 90
+                            ? "text-amber-400 font-semibold"
+                            : "text-slate-500"
+                        }`}
+                      >
+                        {story.hook.length}/90
+                      </span>
+                    </div>
+                    <input
+                      id="studio-hook-input"
+                      type="text"
+                      value={story.hook}
+                      maxLength={120}
+                      onChange={(e) => onChangeHook(e.target.value)}
+                      className="w-full rounded-lg border border-slate-800 bg-[#0B1221] focus:border-sky-400 outline-none px-2.5 py-1.5 text-xs font-medium text-slate-100"
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="studio-headline-input"
+                      className="block text-[10px] font-medium text-slate-500 mb-0.5"
+                    >
+                      Subtitle (verified fact)
+                    </label>
+                    <input
+                      id="studio-headline-input"
+                      type="text"
+                      value={story.headline}
+                      maxLength={140}
+                      onChange={(e) => onChangeHeadline(e.target.value)}
+                      className="w-full rounded-lg border border-slate-800 bg-[#0B1221] focus:border-sky-400 outline-none px-2.5 py-1.5 text-xs text-slate-200"
+                    />
+                  </div>
+                </div>
+
+                {/* Social Post Draft */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <label
+                      htmlFor="share-draft-textarea"
+                      className="text-[11px] font-semibold uppercase tracking-wider text-slate-400"
+                    >
+                      Post Draft
+                    </label>
+                    <div className="flex items-center gap-2">
+                      {isEdited && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDraftText(
+                              buildStoryPostDraft({
+                                platform,
+                                story,
+                                shareUrl,
+                                linkInFirstComment,
+                                includeViaCredit,
+                              })
+                            );
+                            setIsEdited(false);
+                          }}
+                          className="text-[11px] text-sky-400 hover:underline cursor-pointer"
+                        >
+                          Reset
+                        </button>
+                      )}
+                      <span
+                        className={
+                          xOverLimit
+                            ? "text-[11px] font-mono-num font-semibold text-rose-400"
+                            : "text-[11px] font-mono-num text-slate-500"
+                        }
+                      >
+                        {platform === "x" || platform === "threads"
+                          ? `${charCount} / 280`
+                          : `${charCount} chars`}
+                      </span>
+                    </div>
+                  </div>
+
+                  <textarea
+                    id="share-draft-textarea"
+                    rows={5}
+                    value={draftText}
+                    onChange={(e) => {
+                      setDraftText(e.target.value);
+                      setIsEdited(true);
+                    }}
+                    className="w-full rounded-xl border border-slate-800 bg-[#080E1E] focus:bg-[#0B1221] focus:border-sky-400 focus:ring-2 focus:ring-sky-400/20 outline-none p-2.5 text-xs text-slate-100 leading-relaxed resize-none"
+                  />
+                </div>
+
+                {platform === "linkedin" && (
+                  <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={linkInFirstComment}
+                      onChange={(e) => setLinkInFirstComment(e.target.checked)}
+                      className="rounded border-slate-700 bg-slate-900 accent-sky-400"
+                    />
+                    <span>Move link to first comment (better LinkedIn reach)</span>
+                  </label>
+                )}
+
+                {(platform === "x" || platform === "threads") && (
+                  <label className="flex items-center gap-2 text-xs text-slate-400 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={includeViaCredit}
+                      onChange={(e) => setIncludeViaCredit(e.target.checked)}
+                      className="rounded border-slate-700 bg-slate-900 accent-sky-400"
+                    />
+                    <span>Include &ldquo;via @GaspardBelgium&rdquo; credit line</span>
+                  </label>
+                )}
+
+                <button
+                  type="button"
+                  onClick={handleCopyDraft}
+                  className="ui-btn w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium bg-slate-800/90 hover:bg-slate-800 text-slate-200 cursor-pointer"
+                >
+                  <span>Copy Draft Post</span>
+                </button>
+              </>
+            ) : (
+              /* Customize Card Studio Controls */
+              <div className="p-3.5 rounded-xl bg-[#080E1E] border border-slate-800 space-y-3.5">
+                {/* Compression Slider */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-semibold text-slate-300">
+                      More room for recent years
+                    </span>
+                    <span className="text-[11px] font-mono-num text-sky-400 font-semibold">
+                      p = {story.p.toFixed(2)}
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0.25}
+                    max={1.0}
+                    step={0.01}
+                    value={story.p}
+                    onChange={(e) => onChangeP(parseFloat(e.target.value))}
+                    className="w-full h-1.5 bg-slate-800 rounded-lg cursor-pointer"
+                    aria-label="Timeline compression for recent years"
+                  />
+                  <div className="flex justify-between text-[10px] text-slate-500">
+                    <span>More recent space</span>
+                    <span>Standard log</span>
+                  </div>
+                </div>
+
+                {/* Y-Scale Mode */}
+                <div className="space-y-1.5">
+                  <span className="text-[11px] font-semibold text-slate-300">
+                    Y-Axis Comparison
+                  </span>
+                  <div className="grid grid-cols-3 gap-1 p-0.5 rounded-lg bg-[#070C18] border border-slate-800">
+                    {STUDIO_Y_MODES.map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => onChangeYMode(m.id)}
+                        className={
+                          story.yMode === m.id
+                            ? "py-1 rounded-md text-[11px] font-semibold bg-slate-800 text-white cursor-pointer"
+                            : "py-1 rounded-md text-[11px] font-medium text-slate-400 hover:text-slate-100 cursor-pointer"
+                        }
+                      >
+                        {m.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Visible Y-Axis Rail Chips + Whole-Decade Curve Shift */}
+                {story.yMode === "multi" && activeTrends.length > 0 && (
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-semibold text-slate-300">
+                        Visible Scales &amp; Curve Position
+                      </span>
+                      <span className="text-[10px] text-slate-500">
+                        1:1 fair decades
+                      </span>
+                    </div>
+                    <div className="space-y-1.5">
+                      {activeTrends.map((t) => {
+                        const isPinned = story.pinnedTrendIds.includes(t.id);
+                        const offset = story.yOffsets?.[t.id] ?? 0;
+                        return (
+                          <div
+                            key={t.id}
+                            className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-[#0B1221] border border-slate-800"
+                          >
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span
+                                className="w-2 h-2 rounded-full shrink-0"
+                                style={{ backgroundColor: t.color }}
+                              />
+                              <span className="text-xs text-slate-200 truncate">
+                                {t.name}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                aria-pressed={isPinned}
+                                onClick={() => onTogglePinScale(t.id)}
+                                className={
+                                  isPinned
+                                    ? "px-1.5 py-0.5 rounded text-[10px] font-mono-num font-bold text-slate-950 cursor-pointer"
+                                    : "px-1.5 py-0.5 rounded text-[10px] font-mono-num bg-slate-800 text-slate-400 hover:text-white cursor-pointer"
+                                }
+                                style={
+                                  isPinned ? { backgroundColor: t.color } : undefined
+                                }
+                                title="Toggle left Y-axis rail visibility"
+                              >
+                                {isPinned ? "Axis ON" : "Axis"}
+                              </button>
+                              {activeTrends.length >= 2 && (
+                                <div className="inline-flex items-center rounded bg-slate-900 border border-slate-700 overflow-hidden">
+                                  <button
+                                    type="button"
+                                    onClick={() => onShiftTrendOffset(t.id, 1)}
+                                    className="px-1.5 py-0.5 text-[10px] text-slate-300 hover:bg-slate-800 hover:text-white cursor-pointer"
+                                    title="Shift curve up by 1 whole decade (10×)"
+                                    aria-label={`Shift ${t.name} up one decade`}
+                                  >
+                                    ▲
+                                  </button>
+                                  <span className="px-1 text-[10px] font-mono-num text-slate-400">
+                                    {offset === 0
+                                      ? "0"
+                                      : `${offset > 0 ? "+" : ""}${offset}`}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => onShiftTrendOffset(t.id, -1)}
+                                    className="px-1.5 py-0.5 text-[10px] text-slate-300 hover:bg-slate-800 hover:text-white cursor-pointer"
+                                    title="Shift curve down by 1 whole decade (10×)"
+                                    aria-label={`Shift ${t.name} down one decade`}
+                                  >
+                                    ▼
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* Theme & Credit Toggles */}
+                <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-800">
+                  <div className="space-y-1">
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                      Card Theme
+                    </span>
+                    <div className="grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-[#070C18] border border-slate-800">
+                      {(["dark", "light"] as const).map((t) => (
+                        <button
+                          key={t}
+                          type="button"
+                          onClick={() => onChangeTheme(t)}
+                          className={
+                            story.theme === t
+                              ? "py-1 rounded-md text-[11px] font-semibold bg-sky-400 text-slate-950 capitalize cursor-pointer"
+                              : "py-1 rounded-md text-[11px] font-medium text-slate-400 hover:text-white capitalize cursor-pointer"
+                          }
+                        >
+                          {t}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="space-y-1">
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                      Author Credit
+                    </span>
+                    <div className="grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-[#070C18] border border-slate-800">
+                      <button
+                        type="button"
+                        onClick={() => onChangeShowCredit(true)}
+                        className={
+                          story.showCredit
+                            ? "py-1 rounded-md text-[11px] font-semibold bg-sky-400 text-slate-950 cursor-pointer"
+                            : "py-1 rounded-md text-[11px] font-medium text-slate-400 hover:text-white cursor-pointer"
+                        }
+                      >
+                        On
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onChangeShowCredit(false)}
+                        className={
+                          !story.showCredit
+                            ? "py-1 rounded-md text-[11px] font-semibold bg-sky-400 text-slate-950 cursor-pointer"
+                            : "py-1 rounded-md text-[11px] font-medium text-slate-400 hover:text-white cursor-pointer"
+                        }
+                      >
+                        Off
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
             )}
 
-            {(platform === "x" || platform === "threads") && (
-              <label className="flex items-center gap-2 text-xs text-slate-400 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={includeViaCredit}
-                  onChange={(e) => setIncludeViaCredit(e.target.checked)}
-                  className="rounded border-slate-700 bg-slate-900 accent-sky-400"
-                />
-                <span>Include &ldquo;via @GaspardBelgium&rdquo; credit line</span>
-              </label>
-            )}
-
-            <button
-              type="button"
-              onClick={handleCopyDraft}
-              className="ui-btn w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium bg-slate-800/90 hover:bg-slate-800 text-slate-200 cursor-pointer"
-            >
-              <span>Copy Draft Post</span>
-            </button>
-
+            {/* Primary Share CTA */}
             <div className="pt-1 border-t border-slate-800 space-y-2">
               <button
                 type="button"

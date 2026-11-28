@@ -177,3 +177,37 @@ begin
     );
 end;
 $$;
+
+-- Cached AI & human curated stories for gallery, sharing, and fast repeat visits
+create table if not exists public.stories (
+  id text primary key,
+  trend_ids text[] not null,
+  time_window text not null default 'full',
+  story_json jsonb not null,
+  source text not null default 'ai' check (source in ('human', 'ai')),
+  status text not null default 'auto' check (status in ('auto', 'approved', 'featured', 'rejected')),
+  share_count integer not null default 0,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists stories_status_shares_idx
+  on public.stories (status, share_count desc, created_at desc);
+
+alter table public.stories enable row level security;
+
+drop policy if exists "Public read stories" on public.stories;
+create policy "Public read stories"
+  on public.stories
+  for select
+  using (status in ('auto', 'approved', 'featured'));
+
+create or replace function public.increment_story_share(p_id text)
+returns void
+language sql
+security definer
+set search_path = public
+as $$
+  update public.stories
+    set share_count = share_count + 1
+    where id = p_id;
+$$;

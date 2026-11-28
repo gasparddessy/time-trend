@@ -854,29 +854,37 @@ export function drawStoryCardOnCanvas(
     ctx.lineTo(contentX + contentW, footerTop);
     ctx.stroke();
 
-    // Legend row
+    // Legend row (wraps cleanly onto 2 lines on Portrait / Story / Square when 3+ curves are active)
     let lx = contentX;
-    const ly = footerTop + (isWide ? 36 : 42);
-    const legSize = isWide ? 15 : 21;
+    let ly = footerTop + (isWide ? 36 : 38);
+    const legSize = isWide ? 15 : 19;
+    const legRowH = isStory916 ? 28 : 25;
+    let legRows = 1;
     ctx.font = `600 ${legSize}px ${SANS}`;
-    for (const t of activeTrends.slice(0, 3)) {
+    for (const t of activeTrends.slice(0, 4)) {
       const first = Math.max(1e-12, t.points[0].value);
       const last = Math.max(1e-12, t.points[t.points.length - 1].value);
       const oom = Math.log10(last / first);
-      const txt = `${t.name} (+${Math.abs(oom).toFixed(1)} OoM)`;
+      const shortName = t.name.length > 26 ? `${t.name.slice(0, 25)}…` : t.name;
+      const txt = `${shortName} (+${Math.abs(oom).toFixed(1)} OoM)`;
       const tw = ctx.measureText(txt).width;
       if (isWide && lx + tw + 26 > contentX + contentW - 310) break;
-      if (!isWide && lx + tw + 26 > contentX + contentW) break;
+      if (!isWide && lx + tw + 26 > contentX + contentW && lx > contentX) {
+        if (legRows >= 2) break;
+        lx = contentX;
+        ly += legRowH;
+        legRows += 1;
+      }
 
       ctx.fillStyle = t.color;
       ctx.beginPath();
-      ctx.arc(lx + 7, ly - legSize * 0.3, 6.5, 0, Math.PI * 2);
+      ctx.arc(lx + 7, ly - legSize * 0.3, 6, 0, Math.PI * 2);
       ctx.fill();
 
       ctx.textAlign = "left";
       ctx.fillStyle = palette.textSecondary;
-      ctx.fillText(txt, lx + 20, ly);
-      lx += tw + 38;
+      ctx.fillText(txt, lx + 19, ly);
+      lx += tw + 34;
     }
 
     // Credit line (X & Threads -> @GaspardBelgium; elsewhere -> Gaspard Dessy; never Portcities on card)
@@ -905,10 +913,10 @@ export function drawStoryCardOnCanvas(
         contentW,
         2
       );
-      let fy = ly + (isStory916 ? 38 : 34);
+      let fy = ly + (legRows > 1 ? 26 : isStory916 ? 38 : 34);
       for (const fl of frameLines) {
         ctx.fillText(fl, contentX, fy);
-        fy += isStory916 ? 28 : 24;
+        fy += isStory916 ? 26 : 22;
       }
 
       ctx.textAlign = "right";

@@ -12,7 +12,19 @@ import {
   saveAiTrendToDb,
   updateTrendStatusInDb,
 } from "./server/supabaseTrends";
+import {
+  buildDeterministicFallbackStory,
+  generateAiStoryCopy,
+} from "./server/storyGenerator";
+import {
+  getCachedStoryFromDb,
+  listStoriesFromDb,
+  saveStoryToDb,
+  updateStoryStatusInDb,
+  type StoredStoryStatus,
+} from "./server/supabaseStories";
 import type { TrendStatus } from "./src/types/trend";
+import type { ComputedStoryFacts } from "./src/utils/autoFit";
 
 function readJsonBody(req: IncomingMessage): Promise<unknown> {
   return new Promise((resolve, reject) => {
@@ -225,6 +237,134 @@ function logscaleApiPlugin(mode: string): Plugin {
           err instanceof Error ? err.message : "Unexpected server error";
         sendJson(res, 400, { replyText: "", error: message });
       }
+    });
+
+    middlewares.use("/api/story", async (req, res, next) => {
+      if (req.method !== "POST") return next();
+      const cfg = getConfig();
+      try {
+        const body = (await readJsonBody(req)) as Record<string, unknown>;
+        const storyId = typeof body.storyId === "string" ? body.storyId.trim() : "";
+        const timeWindow =
+          typeof body.timeWindow === "string" ? body.timeWindow.trim() : "full";
+        const forceRefresh = Boolean(body.forceRefresh);
+        const facts = body.facts as ComputedStoryFacts | undefined;
+
+        if (!facts || !Array.isArray(facts.trends) || facts.trends.length === 0) {
+          sendJson(res, 400, { error: "Missing computed story facts." });
+          return;
+        }
+
+        if (storyId && !forceRefresh) {
+          const cached = await getCachedStoryFromDb(cfg.supabase, storyId);
+          if (cached) {
+            sendJson(res, 200, {
+              story: { ...cached.story_json, source: cached.source },
+              cached: true,
+            });
+            return;
+          }
+        }
+
+        const limit = await checkResearchRateLimit({
+          supabase: cfg.supabase,
+          ip: getClientIp(req),
+          perMinute: 8,
+          perDay: 40,
+          globalDailyCap: cfg.dailyAiCap,
+        });
+
+        if (!limit.allowed) {
+          sendJson(res, 200, {
+            story: buildDeterministicFallbackStory(facts),
+            cached: false,
+            rateLimited: true,
+          });
+          return;
+        }
+
+        const env = loadEnv(mode, process.cwd(), "");
+        const generated = await generateAiStoryCopy({
+          facts,
+          apiKey: cfg.geminiApiKey,
+          model:
+            env.GEMINI_STORY_MODEL ||
+            process.env.GEMINI_STORY_MODEL ||
+            "gemini-2.5-flash-lite",
+        });
+
+        if (storyId && generated.source === "ai") {
+          await saveStoryToDb(cfg.supabase, {
+            id: storyId,
+            trend_ids: facts.trends.map((t) => t.id),
+            time_window: timeWindow,
+            story_json: {
+              hook: generated.hook,
+              headline: generated.headline,
+              title: generated.title,
+              suggestedMode: generated.suggestedMode,
+            },
+            source: "ai",
+            status: "auto",
+          });
+        }
+
+        sendJson(res, 200, { story: generated, cached: false });
+      } catch (err) {
+        sendJson(res, 400, {
+          error: err instanceof Error ? err.message : "Story generation failed",
+        });
+      }
+    });
+
+    middlewares.use("/api/stories", async (req, res, next) => {
+      const cfg = getConfig();
+      const isAdmin = verifyAdminToken(req.headers.authorization, cfg.adminToken);
+
+      if (req.method === "GET") {
+        const url = new URL(req.url || "/", "http://localhost");
+        const wantAdmin = url.searchParams.get("admin") === "1";
+        if (wantAdmin && !isAdmin) {
+          sendJson(res, 401, { error: "Admin authentication required." });
+          return;
+        }
+        const stories = await listStoriesFromDb(cfg.supabase, {
+          includeAll: wantAdmin,
+        });
+        sendJson(res, 200, { stories });
+        return;
+      }
+
+      if (req.method === "PATCH") {
+        if (!isAdmin) {
+          sendJson(res, 401, { error: "Admin authentication required." });
+          return;
+        }
+        try {
+          const body = (await readJsonBody(req)) as Record<string, unknown>;
+          const id = typeof body.id === "string" ? body.id : "";
+          const status = body.status as StoredStoryStatus;
+          if (
+            status !== "approved" &&
+            status !== "featured" &&
+            status !== "rejected" &&
+            status !== "auto"
+          ) {
+            sendJson(res, 400, { ok: false, error: "Invalid story status." });
+            return;
+          }
+          const result = await updateStoryStatusInDb(cfg.supabase, id, status);
+          sendJson(res, result.ok ? 200 : 400, result);
+        } catch (err) {
+          sendJson(res, 400, {
+            ok: false,
+            error: err instanceof Error ? err.message : "Invalid request",
+          });
+        }
+        return;
+      }
+
+      return next();
     });
   };
 

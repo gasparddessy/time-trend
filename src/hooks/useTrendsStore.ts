@@ -13,11 +13,13 @@ import {
 import type {
   AxisMode,
   RawTrendInput,
+  ShareFormat,
   Story,
   StoryTheme,
   TimeWindowId,
   Trend,
 } from "../types/trend";
+import { autoFit } from "../utils/autoFit";
 import { MAX_PINNED_RAILS } from "../utils/scales";
 import { sanitizeTrendInput } from "../utils/trendSanitizer";
 import {
@@ -114,6 +116,7 @@ export function useTrendsStore() {
   const [showCredit, setShowCredit] = useState<boolean>(
     () => initialUrlRef.current?.showCredit ?? true
   );
+  const [isAutoFit, setIsAutoFit] = useState<boolean>(true);
   const [hasUserNavigated, setHasUserNavigated] = useState<boolean>(() =>
     Boolean(initialUrlRef.current)
   );
@@ -255,11 +258,52 @@ export function useTrendsStore() {
 
   const shiftTrendOffset = useCallback((id: string, deltaDecades: number) => {
     setHasUserNavigated(true);
+    setIsAutoFit(false);
     setYOffsets((prev) => {
       const next = Math.max(-10, Math.min(10, (prev[id] ?? 0) + deltaDecades));
       return { ...prev, [id]: next };
     });
   }, []);
+
+  const applyAutoFit = useCallback(
+    (format: ShareFormat | "workspace" = "workspace") => {
+      if (activeTrends.length === 0) return;
+      setHasUserNavigated(true);
+      const fit = autoFit(activeTrends, format);
+      setTimeWindow(fit.timeWindow);
+      setP(fit.p);
+      setYMode(fit.yMode);
+      setPinnedTrendIds(fit.pinnedTrendIds);
+      setYOffsets(fit.yOffsets);
+      setYRatio(1.0);
+      setIsAutoFit(true);
+    },
+    [activeTrends]
+  );
+
+  const compareWithTrend = useCallback(
+    (trendId: string) => {
+      setHasUserNavigated(true);
+      setCustomHook(null);
+      setCustomHeadline(null);
+      const nextTrends = trends.map((t) =>
+        t.id === trendId ? { ...t, active: true } : t
+      );
+      setTrends(nextTrends);
+      const nextActive = nextTrends.filter((t) => t.active);
+      if (nextActive.length > 0) {
+        const fit = autoFit(nextActive, "workspace");
+        setTimeWindow(fit.timeWindow);
+        setP(fit.p);
+        setYMode(fit.yMode);
+        setPinnedTrendIds(fit.pinnedTrendIds);
+        setYOffsets(fit.yOffsets);
+        setYRatio(1.0);
+        setIsAutoFit(true);
+      }
+    },
+    [trends]
+  );
 
   const removeCustomTrend = useCallback(
     (id: string) => {
@@ -355,6 +399,7 @@ export function useTrendsStore() {
     setCustomHook(story.presetId ? null : story.hook);
     setCustomHeadline(story.presetId ? null : story.headline);
     if (story.theme) setTheme(story.theme);
+    setIsAutoFit(true);
   }, []);
 
   const resetView = useCallback(() => {
@@ -375,6 +420,7 @@ export function useTrendsStore() {
     setCustomHeadline(null);
     setTheme("dark");
     setShowCredit(true);
+    setIsAutoFit(true);
   }, []);
 
   return {
@@ -383,46 +429,68 @@ export function useTrendsStore() {
     dbSource,
     dbWarning,
     isAdmin: Boolean(adminToken),
+    adminToken,
+    isAutoFit,
+    applyAutoFit,
+    compareWithTrend,
     yMode,
     setYMode: (m: AxisMode) => {
       setHasUserNavigated(true);
+      setIsAutoFit(false);
       setYMode(m);
     },
     pinnedTrendIds: resolvedPinnedIds,
     setPinnedTrendIds: (ids: string[]) => {
       setHasUserNavigated(true);
+      setIsAutoFit(false);
       setPinnedTrendIds(ids);
     },
     togglePinScale,
     yRatio,
     setYRatio: (r: number) => {
       setHasUserNavigated(true);
+      setIsAutoFit(false);
       setYRatio(r);
     },
     p,
     setP: (val: number) => {
       setHasUserNavigated(true);
+      setIsAutoFit(false);
       setP(val);
     },
     timeWindow,
     setTimeWindow: (w: TimeWindowId) => {
       setHasUserNavigated(true);
+      setIsAutoFit(false);
       setTimeWindow(w);
     },
     yOffsets,
     setYOffsets: (off: Record<string, number>) => {
       setHasUserNavigated(true);
+      setIsAutoFit(false);
       setYOffsets(off);
     },
     shiftTrendOffset,
     customHook,
-    setCustomHook,
+    setCustomHook: (val: string | null) => {
+      setHasUserNavigated(true);
+      setCustomHook(val);
+    },
     customHeadline,
-    setCustomHeadline,
+    setCustomHeadline: (val: string | null) => {
+      setHasUserNavigated(true);
+      setCustomHeadline(val);
+    },
     theme,
-    setTheme,
+    setTheme: (val: StoryTheme) => {
+      setHasUserNavigated(true);
+      setTheme(val);
+    },
     showCredit,
-    setShowCredit,
+    setShowCredit: (val: boolean) => {
+      setHasUserNavigated(true);
+      setShowCredit(val);
+    },
     timeWindowOption,
     activeStory: activeStoryPreset,
     currentStory,

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { AdminStoriesModal } from "./components/AdminStoriesModal";
 import { AiSidebar } from "./components/AiSidebar";
 import { HelpModal } from "./components/HelpModal";
 import { LogChartSVG } from "./components/LogChartSVG";
@@ -12,6 +13,7 @@ export default function App() {
     typeof window !== "undefined" ? window.innerWidth >= 1024 : true
   );
   const [helpOpen, setHelpOpen] = useState(false);
+  const [adminStoriesOpen, setAdminStoriesOpen] = useState(false);
   const [aiFocusTrigger, setAiFocusTrigger] = useState(0);
 
   const ai = useGeminiResearcher({
@@ -71,6 +73,15 @@ export default function App() {
 
         {/* Right Header Actions */}
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          {store.isAdmin && (
+            <button
+              type="button"
+              onClick={() => setAdminStoriesOpen(true)}
+              className="ui-btn inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-amber-500/15 border border-amber-400/35 text-amber-300 hover:bg-amber-500/25 cursor-pointer"
+            >
+              <span>Curate</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setHelpOpen(true)}
@@ -169,7 +180,16 @@ export default function App() {
               activeStory={store.activeStory}
               currentStory={store.currentStory}
               yOffsets={store.yOffsets}
+              isAutoFit={store.isAutoFit}
               onSelectStory={store.applyStoryPreset}
+              onApplyAutoFit={store.applyAutoFit}
+              onTogglePinScale={store.togglePinScale}
+              onShiftTrendOffset={store.shiftTrendOffset}
+              onChangeHook={store.setCustomHook}
+              onChangeHeadline={store.setCustomHeadline}
+              onChangeTheme={store.setTheme}
+              onChangeShowCredit={store.setShowCredit}
+              onCompareWithTrend={store.compareWithTrend}
             />
           </div>
         </section>
@@ -261,6 +281,13 @@ export default function App() {
       </footer>
 
       <HelpModal open={helpOpen} onClose={() => setHelpOpen(false)} />
+      {store.isAdmin && (
+        <AdminStoriesModal
+          open={adminStoriesOpen}
+          onClose={() => setAdminStoriesOpen(false)}
+          adminToken={store.adminToken}
+        />
+      )}
     </div>
   );
 }

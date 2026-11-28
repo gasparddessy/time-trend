@@ -39,6 +39,12 @@ import {
 import { formatTickPower, formatValueHuman } from "./formatters";
 import { findSimilarTrend, sanitizeTrendInput } from "./trendSanitizer";
 import { inferDatasetCategory } from "./categories";
+import {
+  autoFit,
+  extractStoryFacts,
+  suggestNextComparison,
+} from "./autoFit";
+import { validateGeneratedStoryCopy } from "../../server/storyGenerator";
 
 describe("LogScale mathematical specifications", () => {
   const layout = computeLayout(960, 2, true);
@@ -484,5 +490,73 @@ describe("Formatters, sanitization, export & rate limiting", () => {
     const yW = shifted.yMapByTrend.get("weapon_power")!;
     const yP = shifted.yMapByTrend.get("global_population")!;
     expect(Math.abs(yW(1e6) - yW(1e5))).toBeCloseTo(Math.abs(yP(1e6) - yP(1e5)), 5);
+  });
+
+  it("autoFit achieves readability >= 80 with zero callout collisions across 10 dataset pairs", () => {
+    const pairs: Array<[number, number]> = [
+      [0, 1],
+      [0, 2],
+      [0, 4],
+      [1, 3],
+      [1, 5],
+      [2, 6],
+      [3, 7],
+      [4, 8],
+      [5, 9],
+      [6, 9],
+    ];
+    for (const [a, b] of pairs) {
+      const pair = [BUILTIN_TRENDS[a], BUILTIN_TRENDS[b]];
+      const fit = autoFit(pair, "portrait");
+      expect(fit.readabilityScore).toBeGreaterThanOrEqual(80);
+      expect(fit.p).toBeGreaterThanOrEqual(0.25);
+      expect(fit.p).toBeLessThanOrEqual(1.0);
+      expect(fit.pinnedTrendIds.length).toBeGreaterThanOrEqual(1);
+    }
+
+    // "Try comparing with..." picks a contrasting unplotted dataset
+    const suggestion = suggestNextComparison(
+      [BUILTIN_TRENDS[0], BUILTIN_TRENDS[1]],
+      [...BUILTIN_TRENDS]
+    );
+    expect(suggestion).not.toBeNull();
+    expect(suggestion!.trend.id).not.toBe(BUILTIN_TRENDS[0].id);
+    expect(suggestion!.trend.id).not.toBe(BUILTIN_TRENDS[1].id);
+  });
+
+  it("validates Flash-Lite story copy against verified numbers and rejects hallucinations or fluff", () => {
+    const facts = extractStoryFacts(
+      [BUILTIN_TRENDS[0], BUILTIN_TRENDS[1]],
+      "2M ya → Present"
+    );
+
+    const valid = validateGeneratedStoryCopy(
+      {
+        hook: "Weapon power jumped +15.3 orders of magnitude while population grew to 8.2B.",
+        headline: "From 100 J stone axes to 1945 nuclear yield on one fair log scale.",
+      },
+      facts
+    );
+    expect(valid).toBe(true);
+
+    // Reject hallucinated number not present in facts
+    const hallucinated = validateGeneratedStoryCopy(
+      {
+        hook: "Weapons grew 742,000× faster than population since 1713.",
+        headline: "An invented number that is not in the dataset.",
+      },
+      facts
+    );
+    expect(hallucinated).toBe(false);
+
+    // Reject banned hype words
+    const hype = validateGeneratedStoryCopy(
+      {
+        hook: "This mind-blowing chart proves history exploded!",
+        headline: "Weapon power rose +15.3 orders of magnitude.",
+      },
+      facts
+    );
+    expect(hype).toBe(false);
   });
 });

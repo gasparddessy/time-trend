@@ -7,9 +7,11 @@ import type {
   RenderedPoint,
   ShareFormat,
   Story,
+  StoryTheme,
   TimeWindowId,
   Trend,
 } from "../types/trend";
+import { suggestNextComparison } from "../utils/autoFit";
 import {
   buildStoryPostDraft,
   buildTrendsCsv,
@@ -61,7 +63,16 @@ interface LogChartSVGProps {
   activeStory: StoryPreset | null;
   currentStory: Story;
   yOffsets: Record<string, number>;
+  isAutoFit: boolean;
   onSelectStory: (story: StoryPreset) => void;
+  onApplyAutoFit: (format?: ShareFormat | "workspace") => void;
+  onTogglePinScale: (id: string) => void;
+  onShiftTrendOffset: (id: string, delta: number) => void;
+  onChangeHook: (hook: string | null) => void;
+  onChangeHeadline: (headline: string | null) => void;
+  onChangeTheme: (theme: StoryTheme) => void;
+  onChangeShowCredit: (show: boolean) => void;
+  onCompareWithTrend: (trendId: string) => void;
 }
 
 const Y_MODES: ReadonlyArray<{ id: AxisMode; label: string; title: string }> = [
@@ -99,7 +110,16 @@ export function LogChartSVG({
   activeStory,
   currentStory,
   yOffsets,
+  isAutoFit,
   onSelectStory,
+  onApplyAutoFit,
+  onTogglePinScale,
+  onShiftTrendOffset,
+  onChangeHook,
+  onChangeHeadline,
+  onChangeTheme,
+  onChangeShowCredit,
+  onCompareWithTrend,
 }: LogChartSVGProps) {
   const wrapperRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
@@ -376,6 +396,24 @@ export function LogChartSVG({
     () => computeChartCallouts(seriesPaths, layout, maxYbp, isMobile),
     [seriesPaths, layout, maxYbp, isMobile]
   );
+
+  const nextSuggestion = useMemo(
+    () => suggestNextComparison(activeTrends, allTrends),
+    [activeTrends, allTrends]
+  );
+
+  const handleChartWheel = (e: React.WheelEvent<SVGRectElement>) => {
+    if (!e.ctrlKey && !e.metaKey && !e.shiftKey) return;
+    e.preventDefault();
+    const order: TimeWindowId[] = ["full", "holocene", "modern", "century"];
+    const idx = order.indexOf(timeWindow);
+    if (idx < 0) return;
+    if (e.deltaY < 0 && idx < order.length - 1) {
+      onChangeTimeWindow(order[idx + 1]);
+    } else if (e.deltaY > 0 && idx > 0) {
+      onChangeTimeWindow(order[idx - 1]);
+    }
+  };
 
   const hoveredPoint = useMemo(() => {
     if (!hover) return null;
@@ -837,6 +875,25 @@ export function LogChartSVG({
                 </div>
               )}
             </div>
+          )}
+
+          {/* Auto-fit / Re-fit Chip */}
+          {activeTrends.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                onApplyAutoFit("workspace");
+                showToast("Auto-fitted time window, scales & alignment");
+              }}
+              className={
+                isAutoFit
+                  ? "ui-btn inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-medium bg-[#080E1E] border border-slate-800 text-slate-400 hover:text-sky-300 hover:border-sky-400/30 cursor-pointer whitespace-nowrap"
+                  : "ui-btn inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-semibold bg-amber-500/15 border border-amber-400/35 text-amber-300 hover:bg-amber-500/25 cursor-pointer whitespace-nowrap"
+              }
+              title="Automatically pick the best time window, compression, and vertical alignment (double-click chart anytime)"
+            >
+              <span>✦ {isAutoFit ? "Auto-fit" : "Re-fit"}</span>
+            </button>
           )}
 
           {/* Primary Share CTA */}
@@ -1475,6 +1532,13 @@ export function LogChartSVG({
                 }
                 pickPointAtClientCoords(e.clientX, e.clientY);
               }}
+              onDoubleClick={() => {
+                if (activeTrends.length > 0) {
+                  onApplyAutoFit("workspace");
+                  showToast("Auto-fitted chart layout");
+                }
+              }}
+              onWheel={handleChartWheel}
               onTouchStart={(e) => {
                 if (introPhase !== "idle") {
                   skipIntro();
@@ -1752,12 +1816,46 @@ export function LogChartSVG({
         </div>
 
         <span className="hidden sm:inline text-[11px] text-slate-500">
-          Hover or use <span className="font-mono-num text-slate-300">← / →</span> to inspect
+          Hover or <span className="font-mono-num text-slate-300">← / →</span> to inspect · Double-click to Auto-fit
         </span>
         <span className="sm:hidden text-[11px] text-slate-500">
           Tap any point to inspect milestone
         </span>
       </div>
+
+      {/* Deterministic "Try comparing with..." Discovery Pill */}
+      {nextSuggestion && activeTrends.length > 0 && activeTrends.length < 4 && (
+        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#0B1221]/80 border border-slate-800/80">
+          <div className="flex flex-wrap items-center gap-2 text-xs min-w-0">
+            <span className="text-slate-400 shrink-0">Try comparing with:</span>
+            <button
+              type="button"
+              onClick={() => {
+                skipIntro();
+                onCompareWithTrend(nextSuggestion.trend.id);
+                showToast(`Added ${nextSuggestion.trend.name} and auto-fitted`);
+              }}
+              className="ui-btn inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-sky-500/15 border border-sky-400/35 text-sky-300 hover:bg-sky-500/25 cursor-pointer"
+            >
+              <span
+                className="w-2 h-2 rounded-full shrink-0"
+                style={{ backgroundColor: nextSuggestion.trend.color }}
+              />
+              <span>+ {nextSuggestion.trend.name}</span>
+            </button>
+            <span className="hidden sm:inline text-[11px] text-slate-500 truncate">
+              {nextSuggestion.reason}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShareOpen(true)}
+            className="hidden sm:inline-flex text-[11px] font-medium text-slate-400 hover:text-sky-300 cursor-pointer shrink-0"
+          >
+            Open Share Studio →
+          </button>
+        </div>
+      )}
 
       {/* Touch / Mobile Non-Blocking Milestone Bottom Sheet */}
       {useTouchSheet && hoveredPoint && tooltipStats && (
@@ -1872,13 +1970,25 @@ export function LogChartSVG({
               <span className="w-10 h-1 rounded-full bg-slate-700" aria-hidden="true" />
               <div className="w-full flex items-center justify-between">
                 <h3 className="text-sm font-bold text-slate-50">Adjust Chart</h3>
-                <button
-                  type="button"
-                  onClick={() => setAdjustOpen(false)}
-                  className="ui-btn px-2.5 py-1 rounded-lg text-xs font-semibold text-slate-950 bg-sky-400 cursor-pointer"
-                >
-                  Done
-                </button>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onApplyAutoFit("workspace");
+                      showToast("Auto-fitted chart layout");
+                    }}
+                    className="ui-btn px-2.5 py-1 rounded-lg text-xs font-semibold bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 cursor-pointer"
+                  >
+                    ✦ Auto-fit
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAdjustOpen(false)}
+                    className="ui-btn px-2.5 py-1 rounded-lg text-xs font-semibold text-slate-950 bg-sky-400 cursor-pointer"
+                  >
+                    Done
+                  </button>
+                </div>
               </div>
             </div>
 
@@ -2109,7 +2219,18 @@ export function LogChartSVG({
         onClose={() => setShareOpen(false)}
         story={currentStory}
         trends={allTrends}
+        activeTrends={activeTrends}
         initialFormat={postPreviewFormat}
+        isAutoFit={isAutoFit}
+        onApplyAutoFit={(fmt) => onApplyAutoFit(fmt)}
+        onChangeHook={onChangeHook}
+        onChangeHeadline={onChangeHeadline}
+        onChangeP={onChangeP}
+        onChangeYMode={onChangeYMode}
+        onTogglePinScale={onTogglePinScale}
+        onShiftTrendOffset={onShiftTrendOffset}
+        onChangeTheme={onChangeTheme}
+        onChangeShowCredit={onChangeShowCredit}
       />
     </div>
   );

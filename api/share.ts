@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { incrementStoryShareCount } from "../server/supabaseStories.js";
 
 const PUBLIC_ORIGIN = "https://www.hucurve.com";
 
@@ -144,6 +145,20 @@ export default async function handler(
   <p>Opening <a href="${escapeHtml(destinationPath)}">Humanity Curve</a>…</p>
 </body>
 </html>`;
+
+  if (slug) {
+    // Non-blocking best-effort share counter for gallery ranking
+    void incrementStoryShareCount(
+      {
+        url: process.env.SUPABASE_PROJECT_URL || process.env.SUPABASE_URL || "",
+        apiKey:
+          process.env.SUPABASE_PROJECT_API_KEY ||
+          process.env.SUPABASE_SERVICE_ROLE_KEY ||
+          "",
+      },
+      slug
+    );
+  }
 
   res.statusCode = 200;
   res.setHeader("Content-Type", "text/html; charset=utf-8");
