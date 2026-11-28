@@ -1,7 +1,7 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import { cloneBuiltinTrends } from "../src/data/builtinTrends";
+import { cloneBuiltinTrends } from "../src/data/builtinTrends.js";
 import type { MarkerShape, MilestonePoint, RawTrendInput, SourceCitation, Trend } from "../src/types/trend";
-import { sanitizePoints, sanitizeSources, sanitizeTrendInput } from "../src/utils/trendSanitizer";
+import { sanitizePoints, sanitizeSources, sanitizeTrendInput } from "../src/utils/trendSanitizer.js";
 
 export interface SupabaseServerConfig {
   url: string;

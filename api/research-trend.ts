@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { handleResearchTrendRequest } from "../server/geminiResearcher";
-import { defaultResearchLimiter } from "../server/rateLimiter";
-import { saveAiTrendToDb } from "../server/supabaseTrends";
+import { handleResearchTrendRequest } from "../server/geminiResearcher.js";
+import { defaultResearchLimiter } from "../server/rateLimiter.js";
+import { saveAiTrendToDb } from "../server/supabaseTrends.js";
 
 type ServerlessRequest = IncomingMessage & { body?: unknown };
 

@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { isSupabaseConfigured } from "../server/supabaseTrends";
+import { isSupabaseConfigured } from "../server/supabaseTrends.js";
 
 /**
  * Production serverless health route (Vercel / Node HTTP compatible).

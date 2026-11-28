@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import {
   deleteCustomTrendFromDb,
   listTrendsFromDb,
-} from "../server/supabaseTrends";
+} from "../server/supabaseTrends.js";
 
 /**
  * Production serverless route for shared Supabase trend library.

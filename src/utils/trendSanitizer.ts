@@ -1,4 +1,4 @@
-import { COLOR_PALETTE, MARKER_SHAPES, MAX_YBP } from "../data/builtinTrends";
+import { COLOR_PALETTE, MARKER_SHAPES, MAX_YBP } from "../data/builtinTrends.js";
 import type {
   AxisMode,
   MarkerShape,
@@ -8,7 +8,7 @@ import type {
   SourceCitation,
   Trend,
 } from "../types/trend";
-import { formatYbpFallback } from "./formatters";
+import { formatYbpFallback } from "./formatters.js";
 
 export function getNextPaletteColor(existingTrends: Trend[]): string {
   const used = new Set(existingTrends.map((t) => t.color.toLowerCase()));
