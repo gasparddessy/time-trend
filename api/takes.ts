@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { verifyAdminToken } from "../server/adminAuth.js";
 import {
+  buildActorKey,
   createCommunityTake,
   createImprovementSuggestion,
   generateAiTakeCoachResponse,
@@ -48,6 +49,15 @@ function getClientIp(req: IncomingMessage): string {
     return fwd.split(",")[0].trim();
   }
   return req.socket?.remoteAddress || "unknown";
+}
+
+function getDeviceId(req: IncomingMessage, body: Record<string, unknown>): string | undefined {
+  const hdr = req.headers["x-device-id"];
+  if (typeof hdr === "string" && hdr.trim()) return hdr.trim().slice(0, 64);
+  if (typeof body.deviceId === "string" && body.deviceId.trim()) {
+    return body.deviceId.trim().slice(0, 64);
+  }
+  return undefined;
 }
 
 /**
@@ -113,6 +123,10 @@ export default async function handler(
         return;
       }
 
+      const ip = getClientIp(req);
+      const deviceId = getDeviceId(req, body);
+      const actorKey = buildActorKey(ip, deviceId);
+
       if (action === "react") {
         const reaction: ReactionKind = body.reaction === "worry" ? "worry" : "hope";
         if (!cardKey) {
@@ -120,16 +134,16 @@ export default async function handler(
           res.end(JSON.stringify({ ok: false, error: "Missing cardKey" }));
           return;
         }
-        const summary = await recordCardReaction(supabase, cardKey, reaction);
-        res.statusCode = 200;
-        res.end(JSON.stringify({ ok: true, reactions: summary }));
+        const summary = await recordCardReaction(supabase, cardKey, reaction, actorKey);
+        res.statusCode = summary.rateLimited ? 429 : 200;
+        res.end(JSON.stringify({ ok: !summary.rateLimited, reactions: summary }));
         return;
       }
 
       if (action === "like") {
         const takeId = typeof body.takeId === "string" ? body.takeId : "";
-        const result = await likeCommunityTake(supabase, takeId);
-        res.statusCode = result.ok ? 200 : 404;
+        const result = await likeCommunityTake(supabase, takeId, actorKey);
+        res.statusCode = result.rateLimited ? 429 : result.ok ? 200 : 404;
         res.end(JSON.stringify(result));
         return;
       }
@@ -137,8 +151,8 @@ export default async function handler(
       if (action === "report") {
         const takeId = typeof body.takeId === "string" ? body.takeId : "";
         const reason = typeof body.reason === "string" ? body.reason : undefined;
-        const result = await reportCommunityTake(supabase, takeId, reason);
-        res.statusCode = result.ok ? 200 : 404;
+        const result = await reportCommunityTake(supabase, takeId, reason, actorKey);
+        res.statusCode = result.rateLimited ? 429 : result.ok ? 200 : 404;
         res.end(JSON.stringify(result));
         return;
       }
@@ -152,15 +166,17 @@ export default async function handler(
           suggestion: String(body.suggestion ?? ""),
           sourceUrl: typeof body.sourceUrl === "string" ? body.sourceUrl : undefined,
           contributorName: String(body.contributorName ?? "Reader"),
+          actorKey,
         });
-        res.statusCode = result.ok ? 200 : 400;
+        res.statusCode = result.rateLimited ? 429 : result.ok ? 200 : 400;
         res.end(JSON.stringify(result));
         return;
       }
 
       const result = await createCommunityTake({
         supabase,
-        ip: getClientIp(req),
+        ip,
+        deviceId,
         cardKey,
         text: String(body.text ?? ""),
         authorName: String(body.authorName ?? ""),
@@ -176,9 +192,10 @@ export default async function handler(
           ? body.computedRatios.filter((n): n is number => typeof n === "number")
           : [],
         hasPendingDataset: Boolean(body.hasPendingDataset),
+        geminiApiKey,
       });
 
-      res.statusCode = result.ok ? 200 : 400;
+      res.statusCode = result.rateLimited ? 429 : result.ok ? 200 : 400;
       res.end(JSON.stringify(result));
     } catch (err) {
       res.statusCode = 400;

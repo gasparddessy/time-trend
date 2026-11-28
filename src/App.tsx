@@ -37,7 +37,7 @@ import {
   markSessionUserDataset,
   sendCardMetric,
   startCardViewTracker,
-  type RankedItem,
+  type PublicRankedItem,
 } from "./utils/cardMetrics";
 import {
   deleteSavedCard,
@@ -100,8 +100,8 @@ export default function App() {
   const [savedCards, setSavedCards] = useState<SavedCard[]>(() =>
     loadSavedCards()
   );
-  const [datasetRankings, setDatasetRankings] = useState<RankedItem[]>([]);
-  const [cardRankings, setCardRankings] = useState<RankedItem[]>([]);
+  const [datasetRankings, setDatasetRankings] = useState<PublicRankedItem[]>([]);
+  const [cardRankings, setCardRankings] = useState<PublicRankedItem[]>([]);
 
   // Fetch cached 10-min popularity + editorial rankings on mount
   useEffect(() => {

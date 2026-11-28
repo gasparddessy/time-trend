@@ -17,6 +17,7 @@ import {
   hasCarouselSessionInteracted,
   markCarouselSessionInteracted,
 } from "../utils/carouselSession";
+import { getClientDeviceId } from "../utils/deviceId";
 import { recordComboClientEvent } from "../utils/comboTracker";
 import { computeEraBands } from "../utils/eraBands";
 import {
@@ -996,7 +997,10 @@ export function LogChartSVG({
     try {
       const res = await fetch("/api/takes", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "X-Device-Id": getClientDeviceId(),
+        },
         body: JSON.stringify({
           action: "react",
           cardKey: currentStory.id,
@@ -1022,19 +1026,36 @@ export function LogChartSVG({
     );
     await fetch("/api/takes", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        "X-Device-Id": getClientDeviceId(),
+      },
       body: JSON.stringify({ action: "like", takeId }),
     }).catch(() => {});
   };
 
   const handleReportTake = async (takeId: string) => {
-    await fetch("/api/takes", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "report", takeId }),
-    }).catch(() => {});
-    setCardTakes((prev) => prev.filter((t) => t.id !== takeId));
-    showToast("Take reported and held for review.");
+    try {
+      const res = await fetch("/api/takes", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Device-Id": getClientDeviceId(),
+        },
+        body: JSON.stringify({ action: "report", takeId }),
+      });
+      const data = res.ok
+        ? ((await res.json()) as { held?: boolean })
+        : { held: false };
+      if (data.held) {
+        setCardTakes((prev) => prev.filter((t) => t.id !== takeId));
+        showToast("Take held for review.");
+      } else {
+        showToast("Reported — queued for admin review.");
+      }
+    } catch {
+      showToast("Reported — queued for admin review.");
+    }
   };
 
   return (

@@ -1,6 +1,9 @@
 import { GoogleGenAI } from "@google/genai";
 import type { SupabaseConfig } from "./comboStats.js";
-import { verifyTextMultipliers } from "../src/utils/multiplierMath.js";
+import {
+  parseMultiplierClaims,
+  verifyTextMultipliers,
+} from "../src/utils/multiplierMath.js";
 import { isBlockedSourceDomain } from "./sourceQuality.js";
 
 export type TakeStatus = "published" | "held" | "rejected";
@@ -82,21 +85,60 @@ const OVERCLAIM_PATTERNS: readonly RegExp[] = [
   /\b(100% certain|guaranteed to|proves beyond doubt|literally impossible|everyone will die)\b/i,
 ];
 
+const ANTI_SPAM_PATTERNS: ReadonlyArray<{ re: RegExp; reason: string }> = [
+  {
+    re: /\b[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}\b/i,
+    reason: "Email addresses are not allowed in takes or display names.",
+  },
+  {
+    re: /(?:https?:\/\/\S+|www\.\S+|\b[a-z0-9][a-z0-9-]{1,}\.(?:com|org|net|io|co|ai|app|xyz|me|gg|ly|to|info|biz|ru|cn|tk|link|click)\b)/i,
+    reason: "Links and URLs are not allowed in takes or display names.",
+  },
+  {
+    re: /(?:^|[\s(])@[a-z0-9_]{2,}/i,
+    reason: "User @mentions are not allowed in takes or display names.",
+  },
+  {
+    re: /(?:\+\d{1,3}[\s.-]?\(?\d{2,4}\)?[\s.-]?\d{3,4}[\s.-]?\d{3,4}|\(\d{3}\)\s*\d{3}[-.\s]\d{4}|\b\d{3}[-.\s]\d{3}[-.\s]\d{4}\b)/,
+    reason: "Phone numbers are not allowed in takes or display names.",
+  },
+];
+
 export const MAX_TAKE_CHARS = 280;
+export const REPORT_HOLD_THRESHOLD = 3;
 
 /**
- * Pure Phase 11 safety & data-check screening before publishing any take.
+ * WP4d: True only when the take text references at least one numeric claim/figure.
+ */
+export function takeContainsNumber(text: string): boolean {
+  return parseMultiplierClaims(text).length > 0 || /\d/.test(text);
+}
+
+/**
+ * WP4b: Feature flag — hold a new device's first take for admin review until trusted.
+ * Defaults to `true` in production (`HOLD_FIRST_TAKE_FOR_REVIEW !== "false"`).
+ */
+export function isHoldFirstTakeEnabled(override?: boolean): boolean {
+  if (typeof override === "boolean") return override;
+  return process.env.HOLD_FIRST_TAKE_FOR_REVIEW !== "false";
+}
+
+/**
+ * Pure Phase 11 + WP4 safety & data-check screening before publishing any take.
  * - Enforces <= 280 chars (matching WP1 4:5 card floor)
  * - Screens hate, harassment, personal attacks, calls to violence
+ * - Blocks URLs/links, @mentions, email addresses, and phone numbers in text & authorName
  * - Verifies any numbers/multipliers against computed dataset ratios
- * - Never grants Data-checked seal on pending/unverified datasets
+ * - Grants Data-checked seal ONLY when !hasPendingDataset AND take contains >= 1 verified number
  */
 export function screenTakeBeforePublish(params: {
   text: string;
+  authorName?: string;
   computedRatios: number[];
   hasPendingDataset?: boolean;
 }): ModerationResult {
   const clean = params.text.trim();
+  const cleanAuthor = (params.authorName ?? "").trim();
   const reasons: string[] = [];
 
   if (clean.length < 8) {
@@ -117,7 +159,13 @@ export function screenTakeBeforePublish(params: {
   }
 
   for (const pat of ABUSIVE_PATTERNS) {
-    if (pat.re.test(clean)) {
+    if (pat.re.test(clean) || (cleanAuthor && pat.re.test(cleanAuthor))) {
+      reasons.push(pat.reason);
+    }
+  }
+
+  for (const pat of ANTI_SPAM_PATTERNS) {
+    if (pat.re.test(clean) || (cleanAuthor && pat.re.test(cleanAuthor))) {
       reasons.push(pat.reason);
     }
   }
@@ -144,12 +192,81 @@ export function screenTakeBeforePublish(params: {
     };
   }
 
+  const hasNumber = takeContainsNumber(clean);
   return {
     allowed: true,
     status: "published",
     reasons: [],
-    dataChecked: !params.hasPendingDataset,
+    dataChecked: !params.hasPendingDataset && hasNumber,
   };
+}
+
+export interface AiModerationCheck {
+  flagged: boolean;
+  category?: string;
+  reason?: string;
+}
+
+/**
+ * WP4b: Multilingual AI moderation check via Gemini Flash-Lite.
+ * Screens hate speech, harassment, threats, sexual content, named private individuals,
+ * and spam in ANY language. Fails open if no key or network error (regex guardrails still apply).
+ */
+export async function moderateTakeWithAi(params: {
+  text: string;
+  authorName?: string;
+  geminiApiKey?: string;
+}): Promise<AiModerationCheck> {
+  const apiKey = (params.geminiApiKey || "").trim();
+  if (!apiKey) return { flagged: false };
+
+  try {
+    const ai = new GoogleGenAI({ apiKey });
+    const prompt = `You are a strict multilingual content moderator for Humanity Curve, a calm public science & history chart site.
+Evaluate this user take and display name in ANY language for:
+1. Hate speech or slurs
+2. Harassment, personal attacks, or bullying
+3. Threats or incitement to violence
+4. Explicit sexual content
+5. Naming/doxxing a private (non-public-figure) individual
+6. Spam, promotional links, scams, or gibberish
+
+Author name: "${(params.authorName || "Anonymous").slice(0, 60)}"
+Take text: "${params.text.slice(0, MAX_TAKE_CHARS)}"
+
+Return ONLY valid JSON:
+{
+  "flagged": true or false,
+  "category": "none" | "hate" | "harassment" | "threats" | "sexual" | "private_person" | "spam",
+  "reason": "Short plain-English reason if flagged, else empty string"
+}`;
+
+    const resp = await ai.models.generateContent({
+      model: "gemini-2.5-flash-lite",
+      contents: prompt,
+      config: {
+        temperature: 0,
+        responseMimeType: "application/json",
+      },
+    });
+    const raw = (resp.text || "").trim();
+    const jsonMatch = raw.match(/\{[\s\S]*\}/);
+    if (!jsonMatch) return { flagged: false };
+    const parsed = JSON.parse(jsonMatch[0]) as Record<string, unknown>;
+    if (parsed.flagged === true) {
+      return {
+        flagged: true,
+        category: typeof parsed.category === "string" ? parsed.category : "policy",
+        reason:
+          typeof parsed.reason === "string" && parsed.reason.trim()
+            ? parsed.reason.trim().slice(0, 140)
+            : "Flagged by automated multilingual safety screening.",
+      };
+    }
+    return { flagged: false };
+  } catch {
+    return { flagged: false };
+  }
 }
 
 /**
@@ -377,6 +494,55 @@ const memoryReactions = new Map<string, { hope: number; worry: number }>();
 const memoryImprovements: CardImprovementSuggestion[] = [];
 const ipAbuseStrikes = new Map<string, number>();
 
+// WP4: Per-actor dedupe, 3-report tracking, first-take trust, and sliding rate limits
+const likedTakeActors = new Set<string>(); // `${actorKey}|${takeId}`
+const reactedCardActors = new Set<string>(); // `${actorKey}|${cardKey}`
+const takeReporters = new Map<string, Set<string>>(); // takeId -> Set<actorKey>
+const takeActorOwner = new Map<string, string>(); // takeId -> actorKey
+const trustedTakeActors = new Set<string>(); // actorKey trusted after admin approval
+const actionRateBuckets = new Map<string, { count: number; resetAt: number }>();
+
+const RATE_WINDOW_MS = 60 * 60 * 1000; // 1 hour
+
+export function buildActorKey(ip: string, deviceId?: string): string {
+  const cleanIp = (ip || "unknown").trim().slice(0, 64);
+  const cleanDev = (deviceId || "").trim().slice(0, 64);
+  return cleanDev ? `${cleanIp}|${cleanDev}` : cleanIp;
+}
+
+export function checkTakesRateLimit(
+  actorKey: string,
+  action: "create" | "like" | "react" | "report" | "improve",
+  maxPerHour: number
+): boolean {
+  const key = `${action}|${actorKey}`;
+  const now = Date.now();
+  const bucket = actionRateBuckets.get(key);
+  if (bucket && bucket.resetAt > now) {
+    if (bucket.count >= maxPerHour) return false;
+    bucket.count += 1;
+    return true;
+  }
+  actionRateBuckets.set(key, { count: 1, resetAt: now + RATE_WINDOW_MS });
+  return true;
+}
+
+/**
+ * Clears in-memory state for deterministic unit tests.
+ */
+export function resetTakesEngineMemoryForTests() {
+  memoryTakes.length = 0;
+  memoryReactions.clear();
+  memoryImprovements.length = 0;
+  ipAbuseStrikes.clear();
+  likedTakeActors.clear();
+  reactedCardActors.clear();
+  takeReporters.clear();
+  takeActorOwner.clear();
+  trustedTakeActors.clear();
+  actionRateBuckets.clear();
+}
+
 function hasSupabase(cfg?: SupabaseConfig): cfg is SupabaseConfig {
   return Boolean(
     cfg &&
@@ -508,9 +674,21 @@ export async function getCardReactions(
 export async function recordCardReaction(
   supabase: SupabaseConfig,
   cardKey: string,
-  reaction: ReactionKind
-): Promise<CardReactionSummary> {
+  reaction: ReactionKind,
+  actorKey?: string
+): Promise<CardReactionSummary & { deduplicated?: boolean; rateLimited?: boolean }> {
   const existing = await getCardReactions(supabase, cardKey);
+  if (actorKey) {
+    const dedupeKey = `${actorKey}|${cardKey}`;
+    if (reactedCardActors.has(dedupeKey)) {
+      return { ...existing, deduplicated: true };
+    }
+    if (!checkTakesRateLimit(actorKey, "react", 30)) {
+      return { ...existing, rateLimited: true };
+    }
+    reactedCardActors.add(dedupeKey);
+  }
+
   const nextHope = existing.hope + (reaction === "hope" ? 1 : 0);
   const nextWorry = existing.worry + (reaction === "worry" ? 1 : 0);
   memoryReactions.set(cardKey, { hope: nextHope, worry: nextWorry });
@@ -541,6 +719,7 @@ export async function recordCardReaction(
 export async function createCommunityTake(params: {
   supabase: SupabaseConfig;
   ip: string;
+  deviceId?: string;
   cardKey: string;
   text: string;
   authorName: string;
@@ -548,8 +727,16 @@ export async function createCommunityTake(params: {
   stance?: "optimistic" | "worried" | "contrarian" | "neutral";
   computedRatios: number[];
   hasPendingDataset?: boolean;
-}): Promise<{ ok: boolean; take?: CommunityTake; moderation: ModerationResult }> {
-  const strikes = ipAbuseStrikes.get(params.ip) ?? 0;
+  geminiApiKey?: string;
+  holdFirstTake?: boolean;
+}): Promise<{
+  ok: boolean;
+  take?: CommunityTake;
+  moderation: ModerationResult;
+  rateLimited?: boolean;
+}> {
+  const actorKey = buildActorKey(params.ip, params.deviceId);
+  const strikes = ipAbuseStrikes.get(actorKey) ?? ipAbuseStrikes.get(params.ip) ?? 0;
   if (strikes >= 3) {
     return {
       ok: false,
@@ -564,8 +751,22 @@ export async function createCommunityTake(params: {
     };
   }
 
-  const moderation = screenTakeBeforePublish({
+  if (!checkTakesRateLimit(actorKey, "create", 10)) {
+    return {
+      ok: false,
+      rateLimited: true,
+      moderation: {
+        allowed: false,
+        status: "rejected",
+        reasons: ["Too many takes submitted recently. Please try again later."],
+        dataChecked: false,
+      },
+    };
+  }
+
+  let moderation = screenTakeBeforePublish({
     text: params.text,
+    authorName: params.authorName,
     computedRatios: params.computedRatios,
     hasPendingDataset: params.hasPendingDataset,
   });
@@ -574,8 +775,45 @@ export async function createCommunityTake(params: {
     return { ok: false, moderation };
   }
 
-  if (moderation.status === "held") {
-    ipAbuseStrikes.set(params.ip, strikes + 1);
+  // WP4b: Multilingual Gemini Flash-Lite safety check when regex screening passed
+  if (moderation.status === "published" && params.geminiApiKey) {
+    const aiCheck = await moderateTakeWithAi({
+      text: params.text,
+      authorName: params.authorName,
+      geminiApiKey: params.geminiApiKey,
+    });
+    if (aiCheck.flagged) {
+      moderation = {
+        allowed: false,
+        status: "held",
+        reasons: [
+          aiCheck.reason || "Flagged by automated multilingual safety screening.",
+        ],
+        dataChecked: false,
+      };
+    }
+  }
+
+  const flaggedForAbuse = moderation.status === "held";
+  if (flaggedForAbuse) {
+    ipAbuseStrikes.set(actorKey, strikes + 1);
+  }
+
+  // WP4b: HOLD_FIRST_TAKE_FOR_REVIEW — hold a new device's first take until trusted by admin
+  let finalStatus: TakeStatus = moderation.status;
+  let holdReason: string | undefined = moderation.reasons[0];
+  if (
+    finalStatus === "published" &&
+    isHoldFirstTakeEnabled(params.holdFirstTake) &&
+    !trustedTakeActors.has(actorKey)
+  ) {
+    finalStatus = "held";
+    holdReason = "First take from this device — held for quick review before publishing.";
+    moderation = {
+      ...moderation,
+      status: "held",
+      reasons: [holdReason],
+    };
   }
 
   const take: CommunityTake = {
@@ -588,12 +826,13 @@ export async function createCommunityTake(params: {
     stance: params.stance ?? "neutral",
     dataChecked: moderation.dataChecked,
     likes: 0,
-    status: moderation.status,
-    holdReason: moderation.reasons[0],
+    status: finalStatus,
+    holdReason,
     createdAt: new Date().toISOString(),
   };
 
   memoryTakes.unshift(take);
+  takeActorOwner.set(take.id, actorKey);
 
   if (hasSupabase(params.supabase)) {
     try {
@@ -624,9 +863,27 @@ export async function createCommunityTake(params: {
 
 export async function likeCommunityTake(
   supabase: SupabaseConfig,
-  takeId: string
-): Promise<{ ok: boolean; likes?: number }> {
+  takeId: string,
+  actorKey?: string
+): Promise<{
+  ok: boolean;
+  likes?: number;
+  deduplicated?: boolean;
+  rateLimited?: boolean;
+}> {
   const mem = memoryTakes.find((t) => t.id === takeId && t.status === "published");
+
+  if (actorKey) {
+    const dedupeKey = `${actorKey}|${takeId}`;
+    if (likedTakeActors.has(dedupeKey)) {
+      return { ok: true, likes: mem?.likes, deduplicated: true };
+    }
+    if (!checkTakesRateLimit(actorKey, "like", 60)) {
+      return { ok: false, rateLimited: true };
+    }
+    likedTakeActors.add(dedupeKey);
+  }
+
   if (mem) mem.likes += 1;
 
   if (hasSupabase(supabase) && takeId) {
@@ -660,33 +917,67 @@ export async function likeCommunityTake(
 export async function reportCommunityTake(
   supabase: SupabaseConfig,
   takeId: string,
-  reason?: string
-): Promise<{ ok: boolean }> {
+  reason?: string,
+  actorKey?: string
+): Promise<{
+  ok: boolean;
+  held?: boolean;
+  reportCount?: number;
+  alreadyReported?: boolean;
+  rateLimited?: boolean;
+}> {
   const cleanReason =
     reason?.trim().slice(0, 120) || "Reported by community member";
+  const reporter = actorKey || `anon_${Date.now()}_${Math.random()}`;
+
+  const reporters = takeReporters.get(takeId) ?? new Set<string>();
+  if (actorKey && reporters.has(reporter)) {
+    const alreadyHeld = reporters.size >= REPORT_HOLD_THRESHOLD;
+    return {
+      ok: true,
+      held: alreadyHeld,
+      reportCount: reporters.size,
+      alreadyReported: true,
+    };
+  }
+  if (actorKey && !checkTakesRateLimit(actorKey, "report", 15)) {
+    return { ok: false, rateLimited: true };
+  }
+
+  reporters.add(reporter);
+  takeReporters.set(takeId, reporters);
+  const reportCount = reporters.size;
+  const shouldHold = reportCount >= REPORT_HOLD_THRESHOLD;
+
   const mem = memoryTakes.find((t) => t.id === takeId);
+  const queueNote = shouldHold
+    ? `Held after ${reportCount} reports: ${cleanReason}`
+    : `Reported (${reportCount}/${REPORT_HOLD_THRESHOLD}) — queued for admin review: ${cleanReason}`;
+
   if (mem) {
-    mem.status = "held";
-    mem.holdReason = cleanReason;
+    if (shouldHold) mem.status = "held";
+    mem.holdReason = queueNote;
   }
 
   if (hasSupabase(supabase) && takeId) {
     try {
+      const patchPayload: Record<string, unknown> = { hold_reason: queueNote };
+      if (shouldHold) patchPayload.status = "held";
       const res = await fetch(
         `${supabase.url.replace(/\/+$/, "")}/rest/v1/takes?id=eq.${encodeURIComponent(takeId)}`,
         {
           method: "PATCH",
           headers: sbHeaders(supabase),
-          body: JSON.stringify({ status: "held", hold_reason: cleanReason }),
+          body: JSON.stringify(patchPayload),
         }
       );
-      if (res.ok) return { ok: true };
+      if (res.ok) return { ok: true, held: shouldHold, reportCount };
     } catch {
       // Fall through
     }
   }
 
-  return { ok: Boolean(mem) };
+  return { ok: Boolean(mem), held: shouldHold, reportCount };
 }
 
 export async function moderateCommunityTake(
@@ -695,16 +986,28 @@ export async function moderateCommunityTake(
   status: TakeStatus
 ): Promise<{ ok: boolean }> {
   const mem = memoryTakes.find((t) => t.id === takeId);
-  if (mem) mem.status = status;
+  if (mem) {
+    mem.status = status;
+    if (status === "published") {
+      mem.holdReason = undefined;
+      takeReporters.delete(takeId);
+    }
+  }
+  if (status === "published") {
+    const owner = takeActorOwner.get(takeId);
+    if (owner) trustedTakeActors.add(owner);
+  }
 
   if (hasSupabase(supabase) && takeId) {
     try {
+      const patch: Record<string, unknown> = { status };
+      if (status === "published") patch.hold_reason = null;
       const res = await fetch(
         `${supabase.url.replace(/\/+$/, "")}/rest/v1/takes?id=eq.${encodeURIComponent(takeId)}`,
         {
           method: "PATCH",
           headers: sbHeaders(supabase),
-          body: JSON.stringify({ status }),
+          body: JSON.stringify(patch),
         }
       );
       if (res.ok) return { ok: true };
@@ -723,7 +1026,20 @@ export async function createImprovementSuggestion(params: {
   suggestion: string;
   sourceUrl?: string;
   contributorName: string;
-}): Promise<{ ok: boolean; error?: string; item?: CardImprovementSuggestion }> {
+  actorKey?: string;
+}): Promise<{
+  ok: boolean;
+  error?: string;
+  item?: CardImprovementSuggestion;
+  rateLimited?: boolean;
+}> {
+  if (params.actorKey && !checkTakesRateLimit(params.actorKey, "improve", 10)) {
+    return {
+      ok: false,
+      rateLimited: true,
+      error: "Too many improvement suggestions recently. Please try again later.",
+    };
+  }
   const check = validateImprovementSubmission(params);
   if (!check.ok) return { ok: false, error: check.error };
 

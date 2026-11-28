@@ -14,13 +14,16 @@ export type ClientCardMetricEvent =
   | "link_open"
   | "game_played";
 
-export interface RankedItem {
+export interface PublicRankedItem {
   id: string;
   rank: number;
-  editorialRank: number;
   pinned: boolean;
-  hidden: boolean;
   isNewcomerSlot: boolean;
+}
+
+export interface RankedItem extends PublicRankedItem {
+  editorialRank: number;
+  hidden: boolean;
   impressions14d: number;
   view5s14d: number;
   avgDwellSeconds: number;
@@ -154,11 +157,11 @@ export function sendCardMetric(params: {
  */
 export async function fetchEntityRankings(
   type: "card" | "dataset"
-): Promise<RankedItem[]> {
+): Promise<PublicRankedItem[]> {
   try {
     const res = await fetch(`/api/rankings?type=${type}`);
     if (!res.ok) return [];
-    const data = (await res.json()) as { rankings?: RankedItem[] };
+    const data = (await res.json()) as { rankings?: PublicRankedItem[] };
     return Array.isArray(data.rankings) ? data.rankings : [];
   } catch {
     return [];
