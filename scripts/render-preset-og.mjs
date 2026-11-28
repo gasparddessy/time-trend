@@ -8,20 +8,61 @@ fs.mkdirSync(OUT_DIR, { recursive: true });
 
 const PRESETS = [
   {
+    id: "speed",
+    hookLine1: "For almost all of history we moved at walking pace.",
+    hookLine2: "Today, 8,000× faster.",
+    sub: "From 5 km/h walking to Apollo 10's 39,897 km/h return speed.",
+    curves: [
+      {
+        label: "Max Human Speed ×8,000",
+        color: "#A78BFA",
+        d: "M 60 232 L 260 218 L 470 198 L 620 194 L 720 156 L 835 56 L 910 38 L 1030 38",
+        badgeX: 785,
+        badgeY: 54,
+      },
+    ],
+    xLabels: ["2M ya", "40k ya", "5.5k ya", "1825", "1969", "Present"],
+    highlightLabel: "1969",
+  },
+  {
+    id: "livestock_people",
+    hookLine1: "There are now 4 farm animals",
+    hookLine2: "for every human on Earth.",
+    sub: "36 billion domesticated farm animals vs. 8.2 billion people today.",
+    curves: [
+      {
+        label: "Farm Animals (36B)",
+        color: "#2DD4BF",
+        d: "M 60 232 L 240 182 L 450 132 L 660 100 L 820 72 L 1030 34",
+        badgeX: 795,
+        badgeY: 48,
+      },
+      {
+        label: "Global Population (8.2B)",
+        color: "#34D399",
+        d: "M 60 198 L 240 176 L 450 152 L 660 128 L 820 112 L 1030 88",
+        badgeX: 795,
+        badgeY: 112,
+      },
+    ],
+    xLabels: ["10k ya", "3k ya", "1800", "1900", "1961", "Present"],
+    highlightLabel: "1961",
+  },
+  {
     id: "weapons",
     hookLine1: "Weapons got 25× stronger in 2 million years.",
     hookLine2: "Then 3,000× in one summer.",
     sub: "1945: from the biggest conventional bomb to the atomic bomb in five months.",
     curves: [
       {
-        label: "Weapon Power (+15.3 OoM)",
+        label: "Weapon Power ×10¹⁵",
         color: "#38BDF8",
         d: "M 60 232 L 210 228 L 400 222 L 560 208 L 638 198 L 664 96 L 690 36 L 1030 34",
         badgeX: 810,
         badgeY: 48,
       },
       {
-        label: "Population (8.2B · +4.9)",
+        label: "Global Population ×82k",
         color: "#34D399",
         d: "M 60 228 L 195 220 L 375 208 L 520 190 L 620 176 L 680 170 L 1030 156",
         badgeX: 810,
@@ -29,45 +70,64 @@ const PRESETS = [
       },
     ],
     xLabels: ["2M ya", "100k ya", "10k ya", "1k ya", "1945", "Present"],
+    highlightLabel: "1945",
   },
   {
-    id: "information",
-    hookLine1: "Population grew. Knowledge exploded.",
-    hookLine2: "",
-    sub: "Stored information grew 21 orders of magnitude, far outpacing people.",
+    id: "reach",
+    hookLine1: "From a 2-metre throw",
+    hookLine2: "to 25 billion km away.",
+    sub: "From surface vantage points to Voyager 1 in interstellar space.",
     curves: [
       {
-        label: "Stored Information (+21.3 OoM)",
-        color: "#818CF8",
-        d: "M 60 234 L 220 205 L 430 164 L 620 120 L 760 72 L 900 46 L 1030 28",
-        badgeX: 775,
-        badgeY: 50,
-      },
-      {
-        label: "Population (+4.9 OoM)",
-        color: "#34D399",
-        d: "M 60 232 L 220 222 L 430 206 L 620 190 L 760 182 L 900 176 L 1030 170",
-        badgeX: 825,
-        badgeY: 184,
+        label: "Farthest Object ×10¹³",
+        color: "#22D3EE",
+        d: "M 60 232 L 320 218 L 560 196 L 690 158 L 775 94 L 885 52 L 1030 32",
+        badgeX: 795,
+        badgeY: 48,
       },
     ],
-    xLabels: ["10k ya", "3k ya", "1k ya", "1455", "1986", "Present"],
+    xLabels: ["2M ya", "4.5k ya", "1783", "1944", "1974", "Present"],
+    highlightLabel: "1974",
+  },
+  {
+    id: "energy",
+    hookLine1: "Your hour of work buys",
+    hookLine2: "80 million× more light.",
+    sub: "Artificial light became 80 million× cheaper per hour of labour since 40,000 years ago.",
+    curves: [
+      {
+        label: "Light per Labor Hour ×80M",
+        color: "#FACC15",
+        d: "M 60 232 L 260 224 L 460 198 L 620 156 L 740 108 L 880 62 L 1030 32",
+        badgeX: 775,
+        badgeY: 46,
+      },
+      {
+        label: "Primary Power ×2M",
+        color: "#FBBF24",
+        d: "M 60 234 L 260 218 L 460 196 L 620 176 L 740 162 L 880 142 L 1030 130",
+        badgeX: 775,
+        badgeY: 148,
+      },
+    ],
+    xLabels: ["2M ya", "40k ya", "10k ya", "1800", "1950", "Present"],
+    highlightLabel: "1950",
   },
   {
     id: "great_acceleration",
-    hookLine1: "Almost everything on this chart happened",
-    hookLine2: "in the last 0.01% of human history.",
+    hookLine1: "Almost everything here happened",
+    hookLine2: "in the last 0.01% of history.",
     sub: "Since 1800, world GDP grew 145× while livestock reached 36 billion.",
     curves: [
       {
-        label: "Global GDP (+5.2 OoM)",
+        label: "Global GDP ×145",
         color: "#FB7185",
         d: "M 60 218 L 240 196 L 480 162 L 690 112 L 880 62 L 1030 34",
         badgeX: 820,
         badgeY: 48,
       },
       {
-        label: "Livestock (36B · +6.6)",
+        label: "Livestock (36B)",
         color: "#2DD4BF",
         d: "M 60 224 L 240 208 L 480 182 L 690 142 L 880 104 L 1030 78",
         badgeX: 820,
@@ -82,29 +142,31 @@ const PRESETS = [
       },
     ],
     xLabels: ["1800", "1850", "1900", "1950", "2000", "Present"],
+    highlightLabel: "1950",
   },
   {
-    id: "energy",
-    hookLine1: "From campfires to LEDs, your hour of work",
-    hookLine2: "buys 80 million× more light.",
-    sub: "Artificial light became 80 million× cheaper per hour of labour since 40,000 years ago.",
+    id: "information",
+    hookLine1: "Population grew. Knowledge exploded.",
+    hookLine2: "",
+    sub: "Stored information grew 21 orders of magnitude, far outpacing people.",
     curves: [
       {
-        label: "Light per Labor Hour (+7.9)",
-        color: "#FACC15",
-        d: "M 60 232 L 260 224 L 460 198 L 620 156 L 740 108 L 880 62 L 1030 32",
-        badgeX: 785,
-        badgeY: 46,
+        label: "Stored Info ×10²¹",
+        color: "#818CF8",
+        d: "M 60 234 L 220 205 L 430 164 L 620 120 L 760 72 L 900 46 L 1030 28",
+        badgeX: 795,
+        badgeY: 50,
       },
       {
-        label: "Global Primary Power (+6.3)",
-        color: "#FBBF24",
-        d: "M 60 234 L 260 218 L 460 196 L 620 176 L 740 162 L 880 142 L 1030 130",
-        badgeX: 785,
-        badgeY: 148,
+        label: "Population ×82k",
+        color: "#34D399",
+        d: "M 60 232 L 220 222 L 430 206 L 620 190 L 760 182 L 900 176 L 1030 170",
+        badgeX: 795,
+        badgeY: 184,
       },
     ],
-    xLabels: ["2M ya", "40k ya", "10k ya", "1800", "1950", "Present"],
+    xLabels: ["10k ya", "3k ya", "1k ya", "1455", "1986", "Present"],
+    highlightLabel: "1986",
   },
 ];
 
@@ -143,12 +205,7 @@ for (const preset of PRESETS) {
     <path d="M13 28C19 28 24 26 27 21C29.5 17 31 13 32 10" stroke="#38BDF8" stroke-width="3" stroke-linecap="round" />
     <circle cx="32" cy="10" r="3.2" fill="#38BDF8" />
     <text x="56" y="21" fill="#F8FAFC" font-family="Inter, -apple-system, sans-serif" font-size="21" font-weight="700">Humanity Curve</text>
-    <text x="56" y="40" fill="#94A3B8" font-family="Inter, -apple-system, sans-serif" font-size="13.5" font-weight="500">by @GaspardBelgium · Fair 1:1 log scale</text>
-  </g>
-
-  <g transform="translate(966, 60)">
-    <rect width="166" height="36" rx="18" fill="#1E293B" stroke="#334155" stroke-width="1.5" />
-    <text x="83" y="23" text-anchor="middle" fill="#38BDF8" font-family="JetBrains Mono, ui-monospace, monospace" font-size="15" font-weight="600">hucurve.com</text>
+    <text x="56" y="40" fill="#94A3B8" font-family="Inter, -apple-system, sans-serif" font-size="13.5" font-weight="500">hucurve.com · by @GaspardBelgium</text>
   </g>
 
   <text x="68" y="152" fill="#F8FAFC" font-family="Inter, -apple-system, sans-serif" font-size="38" font-weight="700" letter-spacing="-0.025em">${esc(preset.hookLine1)}</text>
@@ -179,7 +236,7 @@ for (const preset of PRESETS) {
     ${preset.xLabels
       .map(
         (lbl, i) => `
-      <text x="${xPositions[i]}" y="272" text-anchor="${i === 0 ? "start" : i === 5 ? "end" : "middle"}" fill="${i === 5 ? "#F8FAFC" : lbl === "1945" ? "#FB7185" : "#64748B"}" font-family="JetBrains Mono, ui-monospace, monospace" font-size="13" font-weight="${i === 5 || lbl === "1945" ? "600" : "400"}">${esc(lbl)}</text>`
+      <text x="${xPositions[i]}" y="272" text-anchor="${i === 0 ? "start" : i === 5 ? "end" : "middle"}" fill="${i === 5 ? "#F8FAFC" : lbl === preset.highlightLabel ? "#FB7185" : "#64748B"}" font-family="JetBrains Mono, ui-monospace, monospace" font-size="13" font-weight="${i === 5 || lbl === preset.highlightLabel ? "600" : "400"}">${esc(lbl)}</text>`
       )
       .join("")}
   </g>

@@ -255,7 +255,7 @@ export function buildStoryPostDraft(params: {
     const linkLine = linkInFirstComment
       ? "(Interactive chart link in the first comment 👇)"
       : `Explore the interactive curve: ${shareUrl}`;
-    return `${story.hook}\n\n${story.headline}\n\nWhy this chart is different: normal charts squash 99.99% of human history into a flat line. On a fair log scale, every era gets room.\n\nWhat curve should I plot next?\n\n${linkLine}\nBuilt by Gaspard Dessy (Portcities)`;
+    return `${story.hook}\n\n${story.headline}\n\nWhy this chart is different: normal charts squash 99.99% of human history into a flat line. On a fair log scale, every era gets room.\n\nWhat curve should I plot next?\n\n${linkLine}\nA personal project by Gaspard Dessy, CEO of Portcities`;
   }
 
   // Instagram

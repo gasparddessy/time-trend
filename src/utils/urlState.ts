@@ -219,14 +219,26 @@ export function buildStoryShareUrl(
     includeCustomText?: boolean;
     ogHash?: string;
     includeUtm?: boolean;
+    utmSource?: string;
+    utmMedium?: string;
   } = {}
 ): string {
-  const { platform, includeCustomText = false, ogHash, includeUtm = true } = options;
+  const {
+    platform,
+    includeCustomText = false,
+    ogHash,
+    includeUtm = true,
+    utmSource,
+    utmMedium,
+  } = options;
+
+  const resolvedSource = utmSource ?? platform;
+  const resolvedMedium = utmMedium ?? "social";
 
   if (story.presetId && story.theme === "dark" && story.showCredit) {
     const base = `${APP_PUBLIC_URL}/s/${story.presetId}`;
-    if (!includeUtm || !platform) return base;
-    return `${base}?utm_source=${platform}&utm_medium=social`;
+    if (!includeUtm || !resolvedSource) return base;
+    return `${base}?utm_source=${encodeURIComponent(resolvedSource)}&utm_medium=${encodeURIComponent(resolvedMedium)}`;
   }
 
   const slug = ogHash || story.id || "custom";
@@ -235,9 +247,9 @@ export function buildStoryShareUrl(
     if (story.hook) params.set("h", story.hook.slice(0, 110));
     if (story.headline) params.set("hl", story.headline.slice(0, 140));
   }
-  if (includeUtm && platform) {
-    params.set("utm_source", platform);
-    params.set("utm_medium", "social");
+  if (includeUtm && resolvedSource) {
+    params.set("utm_source", resolvedSource);
+    params.set("utm_medium", resolvedMedium);
   }
   const qs = params.toString();
   return `${APP_PUBLIC_URL}/s/${encodeURIComponent(slug)}${qs ? `?${qs}` : ""}`;

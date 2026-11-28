@@ -98,6 +98,88 @@ function decodeSup(s: string): string {
     .join("");
 }
 
+const ASCII_TO_SUP: Record<string, string> = {
+  "0": "⁰",
+  "1": "¹",
+  "2": "²",
+  "3": "³",
+  "4": "⁴",
+  "5": "⁵",
+  "6": "⁶",
+  "7": "⁷",
+  "8": "⁸",
+  "9": "⁹",
+  "-": "⁻",
+};
+
+function toSuperscript(n: number): string {
+  return String(Math.round(n))
+    .split("")
+    .map((c) => ASCII_TO_SUP[c] ?? c)
+    .join("");
+}
+
+/**
+ * Formats a plain-English growth multiplier without "OoM" jargon for share cards:
+ * e.g. ×145, ×8,000, ×80M, ×10¹⁵.
+ */
+export function formatGrowthMultiplier(startValue: number, endValue: number): string {
+  const safeStart = Math.max(1e-12, startValue);
+  const safeEnd = Math.max(1e-12, endValue);
+  const ratio = safeEnd / safeStart;
+  if (!Number.isFinite(ratio) || ratio <= 0) return "×1";
+  if (ratio < 1) {
+    const inv = 1 / ratio;
+    return `÷${inv >= 100 ? Math.round(inv).toLocaleString("en-US") : inv.toFixed(1).replace(/\.0$/, "")}`;
+  }
+  if (ratio < 10) return `×${ratio.toFixed(1).replace(/\.0$/, "")}`;
+  if (ratio < 1_000) return `×${Math.round(ratio).toLocaleString("en-US")}`;
+  if (ratio < 10_000) {
+    const rounded = Math.round(ratio / 100) * 100;
+    return `×${rounded.toLocaleString("en-US")}`;
+  }
+  if (ratio < 1_000_000) {
+    const k = ratio / 1_000;
+    return `×${k >= 100 ? Math.round(k) : Number(k.toFixed(1))}k`;
+  }
+  if (ratio < 1_000_000_000) {
+    const m = ratio / 1_000_000;
+    return `×${m >= 10 ? Math.round(m) : Number(m.toFixed(1))}M`;
+  }
+  const exp = Math.round(Math.log10(ratio));
+  return `×10${toSuperscript(exp)}`;
+}
+
+/**
+ * Finds the sharpest inflection calendar year across active curves within maxYbp
+ * so the share card X-axis always marks the key historical moment (e.g. "1945", "1969").
+ */
+export function findKeyMomentTick(
+  activeTrends: Trend[],
+  maxYbp: number
+): { label: string; ybp: number } | null {
+  let bestJump = 0;
+  let best: { label: string; ybp: number } | null = null;
+  for (const trend of activeTrends) {
+    const pts = trend.points.filter((pt) => pt.yearsBeforePresent <= maxYbp * 1.001);
+    for (let i = 1; i < pts.length; i++) {
+      const prev = pts[i - 1];
+      const cur = pts[i];
+      const jump = Math.abs(
+        Math.log10(Math.max(1e-12, cur.value) / Math.max(1e-12, prev.value))
+      );
+      if (jump > bestJump) {
+        const yearMatch = cur.timeLabel.match(/\b(1[5-9]\d{2}|20[0-2]\d)\b/);
+        if (yearMatch) {
+          bestJump = jump;
+          best = { label: yearMatch[1], ybp: cur.yearsBeforePresent };
+        }
+      }
+    }
+  }
+  return bestJump >= 0.4 ? best : null;
+}
+
 function drawRoundedRect(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -400,22 +482,6 @@ export function drawStoryCardOnCanvas(
   ctx.font = `700 ${isWide ? 20 : 24}px ${SANS}`;
   ctx.fillText("Humanity Curve", contentX + logoSize + 14, cursorY + logoSize * 0.62);
 
-  // Top-right Domain Pill
-  const domainText = APP_DISPLAY_DOMAIN;
-  ctx.font = `600 ${isWide ? 15 : 18}px ${MONO}`;
-  const domW = ctx.measureText(domainText).width + 30;
-  const domH = isWide ? 32 : 38;
-  const domX = contentX + contentW - domW;
-  drawRoundedRect(ctx, domX, cursorY + (logoSize - domH) / 2, domW, domH, domH / 2);
-  ctx.fillStyle = palette.pillBg;
-  ctx.fill();
-  ctx.strokeStyle = palette.pillBorder;
-  ctx.lineWidth = 1.4;
-  ctx.stroke();
-  ctx.fillStyle = palette.accent;
-  ctx.textAlign = "center";
-  ctx.fillText(domainText, domX + domW / 2, cursorY + logoSize * 0.62);
-
   cursorY += logoSize + (isWide ? 22 : 34);
 
   // 3. Hook + Headline (never truncated! Wraps cleanly and shrinks if needed)
@@ -591,18 +657,17 @@ export function drawStoryCardOnCanvas(
           ctx.stroke();
           ctx.restore();
 
-          // Unit label
+          // Unit label placed cleanly above the top tick so "10^18 J" never collides with "J"
+          const unitY = oy + Math.min(layout.padTop - 18, rail.railTopY - 18);
           ctx.textAlign = "right";
           ctx.fillStyle = rail.color;
           ctx.font = `700 ${axisFontSize - 1}px ${MONO}`;
-          ctx.fillText(
-            rail.shortUnit,
-            ox + rail.axisX - 6,
-            oy + Math.max(layout.padTop - 12, rail.railTopY - 12)
-          );
+          ctx.fillText(rail.shortUnit, ox + rail.axisX - 6, unitY);
 
           let prevLabelY = Infinity;
           for (const tk of rail.ticks) {
+            const tickAbsY = oy + tk.y;
+            if (tickAbsY < unitY + axisFontSize * 1.2) continue;
             if (Math.abs(prevLabelY - tk.y) < axisFontSize * 1.45) continue;
             prevLabelY = tk.y;
 
@@ -647,26 +712,61 @@ export function drawStoryCardOnCanvas(
       ctx.restore();
     }
 
-    // X-Axis ticks (Log scale)
+    // X-Axis ticks (Log scale) — always marks the key historical moment (e.g. 1945, 1969)
     if (logAlpha > 0.01) {
       ctx.save();
       ctx.globalAlpha = logAlpha;
-      let prevXRight = -Infinity;
-      for (let i = 0; i < xTicks.length; i++) {
-        const tk = xTicks[i];
+
+      const keyMoment = findKeyMomentTick(activeTrends, maxYbp);
+      const cardTicks = [...xTicks];
+      if (keyMoment) {
+        const keyTx = xScale(keyMoment.ybp, story.p, layout, maxYbp);
+        const alreadyHas = cardTicks.some(
+          (t) => t.label === keyMoment.label || Math.abs(t.tx - keyTx) < 28
+        );
+        if (!alreadyHas && keyTx > layout.padLeft + 36 && keyTx < layout.width - layout.padRight - 36) {
+          cardTicks.push({
+            label: keyMoment.label,
+            ybp: keyMoment.ybp,
+            tx: keyTx,
+            lx: keyTx,
+            ly: layout.height - layout.padBottom + 18,
+            isHighlight: true,
+            staggered: false,
+          });
+          cardTicks.sort((a, b) => a.tx - b.tx);
+        } else {
+          // Ensure matching/nearby tick highlights the key year explicitly
+          for (const t of cardTicks) {
+            if (Math.abs(t.tx - keyTx) < 28 && t.label !== "Present") {
+              t.label = keyMoment.label;
+              t.isHighlight = true;
+              break;
+            }
+          }
+        }
+      }
+
+      // Priority pass: anchor ticks (first, key highlight, Present) reserve their horizontal spans first
+      const reservedRanges: Array<[number, number]> = [];
+      const drawTick = (tk: (typeof cardTicks)[number], force: boolean) => {
         const isLast = tk.label === "Present";
-        const isAnchor = i === 0 || isLast || tk.isHighlight;
         ctx.font = `${tk.isHighlight || isLast ? "700" : "500"} ${axisFontSize}px ${MONO}`;
         const halfW = ctx.measureText(tk.label).width / 2;
         const cx = Math.max(
           plotLeft + halfW,
           Math.min(plotRight - halfW, ox + tk.tx)
         );
-        if (!isAnchor && cx - halfW < prevXRight + 14) continue;
-        if (isAnchor && cx - halfW < prevXRight + 8 && !isLast) continue;
+        const leftEdge = cx - halfW - 10;
+        const rightEdge = cx + halfW + 10;
+        const overlaps = reservedRanges.some(
+          ([a, b]) => leftEdge < b && rightEdge > a
+        );
+        if (overlaps && !force) return;
+        reservedRanges.push([leftEdge, rightEdge]);
 
-        ctx.strokeStyle = palette.textMuted;
-        ctx.lineWidth = 1.4;
+        ctx.strokeStyle = tk.isHighlight ? palette.cliffStroke : palette.textMuted;
+        ctx.lineWidth = tk.isHighlight ? 1.8 : 1.4;
         ctx.beginPath();
         ctx.moveTo(ox + tk.tx, plotBottom);
         ctx.lineTo(ox + tk.tx, plotBottom + 7);
@@ -679,8 +779,22 @@ export function drawStoryCardOnCanvas(
             ? palette.textPrimary
             : palette.textMuted;
         ctx.fillText(tk.label, cx, plotBottom + axisFontSize + 12);
-        prevXRight = cx + halfW;
+      };
+
+      // Pass 1: First tick, Present, and highlighted key year
+      for (let i = 0; i < cardTicks.length; i++) {
+        const tk = cardTicks[i];
+        if (i === 0 || tk.label === "Present" || tk.isHighlight) {
+          drawTick(tk, i === 0 || tk.label === "Present");
+        }
       }
+      // Pass 2: Remaining intermediate ticks where space permits
+      for (let i = 0; i < cardTicks.length; i++) {
+        const tk = cardTicks[i];
+        if (i === 0 || tk.label === "Present" || tk.isHighlight) continue;
+        drawTick(tk, false);
+      }
+
       ctx.restore();
     }
 
@@ -777,6 +891,91 @@ export function drawStoryCardOnCanvas(
     }
     ctx.restore();
 
+    // Contrarian proof inset: "On a normal chart:" in upper-left empty corner
+    const drawnCalloutRects: Array<{ x: number; y: number; w: number; h: number }> = [];
+    if (logAlpha > 0.95 && !isOg && plotW >= 380 && plotH >= 220) {
+      const insetW = isWide ? 182 : 226;
+      const insetH = isWide ? 98 : 122;
+      const insetX = plotLeft + 16;
+      const insetY = plotTop + 12;
+
+      // Reserve inset box so milestone callouts never collide with it
+      drawnCalloutRects.push({
+        x: insetX - 6,
+        y: insetY - 6,
+        w: insetW + 12,
+        h: insetH + 12,
+      });
+
+      ctx.save();
+      drawRoundedRect(ctx, insetX, insetY, insetW, insetH, 12);
+      ctx.fillStyle = isLight
+        ? "rgba(248, 250, 252, 0.95)"
+        : "rgba(7, 12, 24, 0.92)";
+      ctx.fill();
+      ctx.strokeStyle = isLight ? "#cbd5e1" : "#334155";
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+
+      ctx.textAlign = "left";
+      ctx.fillStyle = palette.textMuted;
+      ctx.font = `600 ${isWide ? 12 : 14}px ${SANS}`;
+      ctx.fillText("On a normal chart:", insetX + 12, insetY + (isWide ? 20 : 23));
+
+      const ipLeft = insetX + 12;
+      const ipRight = insetX + insetW - 14;
+      const ipTop = insetY + (isWide ? 30 : 34);
+      const ipBottom = insetY + insetH - (isWide ? 16 : 20);
+      const insetLayout: ChartLayout = {
+        width: insetW,
+        height: insetH,
+        padLeft: 12,
+        padRight: 14,
+        padTop: isWide ? 30 : 34,
+        padBottom: isWide ? 16 : 20,
+        railWidth: 0,
+      };
+
+      // Subtle axes inside inset
+      ctx.strokeStyle = isLight ? "#cbd5e1" : "#334155";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(ipLeft, ipTop);
+      ctx.lineTo(ipLeft, ipBottom);
+      ctx.lineTo(ipRight, ipBottom);
+      ctx.stroke();
+
+      // Draw each active curve on true linear X and linear Y strictly clipped inside inset box
+      const insetMaxYbp = Math.max(
+        maxYbp,
+        ...activeTrends.map((t) => t.points[0]?.yearsBeforePresent ?? maxYbp)
+      );
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(ipLeft, ipTop - 2, ipRight - ipLeft + 2, ipBottom - ipTop + 4);
+      ctx.clip();
+      for (const trend of activeTrends) {
+        ctx.strokeStyle = trend.color;
+        ctx.lineWidth = 2;
+        ctx.lineJoin = "round";
+        ctx.beginPath();
+        trend.points.forEach((pt, idx) => {
+          const lx = insetX + xScaleLinear(pt.yearsBeforePresent, insetLayout, insetMaxYbp);
+          const ly = insetY + yScaleLinear(pt.value, trend, insetLayout);
+          if (idx === 0) ctx.moveTo(lx, ly);
+          else ctx.lineTo(lx, ly);
+        });
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      ctx.textAlign = "left";
+      ctx.fillStyle = palette.cliffStroke;
+      ctx.font = `600 ${isWide ? 10 : 11.5}px ${MONO}`;
+      ctx.fillText("99.9% flat", ipLeft + 4, ipBottom - 6);
+      ctx.restore();
+    }
+
     // Direct Milestone Callouts & Endpoint Badges (fade in with log scale)
     if (logAlpha > 0.01) {
     ctx.save();
@@ -785,22 +984,27 @@ export function drawStoryCardOnCanvas(
       0,
       spec.maxCallouts
     );
-    const drawnCalloutRects: Array<{ x: number; y: number; w: number; h: number }> = [];
     for (const c of callouts) {
       ctx.font = `600 ${calloutFontSize}px ${SANS}`;
       const textW = ctx.measureText(c.label).width;
-      const pillW = Math.round(textW + 24);
-      const pillH = Math.round(calloutFontSize * 1.7);
+      const dotReserve = 16;
+      const pillW = Math.round(textW + 24 + dotReserve);
+      const pillH = Math.round(calloutFontSize * 1.72);
       const px = ox + c.px;
       const py = oy + c.py;
 
       const candidateOffsets: Array<[number, number]> = [
-        [-pillW - 14, -pillH / 2],
-        [14, -pillH / 2],
-        [-pillW / 2, -pillH - 14],
-        [14, 12],
-        [-pillW - 14, 12],
+        [-pillW / 2, -pillH - 18],
+        [-pillW - 16, -pillH / 2],
+        [16, -pillH / 2],
+        [-pillW / 2, 16],
+        [16, 14],
+        [-pillW - 16, 14],
       ];
+
+      // Pick the non-colliding placement that stays farthest from OTHER curves
+      let bestBox: { x: number; y: number } | null = null;
+      let bestClearance = -Infinity;
 
       for (const [dx, dy] of candidateOffsets) {
         const bx = Math.max(plotLeft + 6, Math.min(plotRight - pillW - 6, px + dx));
@@ -818,6 +1022,26 @@ export function drawStoryCardOnCanvas(
         );
         if (collides) continue;
 
+        // Compute minimum distance from pill center to points of OTHER trends so e.g. Agriculture never sits on Weapons
+        const cx = bx + pillW / 2;
+        const cy = by + pillH / 2;
+        let minOtherDist = 999;
+        for (const sp of seriesPaths) {
+          if (sp.trend.id === c.trendId) continue;
+          for (const opt of sp.pts) {
+            const d = Math.hypot(ox + opt.x - cx, oy + opt.y - cy);
+            if (d < minOtherDist) minOtherDist = d;
+          }
+        }
+
+        if (minOtherDist > bestClearance) {
+          bestClearance = minOtherDist;
+          bestBox = { x: bx, y: by };
+        }
+      }
+
+      if (bestBox) {
+        const { x: bx, y: by } = bestBox;
         drawnCalloutRects.push({ x: bx, y: by, w: pillW, h: pillH });
 
         const ax = Math.max(bx + 6, Math.min(bx + pillW - 6, px));
@@ -825,9 +1049,9 @@ export function drawStoryCardOnCanvas(
 
         ctx.save();
         ctx.strokeStyle = c.color;
-        ctx.lineWidth = 1.6;
+        ctx.lineWidth = 2;
         ctx.setLineDash([4, 3]);
-        ctx.globalAlpha = 0.7;
+        ctx.globalAlpha = 0.85 * logAlpha;
         ctx.beginPath();
         ctx.moveTo(px, py);
         ctx.lineTo(ax, ay);
@@ -838,14 +1062,19 @@ export function drawStoryCardOnCanvas(
         ctx.fillStyle = palette.calloutBg;
         ctx.fill();
         ctx.strokeStyle = c.color;
-        ctx.lineWidth = 1.4;
+        ctx.lineWidth = 2;
         ctx.stroke();
 
-        ctx.textAlign = "center";
+        // Series-colored anchor dot inside pill so ownership is unmistakable
+        ctx.fillStyle = c.color;
+        ctx.beginPath();
+        ctx.arc(bx + 13, by + pillH / 2, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.textAlign = "left";
         ctx.fillStyle = palette.textPrimary;
         ctx.font = `600 ${calloutFontSize}px ${SANS}`;
-        ctx.fillText(c.label, bx + pillW / 2, by + pillH * 0.67);
-        break;
+        ctx.fillText(c.label, bx + 24, by + pillH * 0.67);
       }
     }
 
@@ -883,10 +1112,18 @@ export function drawStoryCardOnCanvas(
       ctx.lineWidth = 1.8;
       ctx.stroke();
 
+      const badgeLabel =
+        story.yMode === "relative"
+          ? formatGrowthMultiplier(
+              badge.trend.points[0].value,
+              badge.trend.points[badge.trend.points.length - 1].value
+            )
+          : badge.text;
+
       ctx.fillStyle = badge.color;
       drawPowerText(
         ctx,
-        badge.text,
+        badgeLabel,
         badgeX + 12,
         by + badgeFontSize * 0.34,
         "left",
@@ -927,22 +1164,25 @@ export function drawStoryCardOnCanvas(
     ctx.lineTo(contentX + contentW, footerTop);
     ctx.stroke();
 
-    // Legend row (wraps cleanly onto 2 lines on Portrait / Story / Square when 3+ curves are active)
+    // Legend row without "OoM" jargon (e.g. "Weapon Power ×10¹⁵", wraps cleanly onto 2 lines)
     let lx = contentX;
     let ly = footerTop + (isWide ? 36 : 38);
     const legSize = isWide ? 15 : 19;
     const legRowH = isStory916 ? 28 : 25;
     let legRows = 1;
-    ctx.font = `600 ${legSize}px ${SANS}`;
     for (const t of activeTrends.slice(0, 4)) {
       const first = Math.max(1e-12, t.points[0].value);
       const last = Math.max(1e-12, t.points[t.points.length - 1].value);
-      const oom = Math.log10(last / first);
+      const mult = formatGrowthMultiplier(first, last);
       const shortName = t.name.length > 26 ? `${t.name.slice(0, 25)}…` : t.name;
-      const txt = `${shortName} (+${Math.abs(oom).toFixed(1)} OoM)`;
-      const tw = ctx.measureText(txt).width;
-      if (isWide && lx + tw + 26 > contentX + contentW - 310) break;
-      if (!isWide && lx + tw + 26 > contentX + contentW && lx > contentX) {
+      ctx.font = `600 ${legSize}px ${SANS}`;
+      const nameW = ctx.measureText(`${shortName} `).width;
+      ctx.font = `700 ${legSize}px ${MONO}`;
+      const multW = ctx.measureText(mult).width + 6;
+      const totalW = nameW + multW;
+
+      if (isWide && lx + totalW + 26 > contentX + contentW - 310) break;
+      if (!isWide && lx + totalW + 26 > contentX + contentW && lx > contentX) {
         if (legRows >= 2) break;
         lx = contentX;
         ly += legRowH;
@@ -956,8 +1196,21 @@ export function drawStoryCardOnCanvas(
 
       ctx.textAlign = "left";
       ctx.fillStyle = palette.textSecondary;
-      ctx.fillText(txt, lx + 19, ly);
-      lx += tw + 34;
+      ctx.font = `600 ${legSize}px ${SANS}`;
+      ctx.fillText(`${shortName} `, lx + 19, ly);
+
+      ctx.fillStyle = t.color;
+      drawPowerText(
+        ctx,
+        mult,
+        lx + 19 + nameW,
+        ly,
+        "left",
+        legSize,
+        "700",
+        MONO
+      );
+      lx += totalW + 34;
     }
 
     // Credit line (X & Threads -> @GaspardBelgium; elsewhere -> Gaspard Dessy; never Portcities on card)

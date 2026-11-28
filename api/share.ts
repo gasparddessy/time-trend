@@ -1,35 +1,79 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { recordComboEvent } from "../server/comboStats.js";
 import { incrementStoryShareCount } from "../server/supabaseStories.js";
 
 const PUBLIC_ORIGIN = "https://www.hucurve.com";
 
 const PRESET_OG_META: Record<
   string,
-  { hook: string; headline: string; image: string }
+  {
+    hook: string;
+    headline: string;
+    image: string;
+    trendIds: string[];
+    timeWindow: string;
+    yMode: string;
+  }
 > = {
+  speed: {
+    hook: "For almost all of history we moved at walking pace. Today, 8,000× faster.",
+    headline: "From 5 km/h walking to Apollo 10's 39,897 km/h return speed.",
+    image: `${PUBLIC_ORIGIN}/og/speed.png`,
+    trendIds: ["travel_speed"],
+    timeWindow: "full",
+    yMode: "multi",
+  },
+  livestock_people: {
+    hook: "There are now 4 farm animals for every human on Earth.",
+    headline: "36 billion domesticated farm animals vs. 8.2 billion people today.",
+    image: `${PUBLIC_ORIGIN}/og/livestock_people.png`,
+    trendIds: ["livestock_population", "global_population"],
+    timeWindow: "holocene",
+    yMode: "multi",
+  },
   weapons: {
     hook: "Weapons got 25× stronger in 2 million years. Then 3,000× in one summer.",
     headline:
       "1945: from the biggest conventional bomb to the atomic bomb in five months.",
     image: `${PUBLIC_ORIGIN}/og/weapons.png`,
+    trendIds: ["weapon_power", "global_population"],
+    timeWindow: "full",
+    yMode: "multi",
+  },
+  reach: {
+    hook: "From a 2-metre throw to 25 billion km away.",
+    headline: "From surface vantage points to Voyager 1 in interstellar space.",
+    image: `${PUBLIC_ORIGIN}/og/reach.png`,
+    trendIds: ["farthest_reach"],
+    timeWindow: "full",
+    yMode: "multi",
+  },
+  energy: {
+    hook: "Your hour of work buys 80 million× more light.",
+    headline:
+      "Artificial light became 80 million× cheaper per hour of labour since 40,000 years ago.",
+    image: `${PUBLIC_ORIGIN}/og/energy.png`,
+    trendIds: ["global_energy", "artificial_light"],
+    timeWindow: "full",
+    yMode: "multi",
+  },
+  great_acceleration: {
+    hook: "Almost everything here happened in the last 0.01% of history.",
+    headline:
+      "Since 1800, world GDP grew 145× while livestock reached 36 billion.",
+    image: `${PUBLIC_ORIGIN}/og/great_acceleration.png`,
+    trendIds: ["global_gdp", "livestock_population", "global_energy"],
+    timeWindow: "modern",
+    yMode: "relative",
   },
   information: {
     hook: "Population grew. Knowledge exploded.",
     headline:
       "Stored information grew 21 orders of magnitude, far outpacing people.",
     image: `${PUBLIC_ORIGIN}/og/information.png`,
-  },
-  great_acceleration: {
-    hook: "Almost everything on this chart happened in the last 0.01% of human history.",
-    headline:
-      "Since 1800, world GDP grew 145× while livestock reached 36 billion.",
-    image: `${PUBLIC_ORIGIN}/og/great_acceleration.png`,
-  },
-  energy: {
-    hook: "From campfires to LEDs, your hour of work buys 80 million× more light.",
-    headline:
-      "Artificial light became 80 million× cheaper per hour of labour since 40,000 years ago.",
-    image: `${PUBLIC_ORIGIN}/og/energy.png`,
+    trendIds: ["stored_information", "global_population"],
+    timeWindow: "holocene",
+    yMode: "relative",
   },
 };
 
@@ -147,17 +191,37 @@ export default async function handler(
 </html>`;
 
   if (slug) {
-    // Non-blocking best-effort share counter for gallery ranking
-    void incrementStoryShareCount(
-      {
-        url: process.env.SUPABASE_PROJECT_URL || process.env.SUPABASE_URL || "",
-        apiKey:
-          process.env.SUPABASE_PROJECT_API_KEY ||
-          process.env.SUPABASE_SERVICE_ROLE_KEY ||
-          "",
-      },
-      slug
-    );
+    const supabaseCfg = {
+      url: process.env.SUPABASE_PROJECT_URL || process.env.SUPABASE_URL || "",
+      apiKey:
+        process.env.SUPABASE_PROJECT_API_KEY ||
+        process.env.SUPABASE_SERVICE_ROLE_KEY ||
+        "",
+    };
+    const fwd = req.headers["x-forwarded-for"];
+    const ip =
+      typeof fwd === "string" && fwd.trim()
+        ? fwd.split(",")[0].trim()
+        : req.socket?.remoteAddress || "unknown";
+
+    // Non-blocking best-effort share & link_open counters
+    void incrementStoryShareCount(supabaseCfg, slug);
+    const linkTrendIds = preset
+      ? preset.trendIds
+      : (url.searchParams.get("t") || "")
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean);
+    if (linkTrendIds.length > 0) {
+      void recordComboEvent(supabaseCfg, {
+        trendIds: linkTrendIds,
+        timeWindow: preset?.timeWindow || url.searchParams.get("w") || "full",
+        yMode: preset?.yMode || url.searchParams.get("m") || "multi",
+        event: "link_open",
+        storyId: slug,
+        ip,
+      });
+    }
   }
 
   res.statusCode = 200;

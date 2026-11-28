@@ -118,7 +118,7 @@ Each URL serves its own tailored `1200×630` OpenGraph / X Summary Large Image c
 > • Ask AI to research and plot new historical trends on demand  
 > • Export feed-ready 4:5 cards, 9:16 reveal videos, or responsive embeds for newsletters & slides
 >
-> Built by Gaspard Dessy (Portcities).
+> A personal project by Gaspard Dessy, CEO of Portcities.
 >
 > Link to explore the interactive curves in the first comment 👇
 >

@@ -25,8 +25,27 @@ import {
 import {
   buildPlainHeadline,
   findMatchingStory,
+  getStoryPresetById,
+  OPENING_ROTATION_STORIES,
   STORY_PRESETS,
 } from "../data/stories";
+import {
+  findKeyMomentTick,
+  formatGrowthMultiplier,
+} from "./storyCardRenderer";
+import {
+  buildNativeImageSharePayload,
+  buildNativeLinkSharePayload,
+  classifyShareError,
+  detectInAppBrowser,
+} from "./shareFlow";
+import { resolveOpeningRotationStory } from "./storyRotation";
+import {
+  buildComboKey,
+  checkComboIpDedupeAndRateLimit,
+  computeComboScores,
+  rankCombos,
+} from "../../server/comboStats";
 import {
   computeChartCallouts,
   computeEndpointBadges,
@@ -397,8 +416,17 @@ describe("Formatters, sanitization, export & rate limiting", () => {
     }
   });
 
-  it("validates 4 story presets, plain-language headlines, and linear-to-log before/after projections", () => {
-    expect(STORY_PRESETS).toHaveLength(4);
+  it("validates first-set story presets, plain-language headlines, and linear-to-log before/after projections", () => {
+    // Phase 7 visible first set: Speed, Farm animals, Weapons, Reach, Light, Great Acceleration (Compute hidden pending verification)
+    expect(STORY_PRESETS.map((s) => s.id)).toEqual([
+      "speed",
+      "livestock_people",
+      "weapons",
+      "reach",
+      "energy",
+      "great_acceleration",
+    ]);
+    expect(getStoryPresetById("compute")?.hidden).toBe(true);
     const ids = new Set(BUILTIN_TRENDS.map((t) => t.id));
     for (const story of STORY_PRESETS) {
       for (const tid of story.trendIds) {
@@ -433,7 +461,7 @@ describe("Formatters, sanitization, export & rate limiting", () => {
   });
 
   it("round-trips Story URL state, generates hook-first social posts, and preserves 1:1 spacing with decade offsets", () => {
-    const weapons = STORY_PRESETS[0];
+    const weapons = getStoryPresetById("weapons")!;
     const presetShare = buildStoryShareUrl(weapons, { platform: "x" });
     expect(presetShare).toBe("https://www.hucurve.com/s/weapons?utm_source=x&utm_medium=social");
 
@@ -475,7 +503,7 @@ describe("Formatters, sanitization, export & rate limiting", () => {
       linkInFirstComment: true,
     });
     expect(liDraft).toContain("first comment");
-    expect(liDraft).toContain("Portcities");
+    expect(liDraft).toContain("A personal project by Gaspard Dessy, CEO of Portcities");
 
     // Decade offset shifts curve vertically while keeping exact 1:1 decade height
     const active = BUILTIN_TRENDS.filter((t) => t.active);
@@ -562,11 +590,149 @@ describe("Formatters, sanitization, export & rate limiting", () => {
   });
 
   it("builds valid responsive iframe embed code with embed=1 and canonical hucurve.com origin", () => {
-    const weapons = STORY_PRESETS[0];
+    const weapons = getStoryPresetById("weapons")!;
     const embed = buildStoryEmbedCode(weapons);
     expect(embed).toContain('<iframe src="https://www.hucurve.com/?');
     expect(embed).toContain("s=weapons");
     expect(embed).toContain("embed=1");
     expect(embed).toContain('loading="lazy"');
+  });
+
+  it("handles Phase 7 mobile share payloads, error classification, and in-app browser detection", () => {
+    const weapons = getStoryPresetById("weapons")!;
+    const linkPayload = buildNativeLinkSharePayload(weapons);
+    expect(linkPayload.url).toBe(
+      "https://www.hucurve.com/s/weapons?utm_source=share_link&utm_medium=native"
+    );
+    expect("files" in linkPayload).toBe(false);
+
+    const dummyFile = new File([new Uint8Array([1, 2, 3])], "card.png", {
+      type: "image/png",
+    });
+    const imgPayload = buildNativeImageSharePayload(weapons, dummyFile);
+    expect(imgPayload.files).toHaveLength(1);
+    expect(imgPayload.text).toContain("utm_source=share_image&utm_medium=native");
+    expect("url" in imgPayload).toBe(false);
+
+    expect(classifyShareError({ name: "AbortError" })).toBe("abort");
+    expect(classifyShareError({ name: "NotAllowedError" })).toBe("not_allowed");
+    expect(classifyShareError({ name: "TypeError" })).toBe("unsupported");
+
+    expect(detectInAppBrowser("Mozilla/5.0 Instagram 302.0")).toBe("instagram");
+    expect(detectInAppBrowser("Mozilla/5.0 LinkedInApp")).toBe("linkedin");
+    expect(detectInAppBrowser("Mozilla/5.0 TwitterAndroid")).toBe("x");
+    expect(detectInAppBrowser("Mozilla/5.0 FBAN/FBIOS")).toBe("facebook");
+    expect(detectInAppBrowser("Mozilla/5.0 Safari/604.1")).toBeNull();
+  });
+
+  it("formats card growth multipliers without OoM jargon and detects key moment years", () => {
+    expect(formatGrowthMultiplier(5, 39_897)).toBe("×8,000");
+    expect(formatGrowthMultiplier(1, 80_000_000)).toBe("×80M");
+    expect(formatGrowthMultiplier(100, 2.1e17)).toBe("×10¹⁵");
+    expect(formatGrowthMultiplier(1.1e12, 1.6e14)).toBe("×145");
+
+    const weapons = BUILTIN_TRENDS.filter(
+      (t) => t.id === "weapon_power" || t.id === "global_population"
+    );
+    expect(findKeyMomentTick(weapons, 2_000_000)?.label).toBe("1945");
+  });
+
+  it("computes combination keys, 7-day half-life trending scores, share-rate tie-breakers, and IP dedupe", () => {
+    expect(buildComboKey(["weapon_power", "global_population"], "full", "multi")).toBe(
+      "global_population+weapon_power|full|multi"
+    );
+
+    const now = Date.parse("2026-11-28T00:00:00Z");
+    const sevenDaysAgo = Date.parse("2026-11-21T00:00:00Z");
+
+    const fresh = computeComboScores(
+      {
+        view_count: 10,
+        explore_count: 2,
+        studio_count: 1,
+        share_count: 2,
+        link_open_count: 1,
+        last_seen_at: new Date(now).toISOString(),
+      },
+      now
+    );
+    // 10*1 + 2*2 + 1*3 + 2*8 + 1*5 = 38
+    expect(fresh.topScore).toBe(38);
+    expect(fresh.trendingScore).toBeCloseTo(38, 1);
+
+    const weekOld = computeComboScores(
+      {
+        view_count: 10,
+        explore_count: 2,
+        studio_count: 1,
+        share_count: 2,
+        link_open_count: 1,
+        last_seen_at: new Date(sevenDaysAgo).toISOString(),
+      },
+      now
+    );
+    expect(weekOld.topScore).toBe(38);
+    expect(weekOld.trendingScore).toBeCloseTo(19, 1); // 7-day half-life!
+
+    // Tie-breaker: identical score, higher share rate wins
+    const ranked = rankCombos(
+      [
+        {
+          combo_key: "a|full|multi",
+          trend_ids: ["a"],
+          time_window: "full",
+          y_mode: "multi",
+          story_id: null,
+          view_count: 16,
+          explore_count: 0,
+          studio_count: 0,
+          share_count: 0,
+          link_open_count: 0,
+          first_seen_at: new Date(now).toISOString(),
+          last_seen_at: new Date(now).toISOString(),
+        },
+        {
+          combo_key: "b|full|multi",
+          trend_ids: ["b"],
+          time_window: "full",
+          y_mode: "multi",
+          story_id: null,
+          view_count: 0,
+          explore_count: 0,
+          studio_count: 0,
+          share_count: 2,
+          link_open_count: 0,
+          first_seen_at: new Date(now).toISOString(),
+          last_seen_at: new Date(now).toISOString(),
+        },
+      ],
+      "top",
+      now
+    );
+    expect(ranked[0].combo_key).toBe("b|full|multi");
+
+    // Per-IP per-hour deduplication
+    const firstHit = checkComboIpDedupeAndRateLimit("9.9.9.9", "x|full|multi", "view", now);
+    const secondHit = checkComboIpDedupeAndRateLimit("9.9.9.9", "x|full|multi", "view", now + 1000);
+    expect(firstHit).toEqual({ allowed: true, deduplicated: false });
+    expect(secondHit).toEqual({ allowed: true, deduplicated: true });
+  });
+
+  it("assigns and persists a first-story rotation pick from visible opening stories", () => {
+    const store = new Map<string, string>();
+    const fakeStorage = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        store.set(k, v);
+      },
+    };
+
+    const first = resolveOpeningRotationStory({ storage: fakeStorage, random: () => 0.0 });
+    expect(first.isNewAssignment).toBe(true);
+    expect(OPENING_ROTATION_STORIES.map((s) => s.id)).toContain(first.preset.id);
+
+    const repeat = resolveOpeningRotationStory({ storage: fakeStorage, random: () => 0.99 });
+    expect(repeat.isNewAssignment).toBe(false);
+    expect(repeat.preset.id).toBe(first.preset.id);
   });
 });
