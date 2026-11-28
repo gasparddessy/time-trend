@@ -120,10 +120,11 @@ export async function listTrendsFromDb(
 
   let rows = (data ?? []) as TrendDbRow[];
 
-  // Seed the 4 built-in trends automatically if not yet present
-  const hasBuiltins = rows.some((r) => !r.is_custom);
-  if (!hasBuiltins) {
-    const seedRows = cloneBuiltinTrends().map((t) => trendToRow(t));
+  // Auto-seed any missing curated built-in datasets into Supabase without touching custom rows
+  const existingIds = new Set(rows.map((r) => r.id));
+  const missingBuiltins = cloneBuiltinTrends().filter((b) => !existingIds.has(b.id));
+  if (missingBuiltins.length > 0) {
+    const seedRows = missingBuiltins.map((t) => trendToRow(t));
     const { error: seedError } = await client
       .from("trends")
       .upsert(seedRows, { onConflict: "id" });

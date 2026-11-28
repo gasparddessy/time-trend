@@ -87,9 +87,9 @@ describe("LogScale mathematical specifications", () => {
       layout,
     });
 
-    // In normalized mode all 4 curves end at 100% (identical rawY) -> badges must separate cleanly!
+    // In normalized mode all curves end at 100% (identical rawY) -> badges must separate cleanly!
     const badges = computeEndpointBadges(active, scales.yMapByTrend, layout, "normalized");
-    expect(badges).toHaveLength(4);
+    expect(badges).toHaveLength(active.length);
     for (let i = 1; i < badges.length; i++) {
       expect(badges[i].labelY - badges[i - 1].labelY).toBeGreaterThanOrEqual(21.9);
     }
@@ -197,6 +197,22 @@ describe("Formatters, sanitization, export & rate limiting", () => {
     expect(findSimilarTrend({ name: "Weapon Lethal Range", unit: "Meters" }, [BUILTIN_TRENDS[0]])).toBeNull();
     expect(findSimilarTrend({ name: "Battery Energy Density", unit: "Wh/kg" }, library)).toBeNull();
     expect(findSimilarTrend({ name: "Tallest Human Structure", unit: "Meters" }, library)).toBeNull();
+  });
+
+  it("validates all curated built-in datasets have strictly positive values sorted oldest to newest", () => {
+    expect(BUILTIN_TRENDS.length).toBeGreaterThanOrEqual(10);
+    for (const trend of BUILTIN_TRENDS) {
+      expect(trend.points.length).toBeGreaterThanOrEqual(7);
+      for (let i = 0; i < trend.points.length; i++) {
+        expect(trend.points[i].value).toBeGreaterThan(0);
+        expect(trend.points[i].yearsBeforePresent).toBeGreaterThanOrEqual(1);
+        if (i > 0) {
+          expect(trend.points[i - 1].yearsBeforePresent).toBeGreaterThan(
+            trend.points[i].yearsBeforePresent
+          );
+        }
+      }
+    }
   });
 
   it("enforces sliding-window rate limits per key", () => {
