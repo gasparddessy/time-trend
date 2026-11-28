@@ -40,6 +40,7 @@ export const ALL_STORY_PRESETS: readonly StoryPreset[] = [
     label: "Weapons vs. People",
     shortLabel: "Weapons",
     trendIds: ["weapon_power", "global_population"],
+    accentTrendId: "weapon_power",
     pinnedTrendIds: ["weapon_power", "global_population"],
     yOffsets: {},
     timeWindow: "full",
@@ -63,6 +64,7 @@ export const ALL_STORY_PRESETS: readonly StoryPreset[] = [
     label: "Information Explosion",
     shortLabel: "Information",
     trendIds: ["stored_information", "global_population"],
+    accentTrendId: "stored_information",
     pinnedTrendIds: ["stored_information", "global_population"],
     yOffsets: {},
     timeWindow: "holocene",
@@ -86,6 +88,7 @@ export const ALL_STORY_PRESETS: readonly StoryPreset[] = [
     label: "Human Reach",
     shortLabel: "Reach",
     trendIds: ["farthest_reach"],
+    accentTrendId: "farthest_reach",
     pinnedTrendIds: ["farthest_reach"],
     yOffsets: {},
     timeWindow: "full",
@@ -107,8 +110,9 @@ export const ALL_STORY_PRESETS: readonly StoryPreset[] = [
     inOpeningRotation: true,
     label: "Light",
     shortLabel: "Light",
-    trendIds: ["global_energy", "artificial_light"],
-    pinnedTrendIds: ["global_energy", "artificial_light"],
+    trendIds: ["artificial_light", "global_energy"],
+    accentTrendId: "artificial_light",
+    pinnedTrendIds: ["artificial_light", "global_energy"],
     yOffsets: {},
     timeWindow: "full",
     yMode: "multi",
@@ -131,6 +135,7 @@ export const ALL_STORY_PRESETS: readonly StoryPreset[] = [
     label: "The Great Acceleration",
     shortLabel: "Great Acceleration",
     trendIds: ["global_gdp", "livestock_population", "global_energy"],
+    accentTrendId: "global_gdp",
     pinnedTrendIds: ["global_gdp", "livestock_population"],
     yOffsets: {},
     timeWindow: "modern",
@@ -153,6 +158,7 @@ export const ALL_STORY_PRESETS: readonly StoryPreset[] = [
     label: "Farm animals vs people",
     shortLabel: "Farm animals",
     trendIds: ["livestock_population", "global_population"],
+    accentTrendId: "livestock_population",
     pinnedTrendIds: ["livestock_population", "global_population"],
     yOffsets: {},
     timeWindow: "holocene",
@@ -175,6 +181,7 @@ export const ALL_STORY_PRESETS: readonly StoryPreset[] = [
     label: "Max Human Speed",
     shortLabel: "Speed",
     trendIds: ["travel_speed"],
+    accentTrendId: "travel_speed",
     pinnedTrendIds: ["travel_speed"],
     yOffsets: {},
     timeWindow: "full",
@@ -198,6 +205,7 @@ export const ALL_STORY_PRESETS: readonly StoryPreset[] = [
     label: "Compute per Dollar",
     shortLabel: "Compute",
     trendIds: ["compute_per_dollar"],
+    accentTrendId: "compute_per_dollar",
     pinnedTrendIds: ["compute_per_dollar"],
     yOffsets: {},
     timeWindow: "century",
@@ -214,6 +222,27 @@ export const ALL_STORY_PRESETS: readonly StoryPreset[] = [
     source: "human",
   },
 ];
+
+/**
+ * WP3a: Orders active trends so the story's accentTrendId (and story.trendIds order)
+ * is ALWAYS index 0 — guaranteeing the right curve gets burnt-vermilion (#C2410C),
+ * primary Y-axis rail, endpoint badge, key year, and legend first row everywhere.
+ */
+export function orderTrendsForStory(
+  activeTrends: Trend[],
+  story?: Pick<Story, "accentTrendId" | "trendIds"> | null
+): Trend[] {
+  if (!story || activeTrends.length <= 1) return activeTrends;
+  const preferredOrder = [
+    ...(story.accentTrendId ? [story.accentTrendId] : []),
+    ...story.trendIds,
+  ];
+  const rankOf = (id: string) => {
+    const idx = preferredOrder.indexOf(id);
+    return idx >= 0 ? idx : 999;
+  };
+  return [...activeTrends].sort((a, b) => rankOf(a.id) - rankOf(b.id));
+}
 
 /** Visible curated first-set stories (excludes unverified/hidden presets such as Compute) */
 export const STORY_PRESETS: readonly StoryPreset[] = ALL_STORY_PRESETS.filter(

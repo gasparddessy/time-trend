@@ -16,6 +16,8 @@ export interface Story {
   label: string;
   shortLabel: string;
   trendIds: string[];
+  /** Primary story curve that receives burnt-vermilion accent (#C2410C), primary Y-axis & key-year highlight */
+  accentTrendId?: string;
   pinnedTrendIds: string[];
   yOffsets: Record<string, number>;
   timeWindow: TimeWindowId;
