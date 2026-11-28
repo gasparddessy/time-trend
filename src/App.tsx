@@ -113,7 +113,7 @@ export default function App() {
             onClick={() => setSidebarOpen((open) => !open)}
             className="ui-btn inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium bg-slate-900 text-white hover:bg-slate-800 shadow-xs cursor-pointer"
           >
-            <span>{sidebarOpen ? "Hide Explorer" : "Explore & AI"}</span>
+            <span>{sidebarOpen ? "Hide Datasets" : "Datasets"}</span>
           </button>
         </div>
       </header>
