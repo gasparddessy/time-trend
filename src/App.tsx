@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { AiSidebar } from "./components/AiSidebar";
 import { LogChartSVG } from "./components/LogChartSVG";
-import { ScaleControls } from "./components/ScaleControls";
 import { TrendPillBar } from "./components/TrendPillBar";
 import { useGeminiResearcher } from "./hooks/useGeminiResearcher";
 import { useTrendsStore } from "./hooks/useTrendsStore";
@@ -19,15 +18,15 @@ export default function App() {
     onAddAiTrend: store.addAiTrend,
   });
 
-  const handleOpenAddConcept = () => {
+  const handleOpenAddDataset = () => {
     setSidebarOpen(true);
     setAiFocusTrigger((n) => n + 1);
   };
 
   return (
-    <div className="max-w-[1600px] mx-auto px-3 sm:px-5 lg:px-6 py-4 sm:py-5">
+    <div className="max-w-[1600px] mx-auto px-3 sm:px-5 lg:px-6 py-4">
       {/* Global App Header */}
-      <header className="flex flex-wrap items-center justify-between gap-3 mb-4">
+      <header className="flex flex-wrap items-center justify-between gap-3 mb-3.5">
         <div className="flex items-center gap-3">
           <div className="w-9 h-9 rounded-xl bg-slate-900 text-white flex items-center justify-center shadow-sm shrink-0">
             <svg
@@ -55,7 +54,7 @@ export default function App() {
               </span>
             </h1>
             <p className="text-xs sm:text-sm text-slate-500">
-              Compare multi-order-of-magnitude curves across 2 million years of
+              Compare multi-order-of-magnitude datasets across 2 million years of
               non-linear time
             </p>
           </div>
@@ -63,25 +62,27 @@ export default function App() {
 
         {/* Right Header Actions */}
         <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={handleOpenAddConcept}
-            className="ui-btn inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium bg-blue-600 text-white hover:bg-blue-700 shadow-xs cursor-pointer"
-          >
-            <svg
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
+          {!sidebarOpen && (
+            <button
+              type="button"
+              onClick={handleOpenAddDataset}
+              className="ui-btn inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium bg-blue-600 text-white hover:bg-blue-700 shadow-xs cursor-pointer"
             >
-              <path d="M12 3l1.912 5.813a2 2 0 0 0 1.275 1.275L21 12l-5.813 1.912a2 2 0 0 0-1.275 1.275L12 21l-1.912-5.813a2 2 0 0 0-1.275-1.275L3 12l5.813-1.912a2 2 0 0 0 1.275-1.275L12 3z" />
-            </svg>
-            <span>Add Concept (AI)</span>
-          </button>
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M12 3l1.912 5.813a2 2 0 0 0 1.275 1.275L21 12l-5.813 1.912a2 2 0 0 0-1.275 1.275L12 21l-1.912-5.813a2 2 0 0 0-1.275-1.275L3 12l5.813-1.912a2 2 0 0 0 1.275-1.275L12 3z" />
+              </svg>
+              <span>Add Dataset</span>
+            </button>
+          )}
 
           <button
             type="button"
@@ -118,8 +119,8 @@ export default function App() {
 
       {/* Main 2-Column Workspace */}
       <div className="flex flex-col lg:flex-row gap-4 items-start">
-        {/* LEFT COLUMN: Main Chart & Controls Workspace */}
-        <section className="w-full lg:flex-1 min-w-0 flex flex-col gap-4">
+        {/* LEFT COLUMN: Datasets Bar + All-in-One Interactive Chart Card */}
+        <section className="w-full lg:flex-1 min-w-0 flex flex-col gap-3.5">
           <TrendPillBar
             trends={store.trends}
             activeCount={store.activeTrends.length}
@@ -127,6 +128,7 @@ export default function App() {
             pinnedTrendIds={store.pinnedTrendIds}
             dbSource={store.dbSource}
             onToggleTrend={store.toggleTrend}
+            onTogglePinScale={store.togglePinScale}
             onRemoveCustomTrend={store.removeCustomTrend}
           />
 
@@ -134,29 +136,20 @@ export default function App() {
             activeTrends={store.activeTrends}
             allTrends={store.trends}
             yMode={store.yMode}
-            pinnedTrendIds={store.pinnedTrendIds}
-            yRatio={store.yRatio}
-            p={store.p}
-            maxYbp={store.timeWindowOption.maxYbp}
-            windowLabel={store.timeWindowOption.label}
-          />
-
-          <ScaleControls
-            activeTrends={store.activeTrends}
-            yMode={store.yMode}
             onChangeYMode={store.setYMode}
             pinnedTrendIds={store.pinnedTrendIds}
-            onTogglePinScale={store.togglePinScale}
             yRatio={store.yRatio}
             onChangeYRatio={store.setYRatio}
             p={store.p}
             onChangeP={store.setP}
             timeWindow={store.timeWindow}
             onChangeTimeWindow={store.setTimeWindow}
+            maxYbp={store.timeWindowOption.maxYbp}
+            windowLabel={store.timeWindowOption.label}
           />
         </section>
 
-        {/* RIGHT COLUMN: Collapsible Gemini AI Concept Researcher Sidebar */}
+        {/* RIGHT COLUMN: Collapsible Gemini AI Dataset Researcher Sidebar */}
         {sidebarOpen && (
           <AiSidebar
             messages={ai.messages}

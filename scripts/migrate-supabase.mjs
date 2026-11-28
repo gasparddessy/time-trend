@@ -35,6 +35,19 @@ if (!explicitDbUrl && (!projectRef || !dbPassword)) {
 
 const sql = fs.readFileSync(path.resolve("supabase/schema.sql"), "utf8");
 
+const POOLER_REGIONS = [
+  "ap-southeast-1",
+  "us-east-1",
+  "eu-west-1",
+  "eu-central-1",
+  "us-west-1",
+  "us-east-2",
+  "ap-northeast-1",
+  "ap-south-1",
+  "eu-west-2",
+  "ap-southeast-2",
+];
+
 const candidates = explicitDbUrl
   ? [{ label: "DATABASE_URL", connectionString: explicitDbUrl }]
   : [
@@ -46,7 +59,30 @@ const candidates = explicitDbUrl
         password: dbPassword,
         database: "postgres",
         ssl: { rejectUnauthorized: false },
+        connectionTimeoutMillis: 4000,
       },
+      ...POOLER_REGIONS.flatMap((region) => [
+        {
+          label: `Supavisor aws-0-${region} (5432)`,
+          host: `aws-0-${region}.pooler.supabase.com`,
+          port: 5432,
+          user: `postgres.${projectRef}`,
+          password: dbPassword,
+          database: "postgres",
+          ssl: { rejectUnauthorized: false },
+          connectionTimeoutMillis: 4000,
+        },
+        {
+          label: `Supavisor aws-1-${region} (5432)`,
+          host: `aws-1-${region}.pooler.supabase.com`,
+          port: 5432,
+          user: `postgres.${projectRef}`,
+          password: dbPassword,
+          database: "postgres",
+          ssl: { rejectUnauthorized: false },
+          connectionTimeoutMillis: 4000,
+        },
+      ]),
     ];
 
 let succeeded = false;
@@ -60,7 +96,10 @@ for (const cfg of candidates) {
     succeeded = true;
     break;
   } catch (err) {
-    console.error(`Connection failed (${cfg.label}):`, err instanceof Error ? err.message : err);
+    const msg = err instanceof Error ? err.message : String(err);
+    if (!/Tenant or user not found|ENOTFOUND/i.test(msg)) {
+      console.error(`Connection failed (${cfg.label}):`, msg);
+    }
   } finally {
     await client.end().catch(() => {});
   }
@@ -68,7 +107,7 @@ for (const cfg of candidates) {
 
 if (!succeeded) {
   console.error(
-    "Could not connect directly to Postgres. Paste supabase/schema.sql into the Supabase SQL Editor."
+    "Could not connect to Postgres. Paste supabase/schema.sql into the Supabase SQL Editor or set DATABASE_URL."
   );
   process.exit(1);
 }

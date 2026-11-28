@@ -1,8 +1,10 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { TIME_WINDOWS } from "../data/builtinTrends";
 import type {
   AxisMode,
   HoverSelection,
   RenderedPoint,
+  TimeWindowId,
   Trend,
 } from "../types/trend";
 import {
@@ -27,20 +29,48 @@ interface LogChartSVGProps {
   activeTrends: Trend[];
   allTrends: Trend[];
   yMode: AxisMode;
+  onChangeYMode: (mode: AxisMode) => void;
   pinnedTrendIds: string[];
   yRatio: number;
+  onChangeYRatio: (ratio: number) => void;
   p: number;
+  onChangeP: (p: number) => void;
+  timeWindow: TimeWindowId;
+  onChangeTimeWindow: (win: TimeWindowId) => void;
   maxYbp: number;
   windowLabel: string;
 }
+
+const Y_MODES: ReadonlyArray<{ id: AxisMode; label: string; title: string }> = [
+  { id: "multi", label: "Absolute", title: "Multi-scale absolute units with selectable left Y-axis rails" },
+  { id: "relative", label: "+OoM", title: "Relative growth in Orders of Magnitude anchored at 0" },
+  { id: "normalized", label: "0–100%", title: "Normalized log span (0–100%) to compare curve shapes" },
+];
+
+const RATIO_PRESETS: ReadonlyArray<{ value: number; label: string }> = [
+  { value: 1.0, label: "1:1 Locked True OoM" },
+  { value: 2.0, label: "2:1 Balanced" },
+  { value: 3.2, label: "3.2:1 Fill Height" },
+];
+
+const X_PRESETS: ReadonlyArray<{ value: number; label: string; title: string }> = [
+  { value: 1.0, label: "1.0", title: "Standard Log (p = 1.0)" },
+  { value: 0.55, label: "0.55", title: "Closer Ancient (p = 0.55)" },
+  { value: 0.35, label: "0.35", title: "Compact Ancient (p = 0.35)" },
+];
 
 export function LogChartSVG({
   activeTrends,
   allTrends,
   yMode,
+  onChangeYMode,
   pinnedTrendIds,
   yRatio,
+  onChangeYRatio,
   p,
+  onChangeP,
+  timeWindow,
+  onChangeTimeWindow,
   maxYbp,
   windowLabel,
 }: LogChartSVGProps) {
@@ -48,6 +78,7 @@ export function LogChartSVG({
   const svgRef = useRef<SVGSVGElement>(null);
   const tooltipRef = useRef<HTMLDivElement>(null);
   const exportMenuRef = useRef<HTMLDivElement>(null);
+  const ratioMenuRef = useRef<HTMLDivElement>(null);
 
   const [containerWidth, setContainerWidth] = useState<number>(820);
   const [hover, setHover] = useState<HoverSelection | null>(null);
@@ -56,6 +87,7 @@ export function LogChartSVG({
     top: 0,
   });
   const [exportOpen, setExportOpen] = useState(false);
+  const [ratioOpen, setRatioOpen] = useState(false);
   const [statusToast, setStatusToast] = useState<string | null>(null);
 
   useEffect(() => {
@@ -77,18 +109,19 @@ export function LogChartSVG({
   }, []);
 
   useEffect(() => {
-    if (!exportOpen) return;
+    if (!exportOpen && !ratioOpen) return;
     const handleClickOutside = (e: MouseEvent) => {
-      if (
-        exportMenuRef.current &&
-        !exportMenuRef.current.contains(e.target as Node)
-      ) {
+      const target = e.target as Node;
+      if (exportOpen && exportMenuRef.current && !exportMenuRef.current.contains(target)) {
         setExportOpen(false);
+      }
+      if (ratioOpen && ratioMenuRef.current && !ratioMenuRef.current.contains(target)) {
+        setRatioOpen(false);
       }
     };
     document.addEventListener("mousedown", handleClickOutside);
     return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, [exportOpen]);
+  }, [exportOpen, ratioOpen]);
 
   const showToast = (msg: string) => {
     setStatusToast(msg);
@@ -228,30 +261,26 @@ export function LogChartSVG({
   const xPres = xScale(1, p, layout, maxYbp);
   const bandW = Math.max(12, xPres - x100);
 
-  let chartHeading = "Select a Concept to Explore";
+  let chartHeading = "Select a Dataset to Explore";
   let chartSubheading =
-    "Toggle any concept pill above or ask the AI Researcher to research and plot a new dataset";
+    "Toggle any dataset above or ask the AI Researcher to plot a new one";
 
   if (activeTrends.length > 0) {
     chartHeading =
       activeTrends.length <= 2
         ? activeTrends.map((t) => t.name).join(" vs. ")
-        : `Comparing ${activeTrends.length} Logarithmic Trends`;
+        : `Comparing ${activeTrends.length} Logarithmic Datasets`;
 
     if (yMode === "multi") {
-      const railSummary =
-        scales.leftRails.length === 1
-          ? "1 pinned left Y-scale"
-          : `${scales.leftRails.length} pinned left Y-scales`;
       const ratioDesc =
         Math.abs(yRatio - 1.0) < 0.02
           ? "1:1 Locked True OoM"
-          : `Secondary stretched ${yRatio.toFixed(2)}×`;
-      chartSubheading = `Multi-scale absolute (${railSummary}, ${ratioDesc}) · ${windowLabel} (p = ${p.toFixed(2)})`;
+          : `Secondary ${yRatio.toFixed(2)}×`;
+      chartSubheading = `${scales.leftRails.length} pinned left scale${scales.leftRails.length === 1 ? "" : "s"} (${ratioDesc}) · ${windowLabel}`;
     } else if (yMode === "relative") {
-      chartSubheading = `Shared +Orders of Magnitude Y-axis (anchored at 0) · ${windowLabel} (p = ${p.toFixed(2)})`;
+      chartSubheading = `Shared +Orders of Magnitude (anchored at 0) · ${windowLabel}`;
     } else {
-      chartSubheading = `Normalized 0–100% logarithmic shape comparison · ${windowLabel} (p = ${p.toFixed(2)})`;
+      chartSubheading = `Normalized 0–100% shape comparison · ${windowLabel}`;
     }
   }
 
@@ -326,10 +355,10 @@ export function LogChartSVG({
     const target = activeTrends.length > 0 ? activeTrends : allTrends;
     triggerDownload(
       buildTrendsCsv(target),
-      "logscale-trends.csv",
+      "logscale-datasets.csv",
       "text/csv;charset=utf-8"
     );
-    showToast(`Exported ${target.length} trend(s) to CSV`);
+    showToast(`Exported ${target.length} dataset(s) to CSV`);
   };
 
   const handleExportJson = () => {
@@ -337,26 +366,118 @@ export function LogChartSVG({
     const target = activeTrends.length > 0 ? activeTrends : allTrends;
     triggerDownload(
       buildTrendsJson(target),
-      "logscale-trends.json",
+      "logscale-datasets.json",
       "application/json;charset=utf-8"
     );
-    showToast(`Exported ${target.length} trend(s) to JSON`);
+    showToast(`Exported ${target.length} dataset(s) to JSON`);
   };
 
+  const ratioShortLabel =
+    Math.abs(yRatio - 1.0) < 0.02 ? "1:1 Locked" : `${yRatio.toFixed(2)}×`;
+
   return (
-    <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-4 sm:p-6">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-4">
-        <div>
-          <h2 className="text-base sm:text-lg font-semibold text-slate-900">
+    <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-4 sm:p-5">
+      {/* Unified Chart Card Header: Title + Y-Mode + Scale Popover + Export */}
+      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-2.5 mb-3">
+        <div className="min-w-0">
+          <h2 className="text-base sm:text-lg font-semibold text-slate-900 leading-tight truncate">
             {chartHeading}
           </h2>
-          <p className="text-xs sm:text-sm text-slate-500">{chartSubheading}</p>
+          <p className="text-xs text-slate-500 mt-0.5">{chartSubheading}</p>
         </div>
 
-        <div className="flex items-center gap-2 self-start sm:self-center">
-          <span className="text-[11px] font-mono-num px-2.5 py-1 rounded-full bg-rose-50 text-rose-700 border border-rose-200/70">
-            Shaded: Last 100 Years
-          </span>
+        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+          {/* Y-Axis Mode Segmented Control */}
+          <div
+            className="inline-flex p-0.5 rounded-xl bg-slate-100 border border-slate-200/80"
+            role="tablist"
+            aria-label="Y-Axis comparison mode"
+          >
+            {Y_MODES.map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                role="tab"
+                title={m.title}
+                aria-selected={yMode === m.id}
+                onClick={() => onChangeYMode(m.id)}
+                className={
+                  yMode === m.id
+                    ? "ui-btn px-2.5 py-1 rounded-lg text-[11px] font-medium bg-white text-slate-900 shadow-xs cursor-pointer"
+                    : "ui-btn px-2.5 py-1 rounded-lg text-[11px] font-medium text-slate-600 hover:text-slate-900 cursor-pointer"
+                }
+              >
+                {m.label}
+              </button>
+            ))}
+          </div>
+
+          {/* Scale Ratio Popover (Absolute mode with 2+ datasets) */}
+          {yMode === "multi" && activeTrends.length >= 2 && (
+            <div ref={ratioMenuRef} className="relative">
+              <button
+                type="button"
+                aria-expanded={ratioOpen}
+                onClick={() => setRatioOpen((o) => !o)}
+                className="ui-btn inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-mono-num font-medium bg-emerald-50/80 border border-emerald-200/80 text-emerald-800 hover:bg-emerald-100/70 cursor-pointer whitespace-nowrap"
+                title="Adjust secondary Y-axis scale ratio"
+              >
+                <span>{ratioShortLabel}</span>
+                <span className="text-[9px] opacity-70">▾</span>
+              </button>
+
+              {ratioOpen && (
+                <div className="absolute right-0 mt-1.5 w-64 bg-white rounded-xl border border-slate-200 shadow-xl p-3 z-40 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-semibold text-slate-700">
+                      Y-Axis Scale Lock
+                    </span>
+                    <span className="text-[11px] font-mono-num font-semibold text-emerald-700">
+                      {yRatio.toFixed(2)}×
+                    </span>
+                  </div>
+                  <div className="flex flex-col gap-1">
+                    {RATIO_PRESETS.map((preset) => {
+                      const match = Math.abs(preset.value - yRatio) < 0.03;
+                      return (
+                        <button
+                          key={preset.value}
+                          type="button"
+                          onClick={() => onChangeYRatio(preset.value)}
+                          className={
+                            match
+                              ? "ui-btn text-left px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-900 text-white cursor-pointer"
+                              : "ui-btn text-left px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:bg-slate-100 cursor-pointer"
+                          }
+                        >
+                          {preset.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="pt-1 border-t border-slate-100">
+                    <label className="flex flex-col gap-1">
+                      <span className="text-[10px] text-slate-500">
+                        Stretch secondary scales (1.00× = true 1:1 OoM)
+                      </span>
+                      <input
+                        type="range"
+                        min={1.0}
+                        max={3.5}
+                        step={0.05}
+                        value={yRatio}
+                        onChange={(e) =>
+                          onChangeYRatio(parseFloat(e.target.value))
+                        }
+                        className="w-full h-1.5 bg-slate-200 rounded-lg cursor-pointer"
+                        aria-label="Secondary Y-axis stretch ratio"
+                      />
+                    </label>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Export Menu */}
           <div ref={exportMenuRef} className="relative">
@@ -364,7 +485,7 @@ export function LogChartSVG({
               type="button"
               onClick={() => setExportOpen((o) => !o)}
               aria-expanded={exportOpen}
-              className="ui-btn inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 hover:border-slate-300 cursor-pointer"
+              className="ui-btn inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-medium bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 hover:border-slate-300 cursor-pointer whitespace-nowrap"
             >
               <svg
                 width="12"
@@ -423,7 +544,7 @@ export function LogChartSVG({
       </div>
 
       {statusToast && (
-        <div className="mb-3 px-3 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-medium inline-flex items-center gap-2">
+        <div className="mb-2.5 px-3 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-medium inline-flex items-center gap-2">
           <span>{statusToast}</span>
         </div>
       )}
@@ -433,7 +554,7 @@ export function LogChartSVG({
         ref={wrapperRef}
         className="relative w-full outline-none rounded-xl focus:ring-2 focus:ring-blue-500/30 min-h-[400px] sm:min-h-[460px]"
         tabIndex={0}
-        aria-label="Interactive logarithmic trend chart. Hover or use Left and Right arrow keys to inspect milestones."
+        aria-label="Interactive logarithmic dataset chart. Hover or use Left and Right arrow keys to inspect milestones."
         onMouseLeave={() => setHover(null)}
         onKeyDown={handleKeyDown}
       >
@@ -489,14 +610,13 @@ export function LogChartSVG({
               ))}
             </g>
 
-            {/* Multi-Rail Stacked Left Y-Axes (Multi-Scale Absolute Mode) */}
+            {/* Multi-Rail Stacked Left Y-Axes (Absolute Mode) */}
             {yMode === "multi" && (
               <g className="left-rails">
                 {scales.leftRails.map((rail) => {
                   const isHoveredTrend = hoveredPoint?.trendId === rail.trendId;
                   return (
                     <g key={rail.trendId} data-rail-id={rail.trendId}>
-                      {/* Vertical Colored Rail Line */}
                       <line
                         x1={rail.axisX}
                         y1={plotTop}
@@ -507,7 +627,6 @@ export function LogChartSVG({
                         opacity={isHoveredTrend ? "0.9" : "0.45"}
                       />
 
-                      {/* Compact Unit Header above Rail */}
                       <text
                         x={rail.axisX - 5}
                         y={plotTop - 13}
@@ -520,7 +639,6 @@ export function LogChartSVG({
                         {rail.shortUnit}
                       </text>
 
-                      {/* Colored Ticks & Labels */}
                       {rail.ticks.map((tk, idx) => (
                         <g key={`rail-tk-${idx}`}>
                           <line
@@ -551,7 +669,7 @@ export function LogChartSVG({
               </g>
             )}
 
-            {/* Single Shared Left Axis (Relative +OoM / Normalized 0-100%) */}
+            {/* Single Shared Left Axis (+OoM / 0–100%) */}
             {yMode !== "multi" && (
               <g className="left-axis">
                 {scales.sharedAxisTicks.map((tk, idx) => (
@@ -658,8 +776,7 @@ export function LogChartSVG({
                 fontSize={isMobile ? "10" : "11.5"}
                 fontWeight="500"
               >
-                Years Before Present ({windowLabel} · Compression p ={" "}
-                {p.toFixed(2)})
+                Years Before Present ({windowLabel} · p = {p.toFixed(2)})
               </text>
             </g>
 
@@ -726,9 +843,7 @@ export function LogChartSVG({
                 return (
                   <g
                     key={`badge-${badge.trend.id}`}
-                    opacity={
-                      hoveredPoint && !isHovered ? 0.45 : 1
-                    }
+                    opacity={hoveredPoint && !isHovered ? 0.45 : 1}
                   >
                     <line
                       x1={plotRight + 2}
@@ -800,11 +915,11 @@ export function LogChartSVG({
         {activeTrends.length === 0 && (
           <div className="absolute inset-0 flex flex-col items-center justify-center bg-white/90 rounded-xl p-6 text-center">
             <p className="text-sm font-semibold text-slate-700">
-              No concepts selected
+              No datasets selected
             </p>
             <p className="text-xs text-slate-500 mt-1">
-              Click any concept pill above or ask the AI Researcher to plot a
-              new curve.
+              Click any dataset pill above or ask the AI Researcher to add a new
+              dataset.
             </p>
           </div>
         )}
@@ -813,7 +928,7 @@ export function LogChartSVG({
         <div
           ref={tooltipRef}
           className={`tooltip-card absolute z-30 top-0 left-0 w-72 sm:w-80 bg-white/95 backdrop-blur-sm border border-slate-200/90 rounded-2xl shadow-xl p-3.5 text-left ${
-            hoveredPoint ? "opacity-100" : "opacity-0"
+            hoveredPoint ? "opacity-100 visible" : "opacity-0 invisible"
           }`}
           style={{ transform: tooltipTransform }}
           aria-live="polite"
@@ -904,38 +1019,112 @@ export function LogChartSVG({
         </div>
       </div>
 
-      {/* Dynamic Legend & Keyboard Hint */}
-      <div className="mt-4 pt-3.5 border-t border-slate-100 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-xs text-slate-700">
-        {activeTrends.map((t) => {
-          let axisTag = "";
-          if (yMode === "multi") {
-            const idx = pinnedTrendIds.indexOf(t.id);
-            axisTag = idx >= 0 ? ` · Left Rail #${idx + 1}` : " · Endpoint Badge";
-          } else if (yMode === "relative") {
-            const firstV = t.points[0].value;
-            const lastV = t.points[t.points.length - 1].value;
-            const gain = Math.log10(lastV / firstV);
-            axisTag = ` (${gain >= 0 ? "+" : ""}${gain.toFixed(1)} OoM)`;
-          }
+      {/* Inline Single-Row Time Axis Controls (right below the X-Axis) */}
+      <div className="mt-3 px-3 py-2 rounded-xl bg-slate-50/90 border border-slate-200/70 flex flex-wrap items-center justify-between gap-3">
+        {/* Time Window Zoom */}
+        <div className="flex items-center gap-2">
+          <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+            Window
+          </span>
+          <div
+            className="inline-flex p-0.5 rounded-lg bg-slate-200/60 gap-0.5"
+            role="group"
+            aria-label="X-Axis time window zoom"
+          >
+            {TIME_WINDOWS.map((win) => (
+              <button
+                key={win.id}
+                type="button"
+                aria-pressed={timeWindow === win.id}
+                onClick={() => onChangeTimeWindow(win.id)}
+                className={
+                  timeWindow === win.id
+                    ? "ui-btn px-2 py-0.5 rounded-md text-[11px] font-medium bg-white text-slate-900 shadow-xs cursor-pointer"
+                    : "ui-btn px-2 py-0.5 rounded-md text-[11px] font-medium text-slate-600 hover:text-slate-900 cursor-pointer"
+                }
+              >
+                {win.shortLabel}
+              </button>
+            ))}
+          </div>
+        </div>
 
-          return (
-            <div key={t.id} className="inline-flex items-center gap-1.5">
-              <MarkerIcon shape={t.marker} color={t.color} size={11} />
-              <span className="font-medium text-slate-800">{t.name}</span>
-              <span className="text-slate-400 font-mono-num text-[11px]">
-                {t.shortUnit}
-                {axisTag}
-              </span>
-            </div>
-          );
-        })}
+        {/* Non-Linear Compression Exponent */}
+        <div className="flex flex-wrap items-center gap-2">
+          <span
+            className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 cursor-help"
+            title="Power-transformed log X-axis: t = (log₁₀(ybp) / log₁₀(maxYbp))ᵖ. Lower p compresses ancient eras to inspect modern inflection points."
+          >
+            Compression ⓘ
+          </span>
+          <div className="inline-flex p-0.5 rounded-lg bg-slate-200/60 gap-0.5">
+            {X_PRESETS.map((preset) => {
+              const match = Math.abs(preset.value - p) < 0.015;
+              return (
+                <button
+                  key={preset.value}
+                  type="button"
+                  title={preset.title}
+                  onClick={() => onChangeP(preset.value)}
+                  className={
+                    match
+                      ? "ui-btn px-1.5 py-0.5 rounded-md text-[11px] font-mono-num font-medium bg-white text-slate-900 shadow-xs cursor-pointer"
+                      : "ui-btn px-1.5 py-0.5 rounded-md text-[11px] font-mono-num font-medium text-slate-600 hover:text-slate-900 cursor-pointer"
+                  }
+                >
+                  {preset.label}
+                </button>
+              );
+            })}
+          </div>
+          <input
+            type="range"
+            min={0.25}
+            max={1.0}
+            step={0.01}
+            value={p}
+            onChange={(e) => onChangeP(parseFloat(e.target.value))}
+            className="w-24 sm:w-28 h-1.5 bg-slate-200 rounded-lg cursor-pointer"
+            aria-label="Timeline compression exponent"
+          />
+          <span className="text-[11px] font-mono-num font-semibold text-slate-700 w-10 text-right">
+            p={p.toFixed(2)}
+          </span>
+        </div>
       </div>
 
-      <p className="mt-2.5 text-center text-[11px] text-slate-400">
-        Hover or tap any curve to inspect milestones · Press{" "}
-        <span className="font-mono-num text-slate-500">← / →</span> keys to step
-        chronologically across visible points
-      </p>
+      {/* Compact Legend & Keyboard Hint */}
+      <div className="mt-3 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-700">
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5">
+          {activeTrends.map((t) => {
+            let axisTag = "";
+            if (yMode === "multi") {
+              const idx = pinnedTrendIds.indexOf(t.id);
+              axisTag = idx >= 0 ? ` · Y${idx + 1}` : "";
+            } else if (yMode === "relative") {
+              const firstV = t.points[0].value;
+              const lastV = t.points[t.points.length - 1].value;
+              const gain = Math.log10(lastV / firstV);
+              axisTag = ` (${gain >= 0 ? "+" : ""}${gain.toFixed(1)} OoM)`;
+            }
+
+            return (
+              <div key={t.id} className="inline-flex items-center gap-1.5">
+                <MarkerIcon shape={t.marker} color={t.color} size={10} />
+                <span className="font-medium text-slate-800">{t.name}</span>
+                <span className="text-slate-400 font-mono-num text-[11px]">
+                  {t.shortUnit}
+                  {axisTag}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+
+        <span className="text-[11px] text-slate-400">
+          Hover or use <span className="font-mono-num text-slate-500">← / →</span> to inspect
+        </span>
+      </div>
     </div>
   );
 }

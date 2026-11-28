@@ -13,7 +13,7 @@ const WELCOME_MESSAGE: ChatUiMessage = {
   id: "welcome",
   role: "model",
   title: "Welcome to LogScale AI",
-  text: "Name any historical or technological concept (e.g., \"Add Battery Energy Density (Wh/kg)\") and I will research milestones with Google Search, save them to your Supabase library, and plot the curve.",
+  text: "Name any historical or technological dataset (e.g., \"Add Compute per Dollar (FLOPS per $)\") and I will research milestones, save it to your Supabase library, and plot the curve.",
 };
 
 interface UseGeminiResearcherOptions {
@@ -169,7 +169,7 @@ export function useGeminiResearcher({
         id: `cleared_${Date.now()}`,
         role: "model",
         title: "Chat Cleared",
-        text: "Click a quick-add chip below or name any concept to research and plot it automatically.",
+        text: "Click a quick-add chip below or name any dataset to research and plot it automatically.",
       },
     ]);
   }, []);

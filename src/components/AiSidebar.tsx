@@ -141,7 +141,7 @@ export function AiSidebar({
           </div>
           <div className="min-w-0">
             <h2 className="text-sm font-semibold text-slate-900 leading-tight">
-              AI Concept Researcher
+              AI Dataset Researcher
             </h2>
             <p className="text-[11px] text-slate-500 truncate">
               Gemini Search Grounding · {modelName}
@@ -288,7 +288,7 @@ export function AiSidebar({
       {/* Starter Prompt Chips */}
       <div className="px-4 pt-2 pb-2 border-t border-slate-100 bg-slate-50/40">
         <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
-          Research a Concept
+          Quick-Add Datasets
         </div>
         <div className="flex flex-wrap gap-1.5">
           {STARTER_PROMPTS.map((chip) => (
@@ -328,7 +328,7 @@ export function AiSidebar({
               submitCurrent();
             }
           }}
-          placeholder="Name a concept to research & plot..."
+          placeholder="Ask a question or add a dataset..."
           className={`flex-1 resize-none rounded-xl border px-3 py-2 text-xs sm:text-sm leading-snug text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:bg-white focus:border-blue-400 min-h-[38px] max-h-28 transition-colors ${
             highlightInput
               ? "border-blue-500 bg-blue-50/40 ring-2 ring-blue-500/25"
