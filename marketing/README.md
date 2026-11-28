@@ -1,6 +1,8 @@
 # Humanity Curve (`hucurve.com`) — X Marketing & Grok Bot Hub
 
-This folder is the single source of truth for running **Humanity Curve's** automated/assisted X marketing routine (2 posts/day, comment engagement, and community feedback capture) using a Grok bot or X automation workflow.
+This folder is the single source of truth for running **Humanity Curve's** X marketing routine (2 posts/day, comment engagement, and community feedback capture) using the Hucurve Grok Bot.
+
+As of **28 Nov 2026** the bot runs that routine **autonomously**. The daily loop, the ping rules, and the GitHub running log are in [PROCESS.md](./PROCESS.md).
 
 - **Live App:** https://www.hucurve.com
 - **Story Gallery:** https://www.hucurve.com/stories
@@ -15,6 +17,8 @@ This folder is the single source of truth for running **Humanity Curve's** autom
 | File / Folder | Purpose |
 | --- | --- |
 | [GROK_BOT_INSTRUCTIONS.md](./GROK_BOT_INSTRUCTIONS.md) | **Master System Prompt & Daily Operating Playbook** for the Grok bot (voice, 2-posts/day schedule, link-in-reply rule, guardrails, moderation & feedback workflow). |
+| [PROCESS.md](./PROCESS.md) | **Autonomous operating process** (morning and evening posts, Reply #1, poll follow-ups, 3×/day sweeps, 48-hour metrics, Sunday digest, what gets committed). |
+| [LEARNINGS.md](./LEARNINGS.md) | **Dated lessons** from the autonomous run. Measured results stay in `feedback-log.md`. |
 | [posts-queue.json](./posts-queue.json) | **14-day / 28-post machine-readable queue** (2 posts/day) with verified copy, reply links + UTM parameters, poll options, answer reveals, and exact asset paths. |
 | [FACT_SHEET.md](./FACT_SHEET.md) | **Verified numbers & academic citations** for every published dataset so the bot never invents or misquotes a figure. |
 | [REPLY_PLAYBOOK.md](./REPLY_PLAYBOOK.md) | **12 ready-to-adapt reply scripts** for log-scale skeptics, source checks, dataset requests, classroom inquiries, newsletter embeds, and feedback. |
