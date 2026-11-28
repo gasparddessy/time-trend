@@ -21,7 +21,7 @@ export default function App() {
     onActivateExistingTrend: store.activateExistingTrend,
   });
 
-  const handleOpenAddDataset = () => {
+  const handleOpenExplorer = () => {
     setSidebarOpen(true);
     setAiFocusTrigger((n) => n + 1);
   };
@@ -65,28 +65,6 @@ export default function App() {
 
         {/* Right Header Actions */}
         <div className="flex items-center gap-2">
-          {!sidebarOpen && (
-            <button
-              type="button"
-              onClick={handleOpenAddDataset}
-              className="ui-btn inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium bg-blue-600 text-white hover:bg-blue-700 shadow-xs cursor-pointer"
-            >
-              <svg
-                width="14"
-                height="14"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <path d="M12 3l1.912 5.813a2 2 0 0 0 1.275 1.275L21 12l-5.813 1.912a2 2 0 0 0-1.275 1.275L12 21l-1.912-5.813a2 2 0 0 0-1.275-1.275L3 12l5.813-1.912a2 2 0 0 0 1.275-1.275L12 3z" />
-              </svg>
-              <span>Add Dataset</span>
-            </button>
-          )}
-
           <button
             type="button"
             onClick={() => setHelpOpen(true)}
@@ -139,24 +117,25 @@ export default function App() {
             onClick={() => setSidebarOpen((open) => !open)}
             className="ui-btn inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium bg-slate-900 text-white hover:bg-slate-800 shadow-xs cursor-pointer"
           >
-            <span>{sidebarOpen ? "Hide AI Panel" : "AI Researcher"}</span>
+            <span>{sidebarOpen ? "Hide Explorer" : "Explore & AI"}</span>
           </button>
         </div>
       </header>
 
       {/* Main 2-Column Workspace */}
       <div className="flex flex-col lg:flex-row gap-4 items-start">
-        {/* LEFT COLUMN: Datasets Bar + All-in-One Interactive Chart Card */}
-        <section className="w-full lg:flex-1 min-w-0 flex flex-col gap-3.5">
+        {/* LEFT COLUMN: Slim Active-Only Strip + All-in-One Interactive Chart Card */}
+        <section className="w-full lg:flex-1 min-w-0 flex flex-col gap-3">
           <TrendPillBar
-            trends={store.trends}
-            activeCount={store.activeTrends.length}
+            activeTrends={store.activeTrends}
+            totalCount={store.trends.length}
             yMode={store.yMode}
             pinnedTrendIds={store.pinnedTrendIds}
             dbSource={store.dbSource}
-            onToggleTrend={store.toggleTrend}
+            sidebarOpen={sidebarOpen}
+            onHideFromChart={store.toggleTrend}
             onTogglePinScale={store.togglePinScale}
-            onRemoveCustomTrend={store.removeCustomTrend}
+            onOpenExplorer={handleOpenExplorer}
           />
 
           <LogChartSVG
@@ -176,9 +155,10 @@ export default function App() {
           />
         </section>
 
-        {/* RIGHT COLUMN: Collapsible Gemini AI Dataset Researcher Sidebar */}
+        {/* RIGHT COLUMN: Unified Explore Library + Gemini AI Researcher Panel */}
         {sidebarOpen && (
           <AiSidebar
+            trends={store.trends}
             messages={ai.messages}
             isLoading={ai.isLoading}
             geminiConfigured={ai.geminiConfigured}
@@ -188,6 +168,8 @@ export default function App() {
             activeCount={store.activeTrends.length}
             yMode={store.yMode}
             focusTrigger={aiFocusTrigger}
+            onToggleTrend={store.toggleTrend}
+            onRemoveCustomTrend={store.removeCustomTrend}
             onSendMessage={ai.sendMessage}
             onClearChat={ai.clearChat}
             onSwitchToRelative={() => store.setYMode("relative")}

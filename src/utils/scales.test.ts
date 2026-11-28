@@ -11,6 +11,7 @@ import {
 } from "./scales";
 import { formatTickPower, formatValueHuman } from "./formatters";
 import { findSimilarTrend, sanitizeTrendInput } from "./trendSanitizer";
+import { inferDatasetCategory } from "./categories";
 
 describe("LogScale mathematical specifications", () => {
   const layout = computeLayout(960, 2, true);
@@ -213,6 +214,28 @@ describe("Formatters, sanitization, export & rate limiting", () => {
         }
       }
     }
+  });
+
+  it("categorizes built-in and AI datasets into Tech, Humanity, or Energy & Space", () => {
+    expect(inferDatasetCategory(BUILTIN_TRENDS[0])).toBe("tech");
+    expect(inferDatasetCategory(BUILTIN_TRENDS[1])).toBe("humanity");
+    expect(inferDatasetCategory(BUILTIN_TRENDS[2])).toBe("energy_space");
+    expect(
+      inferDatasetCategory({
+        id: "custom_1",
+        name: "Compute per Dollar (FLOPS/$)",
+        unit: "FLOPS per Dollar",
+        description: "Computing speed per dollar",
+      })
+    ).toBe("tech");
+    expect(
+      inferDatasetCategory({
+        id: "custom_2",
+        name: "Battery Energy Density",
+        unit: "Wh/kg",
+        description: "Energy stored per kg",
+      })
+    ).toBe("energy_space");
   });
 
   it("enforces sliding-window rate limits per key", () => {
