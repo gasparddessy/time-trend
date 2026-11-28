@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { TIME_WINDOWS, yearsSinceYear } from "../data/builtinTrends";
 import { STORY_PRESETS, type StoryPreset } from "../data/stories";
 import type {
@@ -44,16 +44,27 @@ import {
   SHARE_FORMAT_SPECS,
 } from "../utils/storyCardRenderer";
 import { AnimatedHookText } from "./AnimatedHookText";
-import { GuessCurveGame } from "./GuessCurveGame";
-import { LifetimeModal } from "./LifetimeModal";
-import { MobileShareSheet } from "./MobileShareSheet";
-import { ShareModal } from "./ShareModal";
 import {
   StoryCarouselBar,
   type CarouselSlideItem,
 } from "./StoryCarouselBar";
-import { StoryCardPreview } from "./StoryCardPreview";
 import { SvgPowerText } from "./SvgPowerText";
+
+const GuessCurveGame = lazy(() =>
+  import("./GuessCurveGame").then((m) => ({ default: m.GuessCurveGame }))
+);
+const LifetimeModal = lazy(() =>
+  import("./LifetimeModal").then((m) => ({ default: m.LifetimeModal }))
+);
+const MobileShareSheet = lazy(() =>
+  import("./MobileShareSheet").then((m) => ({ default: m.MobileShareSheet }))
+);
+const ShareModal = lazy(() =>
+  import("./ShareModal").then((m) => ({ default: m.ShareModal }))
+);
+const StoryCardPreview = lazy(() =>
+  import("./StoryCardPreview").then((m) => ({ default: m.StoryCardPreview }))
+);
 
 const INTRO_SEEN_STORAGE_KEY = "hucurve_intro_seen_v1";
 
@@ -1083,13 +1094,15 @@ export function LogChartSVG({
               Open Share Options →
             </button>
           </div>
-          <StoryCardPreview
-            story={currentStory}
-            trends={allTrends}
-            format={postPreviewFormat}
-            platform="x"
-            className="min-h-[380px]"
-          />
+          <Suspense fallback={<div className="min-h-[380px] flex items-center justify-center text-xs text-[var(--hc-text-secondary)]">Preparing preview…</div>}>
+            <StoryCardPreview
+              story={currentStory}
+              trends={allTrends}
+              format={postPreviewFormat}
+              platform="x"
+              className="min-h-[380px]"
+            />
+          </Suspense>
         </div>
       ) : (
       <div
@@ -2346,59 +2359,69 @@ export function LogChartSVG({
 
       {/* Duplicate fixed bottom Share bar removed — primary Share CTA sits directly below the legend matching v1-story.png */}
 
-      <MobileShareSheet
-        open={mobileShareOpen}
-        onClose={() => setMobileShareOpen(false)}
-        onOpenCustomize={(fmt) => openShareStudio(fmt)}
-        onChangeHook={onChangeHook}
-        onChangeTheme={onChangeTheme}
-        onChangeTimeWindow={onChangeTimeWindow}
-        onChangeYMode={onChangeYMode}
-        onApplyAutoFit={(fmt) => onApplyAutoFit(fmt)}
-        onSaveCard={onSaveCard}
-        story={currentStory}
-        trends={allTrends}
-        activeTrends={activeTrends}
-        preRenderedPortraitBlob={preRenderedPortrait?.blob ?? null}
-        preRenderedPortraitUrl={preRenderedPortrait?.url ?? null}
-      />
+      <Suspense fallback={null}>
+        {mobileShareOpen && (
+          <MobileShareSheet
+            open={mobileShareOpen}
+            onClose={() => setMobileShareOpen(false)}
+            onOpenCustomize={(fmt) => openShareStudio(fmt)}
+            onChangeHook={onChangeHook}
+            onChangeTheme={onChangeTheme}
+            onChangeTimeWindow={onChangeTimeWindow}
+            onChangeYMode={onChangeYMode}
+            onApplyAutoFit={(fmt) => onApplyAutoFit(fmt)}
+            onSaveCard={onSaveCard}
+            story={currentStory}
+            trends={allTrends}
+            activeTrends={activeTrends}
+            preRenderedPortraitBlob={preRenderedPortrait?.blob ?? null}
+            preRenderedPortraitUrl={preRenderedPortrait?.url ?? null}
+          />
+        )}
 
-      <LifetimeModal
-        open={lifetimeOpen}
-        onClose={() => setLifetimeOpen(false)}
-        story={currentStory}
-        activeTrends={activeTrends}
-        allTrends={allTrends}
-        birthYear={lifetimeBirthYear}
-        onApplyBirthYear={(yr) => setLifetimeBirthYear(yr)}
-      />
+        {lifetimeOpen && (
+          <LifetimeModal
+            open={lifetimeOpen}
+            onClose={() => setLifetimeOpen(false)}
+            story={currentStory}
+            activeTrends={activeTrends}
+            allTrends={allTrends}
+            birthYear={lifetimeBirthYear}
+            onApplyBirthYear={(yr) => setLifetimeBirthYear(yr)}
+          />
+        )}
 
-      <GuessCurveGame
-        open={guessOpen}
-        onClose={() => setGuessOpen(false)}
-        story={currentStory}
-        primaryTrend={activeTrends[0] ?? null}
-        allTrends={allTrends}
-      />
+        {guessOpen && (
+          <GuessCurveGame
+            open={guessOpen}
+            onClose={() => setGuessOpen(false)}
+            story={currentStory}
+            primaryTrend={activeTrends[0] ?? null}
+            allTrends={allTrends}
+          />
+        )}
 
-      <ShareModal
-        open={shareOpen}
-        onClose={() => setShareOpen(false)}
-        story={currentStory}
-        trends={allTrends}
-        activeTrends={activeTrends}
-        initialFormat={postPreviewFormat}
-        isAutoFit={isAutoFit}
-        onApplyAutoFit={(fmt) => onApplyAutoFit(fmt)}
-        onChangeHook={onChangeHook}
-        onChangeHeadline={onChangeHeadline}
-        onChangeP={onChangeP}
-        onChangeYMode={onChangeYMode}
-        onTogglePinScale={onTogglePinScale}
-        onShiftTrendOffset={onShiftTrendOffset}
-        onChangeTheme={onChangeTheme}
-        onChangeShowCredit={onChangeShowCredit}
-      />
+        {shareOpen && (
+          <ShareModal
+            open={shareOpen}
+            onClose={() => setShareOpen(false)}
+            story={currentStory}
+            trends={allTrends}
+            activeTrends={activeTrends}
+            initialFormat={postPreviewFormat}
+            isAutoFit={isAutoFit}
+            onApplyAutoFit={(fmt) => onApplyAutoFit(fmt)}
+            onChangeHook={onChangeHook}
+            onChangeHeadline={onChangeHeadline}
+            onChangeP={onChangeP}
+            onChangeYMode={onChangeYMode}
+            onTogglePinScale={onTogglePinScale}
+            onShiftTrendOffset={onShiftTrendOffset}
+            onChangeTheme={onChangeTheme}
+            onChangeShowCredit={onChangeShowCredit}
+          />
+        )}
+      </Suspense>
     </div>
   );
 }

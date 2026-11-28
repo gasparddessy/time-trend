@@ -48,6 +48,9 @@ export function computeLiveGrowthRate(
   return null;
 }
 
+/**
+ * Phase 10 Part C (Issue #7): Per-dataset natural English sentence templates.
+ */
 export function formatLiveGrowthLine(
   rate: LiveGrowthRate,
   elapsedSeconds: number
@@ -57,5 +60,23 @@ export function formatLiveGrowthLine(
     gained < 1000
       ? `~${Math.max(1, Math.round(gained)).toLocaleString("en-US")} ${rate.shortUnit}`
       : `~${formatValueHuman(gained, rate.shortUnit)}`;
-  return `Since you opened this page, the world ${rate.labelVerb} ${formatted} (${rate.trendName}).`;
+
+  switch (rate.trendId) {
+    case "global_population":
+      return `Since you opened this page, Earth's population grew by ${formatted}.`;
+    case "global_gdp":
+      return `Since you opened this page, the world economy produced ${formatted} in new output.`;
+    case "stored_information":
+      return `Since you opened this page, humanity created ${formatted} of new information.`;
+    case "livestock_population":
+      return `Since you opened this page, global farm animal herds added ${formatted}.`;
+    case "global_energy":
+      return `Since you opened this page, world primary power capacity grew by ${formatted}.`;
+    case "farthest_reach":
+      return `Since you opened this page, Voyager 1 travelled ${formatted} farther from Earth.`;
+    case "artificial_light":
+      return `Since you opened this page, an hour of work bought ${formatted} more light.`;
+    default:
+      return `Since you opened this page, ${rate.trendName} ${rate.labelVerb} ${formatted}.`;
+  }
 }
