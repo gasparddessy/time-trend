@@ -14,9 +14,14 @@ import {
 } from "../utils/autoFit";
 import {
   APP_DISPLAY_DOMAIN,
+  buildStoryPollDraft,
   buildStoryPostDraft,
   triggerDownload,
 } from "../utils/exporters";
+import {
+  buildHookStyleVariants,
+  type HookStyle,
+} from "../utils/hookStyles";
 import { computeLayout } from "../utils/scales";
 import {
   renderStoryCardBlob,
@@ -28,6 +33,7 @@ import { buildStoryEmbedCode, buildStoryShareUrl } from "../utils/urlState";
 import {
   isRevealVideoSupported,
   recordRevealVideo,
+  type VideoAnimationStyle,
 } from "../utils/videoExporter";
 import { StoryCardPreview } from "./StoryCardPreview";
 
@@ -174,12 +180,38 @@ export function ShareModal({
   const [feedback, setFeedback] = useState<string | null>(null);
   const [showFollowToast, setShowFollowToast] = useState(false);
   const [studioTab, setStudioTab] = useState<"post" | "customize">("post");
+  const [draftMode, setDraftMode] = useState<"post" | "poll">("post");
+  const [hookStyle, setHookStyle] = useState<HookStyle>("shocking");
+  const [themeManuallyChosen, setThemeManuallyChosen] = useState(false);
+  const [videoStyle, setVideoStyle] = useState<VideoAnimationStyle>("reveal");
   const [aiSuggesting, setAiSuggesting] = useState(false);
   const [aiBadge, setAiBadge] = useState<string | null>(null);
   const [videoExportProgress, setVideoExportProgress] = useState<number | null>(
     null
   );
   const videoSupported = useMemo(() => isRevealVideoSupported(), []);
+
+  const hookVariants = useMemo(
+    () => buildHookStyleVariants(story, activeTrends),
+    [story, activeTrends]
+  );
+
+  const handleSelectPlatform = (next: SharePlatform) => {
+    setPlatform(next);
+    if (next !== "x" && next !== "linkedin") {
+      setDraftMode("post");
+    }
+    // Phase 9: Light card theme as default for LinkedIn shares; Dark default elsewhere
+    if (!themeManuallyChosen) {
+      onChangeTheme(next === "linkedin" ? "light" : "dark");
+    }
+  };
+
+  const handleSelectHookStyle = (style: HookStyle) => {
+    setHookStyle(style);
+    onChangeHook(hookVariants[style]);
+    trackEvent("hook_style_selected", { style, storyId: story.id });
+  };
 
   const shareUrl = buildStoryShareUrl(story, {
     platform,
@@ -220,6 +252,8 @@ export function ShareModal({
     setFormat(initialFormat);
     setShowFollowToast(false);
     setAiBadge(null);
+    setThemeManuallyChosen(false);
+    setDraftMode("post");
   }, [open, initialFormat]);
 
   useEffect(() => {
@@ -231,19 +265,41 @@ export function ShareModal({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [open, onClose]);
 
+  const pollDraft = useMemo(
+    () =>
+      buildStoryPollDraft({
+        platform,
+        activeTrends,
+        allTrends: trends,
+        shareUrl,
+      }),
+    [platform, activeTrends, trends, shareUrl]
+  );
+
   useEffect(() => {
     if (!open) return;
     setDraftText(
-      buildStoryPostDraft({
-        platform,
-        story,
-        shareUrl,
-        linkInFirstComment,
-        includeViaCredit,
-      })
+      draftMode === "poll" && (platform === "x" || platform === "linkedin")
+        ? pollDraft.pollText
+        : buildStoryPostDraft({
+            platform,
+            story,
+            shareUrl,
+            linkInFirstComment,
+            includeViaCredit,
+          })
     );
     setIsEdited(false);
-  }, [open, platform, story, shareUrl, linkInFirstComment, includeViaCredit]);
+  }, [
+    open,
+    platform,
+    draftMode,
+    pollDraft.pollText,
+    story,
+    shareUrl,
+    linkInFirstComment,
+    includeViaCredit,
+  ]);
 
   if (!open) return null;
 
@@ -369,13 +425,18 @@ export function ShareModal({
         story,
         trends,
         platform,
+        animationStyle: videoStyle,
         onProgress: (frac) => setVideoExportProgress(frac),
       });
-      const videoName = `hucurve-${story.id}-reveal.${result.ext}`;
+      const videoName = `hucurve-${story.id}-${videoStyle}.${result.ext}`;
       triggerDownload(result.blob, videoName, result.mimeType);
-      trackEvent("video_exported", { storyId: story.id, ext: result.ext });
+      trackEvent("video_exported", {
+        storyId: story.id,
+        ext: result.ext,
+        style: videoStyle,
+      });
       flashFeedback(
-        `Saved 9:16 reveal video (${videoName}) — ready for Reels, TikTok & Shorts!`,
+        `Saved 9:16 ${videoStyle === "powers_zoom" ? "time-zoom" : "reveal"} video (${videoName})!`,
         true
       );
     } catch (err) {
@@ -389,11 +450,20 @@ export function ShareModal({
 
   const handleCopyDraft = async () => {
     const ok = await copyTextToClipboard(draftText);
+    if (draftMode === "poll") {
+      trackEvent("poll_draft_copied", { platform, storyId: story.id });
+    }
     flashFeedback(ok ? "Post draft copied to clipboard" : "Select and copy the draft text");
   };
 
   const handleSharePrimary = async () => {
-    trackEvent("share_clicked", { platform, format, storyId: story.id });
+    trackEvent("share_clicked", {
+      platform,
+      format,
+      hookStyle,
+      draftMode,
+      storyId: story.id,
+    });
     recordComboClientEvent({
       trendIds: story.trendIds,
       timeWindow: story.timeWindow,
@@ -566,7 +636,7 @@ export function ShareModal({
                     type="button"
                     role="tab"
                     aria-selected={active}
-                    onClick={() => setPlatform(item.id)}
+                    onClick={() => handleSelectPlatform(item.id)}
                     className={
                       active
                         ? "ui-btn inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-white shadow-xs cursor-pointer"
@@ -699,19 +769,33 @@ export function ShareModal({
               </button>
 
               {videoSupported && (
-                <button
-                  type="button"
-                  disabled={videoExportProgress !== null || activeTrends.length === 0}
-                  onClick={() => void handleExportRevealVideo()}
-                  className="ui-btn inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-rose-500/15 border border-rose-400/35 text-rose-200 hover:bg-rose-500/25 disabled:opacity-60 cursor-pointer"
-                  title="Record a 6.5s 9:16 Normal → Humanity Curve reveal video in your browser"
-                >
-                  <span>
-                    {videoExportProgress !== null
-                      ? `Recording ${Math.round(videoExportProgress * 100)}%…`
-                      : "▶ 9:16 Reveal Video"}
-                  </span>
-                </button>
+                <div className="inline-flex items-center rounded-xl border border-rose-400/35 bg-rose-500/10 overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setVideoStyle((s) =>
+                        s === "reveal" ? "powers_zoom" : "reveal"
+                      )
+                    }
+                    className="px-2 py-1.5 text-[10px] font-semibold text-rose-300 border-r border-rose-400/25 hover:bg-rose-500/20 cursor-pointer"
+                    title="Switch 9:16 video style between Normal→Log Reveal and Powers-of-Time Zoom"
+                  >
+                    {videoStyle === "powers_zoom" ? "Time Zoom" : "Reveal"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={videoExportProgress !== null || activeTrends.length === 0}
+                    onClick={() => void handleExportRevealVideo()}
+                    className="ui-btn inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-rose-100 hover:bg-rose-500/20 disabled:opacity-60 cursor-pointer"
+                    title="Record a 6.5s 9:16 video in your browser"
+                  >
+                    <span>
+                      {videoExportProgress !== null
+                        ? `Recording ${Math.round(videoExportProgress * 100)}%…`
+                        : "▶ 9:16 Video"}
+                    </span>
+                  </button>
+                </div>
               )}
 
               <button
@@ -788,6 +872,26 @@ export function ShareModal({
                     </div>
                   </div>
 
+                  {/* Phase 9: 3 Hook Style A/B Selector (Shocking | Optimistic | Contrarian) */}
+                  <div className="flex items-center gap-1">
+                    {(["shocking", "optimistic", "contrarian"] as const).map(
+                      (style) => (
+                        <button
+                          key={style}
+                          type="button"
+                          onClick={() => handleSelectHookStyle(style)}
+                          className={
+                            hookStyle === style
+                              ? "px-2 py-0.5 rounded-md text-[10px] font-semibold bg-sky-400/20 border border-sky-400/40 text-sky-200 capitalize cursor-pointer"
+                              : "px-2 py-0.5 rounded-md text-[10px] font-medium bg-[#0B1221] border border-slate-800 text-slate-400 hover:text-white capitalize cursor-pointer"
+                          }
+                        >
+                          {style}
+                        </button>
+                      )
+                    )}
+                  </div>
+
                   <div>
                     <div className="flex items-center justify-between mb-0.5">
                       <label
@@ -834,15 +938,43 @@ export function ShareModal({
                   </div>
                 </div>
 
-                {/* Social Post Draft */}
+                {/* Social Post / Poll Draft */}
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
-                    <label
-                      htmlFor="share-draft-textarea"
-                      className="text-[11px] font-semibold uppercase tracking-wider text-slate-400"
-                    >
-                      Post Draft
-                    </label>
+                    <div className="flex items-center gap-2">
+                      <label
+                        htmlFor="share-draft-textarea"
+                        className="text-[11px] font-semibold uppercase tracking-wider text-slate-400"
+                      >
+                        {draftMode === "poll" ? "Poll Draft" : "Post Draft"}
+                      </label>
+                      {(platform === "x" || platform === "linkedin") && (
+                        <div className="inline-flex p-0.5 rounded-md bg-[#070C18] border border-slate-800">
+                          <button
+                            type="button"
+                            onClick={() => setDraftMode("post")}
+                            className={
+                              draftMode === "post"
+                                ? "px-1.5 py-0.5 rounded text-[10px] font-semibold bg-slate-800 text-white cursor-pointer"
+                                : "px-1.5 py-0.5 rounded text-[10px] text-slate-400 hover:text-white cursor-pointer"
+                            }
+                          >
+                            Post
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDraftMode("poll")}
+                            className={
+                              draftMode === "poll"
+                                ? "px-1.5 py-0.5 rounded text-[10px] font-semibold bg-sky-400 text-slate-950 cursor-pointer"
+                                : "px-1.5 py-0.5 rounded text-[10px] text-slate-400 hover:text-white cursor-pointer"
+                            }
+                          >
+                            Poll
+                          </button>
+                        </div>
+                      )}
+                    </div>
                     <div className="flex items-center gap-2">
                       {isEdited && (
                         <button
@@ -914,13 +1046,34 @@ export function ShareModal({
                   </label>
                 )}
 
-                <button
-                  type="button"
-                  onClick={handleCopyDraft}
-                  className="ui-btn w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium bg-slate-800/90 hover:bg-slate-800 text-slate-200 cursor-pointer"
-                >
-                  <span>Copy Draft Post</span>
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleCopyDraft}
+                    className="ui-btn flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium bg-slate-800/90 hover:bg-slate-800 text-slate-200 cursor-pointer"
+                  >
+                    <span>
+                      {draftMode === "poll" ? "Copy Poll" : "Copy Draft Post"}
+                    </span>
+                  </button>
+                  {draftMode === "poll" && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await copyTextToClipboard(pollDraft.replyText);
+                        trackEvent("poll_draft_copied", {
+                          platform,
+                          part: "reply",
+                          storyId: story.id,
+                        });
+                        flashFeedback("Copied answer reply with chart link!");
+                      }}
+                      className="ui-btn px-3 py-1.5 rounded-xl text-xs font-semibold bg-sky-500/15 border border-sky-400/35 text-sky-300 hover:bg-sky-500/25 cursor-pointer"
+                    >
+                      Copy Answer Reply
+                    </button>
+                  )}
+                </div>
               </>
             ) : (
               /* Customize Card Studio Controls */
@@ -1066,7 +1219,10 @@ export function ShareModal({
                         <button
                           key={t}
                           type="button"
-                          onClick={() => onChangeTheme(t)}
+                          onClick={() => {
+                            setThemeManuallyChosen(true);
+                            onChangeTheme(t);
+                          }}
                           className={
                             story.theme === t
                               ? "py-1 rounded-md text-[11px] font-semibold bg-sky-400 text-slate-950 capitalize cursor-pointer"

@@ -262,6 +262,60 @@ export function buildStoryPostDraft(params: {
   return `${story.hook}\n\n${story.headline}\n${story.frameLine}\n\nExplore your own curves at ${APP_DISPLAY_DOMAIN} (link in bio)\n\n#HumanityCurve #DataViz #History #Progress`;
 }
 
+/**
+ * Phase 9: Builds a ready-to-post poll draft + answer reply for X & LinkedIn
+ * strictly computed from the active curves' real post-1900 growth multipliers.
+ */
+export function buildStoryPollDraft(params: {
+  platform: SharePlatform;
+  activeTrends: Trend[];
+  allTrends: Trend[];
+  shareUrl: string;
+}): { pollText: string; replyText: string } {
+  const { platform, activeTrends, allTrends, shareUrl } = params;
+  const pair: Trend[] =
+    activeTrends.length >= 2
+      ? [activeTrends[0], activeTrends[1]]
+      : [
+          activeTrends[0] ?? allTrends[0],
+          allTrends.find((t) => t.id !== activeTrends[0]?.id) ?? allTrends[1],
+        ].filter((t): t is Trend => Boolean(t));
+
+  if (pair.length < 2) {
+    return {
+      pollText: `Which grew faster over the last century? Explore on ${APP_DISPLAY_DOMAIN}`,
+      replyText: `See the exact fair log-scale curve: ${shareUrl}`,
+    };
+  }
+
+  const [a, b] = pair;
+  const gainSince1900 = (t: Trend): number => {
+    const end = Math.max(1e-12, t.points[t.points.length - 1].value);
+    const near1900 =
+      t.points.find((pt) => pt.yearsBeforePresent <= 130) ?? t.points[0];
+    return end / Math.max(1e-12, near1900.value);
+  };
+
+  const gA = gainSince1900(a);
+  const gB = gainSince1900(b);
+  const winner = gA >= gB ? a : b;
+  const loser = gA >= gB ? b : a;
+  const winMult = Math.max(gA, gB);
+  const multTxt =
+    winMult >= 1e6
+      ? `~10^${Math.round(Math.log10(winMult))}×`
+      : `~${Math.round(winMult).toLocaleString("en-US")}×`;
+
+  const pollText =
+    platform === "linkedin"
+      ? `Quick data poll — which grew faster since 1900?\n\nA) ${a.name}\nB) ${b.name}\n\nVote below — I'll drop the exact fair log-scale chart in the first comment 👇\n\nA personal project by Gaspard Dessy, CEO of Portcities`
+      : `Which grew faster since 1900?\n\nA) ${a.name}\nB) ${b.name}\n\nVote below — exact curve in the reply 👇`;
+
+  const replyText = `Answer: ${winner.name} (${multTxt} since 1900, outpacing ${loser.name}).\n\nCompare both on a fair 1:1 log scale:\n${shareUrl}`;
+
+  return { pollText, replyText };
+}
+
 /** Backwards-compatible wrapper used by unit tests & quick callers */
 export function buildShareDraftText(params: {
   platform: SharePlatform;

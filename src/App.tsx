@@ -3,6 +3,7 @@ import { AdminStoriesModal } from "./components/AdminStoriesModal";
 import { AiSidebar } from "./components/AiSidebar";
 import { HelpModal } from "./components/HelpModal";
 import { LogChartSVG } from "./components/LogChartSVG";
+import { ScrollHistoryPage } from "./components/ScrollHistoryPage";
 import { StoryGallery } from "./components/StoryGallery";
 import { TrendingShelf } from "./components/TrendingShelf";
 import { TrendPillBar } from "./components/TrendPillBar";
@@ -18,10 +19,21 @@ function checkIsStoriesRoute(): boolean {
   return window.location.pathname.startsWith("/stories");
 }
 
+function checkIsScrollRoute(): boolean {
+  if (typeof window === "undefined") return false;
+  return window.location.pathname.startsWith("/scroll");
+}
+
 function checkIsEmbedMode(): boolean {
   if (typeof window === "undefined") return false;
   const params = new URLSearchParams(window.location.search);
   return params.get("embed") === "1" || params.get("embed") === "true";
+}
+
+function checkIsClassroomMode(): boolean {
+  if (typeof window === "undefined") return false;
+  const params = new URLSearchParams(window.location.search);
+  return params.get("mode") === "classroom";
 }
 
 export default function App() {
@@ -29,7 +41,11 @@ export default function App() {
   const [isStoriesRoute, setIsStoriesRoute] = useState<boolean>(
     checkIsStoriesRoute
   );
+  const [isScrollRoute, setIsScrollRoute] = useState<boolean>(
+    checkIsScrollRoute
+  );
   const [isEmbed] = useState<boolean>(checkIsEmbedMode);
+  const [isClassroom, setIsClassroom] = useState<boolean>(checkIsClassroomMode);
   const [sidebarOpen, setSidebarOpen] = useState<boolean>(() =>
     typeof window !== "undefined" ? window.innerWidth >= 1024 : true
   );
@@ -38,25 +54,50 @@ export default function App() {
   const [aiFocusTrigger, setAiFocusTrigger] = useState(0);
 
   useEffect(() => {
-    const onPopState = () => setIsStoriesRoute(checkIsStoriesRoute());
+    const onPopState = () => {
+      setIsStoriesRoute(checkIsStoriesRoute());
+      setIsScrollRoute(checkIsScrollRoute());
+      setIsClassroom(checkIsClassroomMode());
+    };
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
   }, []);
+
+  useEffect(() => {
+    if (isClassroom) {
+      trackEvent("classroom_mode_opened", { storyId: store.currentStory.id });
+    }
+  }, [isClassroom, store.currentStory.id]);
 
   const navigateToStories = () => {
     if (typeof window !== "undefined" && !window.location.pathname.startsWith("/stories")) {
       window.history.pushState(null, "", "/stories");
     }
+    setIsScrollRoute(false);
     setIsStoriesRoute(true);
     trackEvent("stories_gallery_opened");
   };
 
+  const navigateToScroll = (storySlug?: string) => {
+    const slug = storySlug || store.currentStory.presetId || "weapons";
+    if (typeof window !== "undefined") {
+      window.history.pushState(null, "", `/scroll?s=${encodeURIComponent(slug)}`);
+    }
+    setIsStoriesRoute(false);
+    setIsScrollRoute(true);
+  };
+
   const navigateToExplorer = () => {
-    if (typeof window !== "undefined" && window.location.pathname.startsWith("/stories")) {
+    if (
+      typeof window !== "undefined" &&
+      (window.location.pathname.startsWith("/stories") ||
+        window.location.pathname.startsWith("/scroll"))
+    ) {
       const qs = encodeStoryQuery(store.currentStory);
       window.history.pushState(null, "", `/${qs}`);
     }
     setIsStoriesRoute(false);
+    setIsScrollRoute(false);
   };
 
   const handleOpenGalleryStory = (story: StoryPreset | Story) => {
@@ -66,6 +107,7 @@ export default function App() {
       window.history.pushState(null, "", `/${qs}`);
     }
     setIsStoriesRoute(false);
+    setIsScrollRoute(false);
     trackEvent("story_opened", { storyId: story.id, from: "gallery" });
   };
 
@@ -82,6 +124,84 @@ export default function App() {
     setSidebarOpen(true);
     setAiFocusTrigger((n) => n + 1);
   };
+
+  // Phase 9: Classroom Mode (?mode=classroom) — Full screen, large editorial type, no share UI, 1-page printable card
+  if (isClassroom) {
+    return (
+      <div className="min-h-screen bg-[#070C18] text-slate-100 p-4 sm:p-6 max-w-[1440px] mx-auto flex flex-col justify-between gap-4">
+        <div className="no-print flex items-center justify-between gap-3 pb-2 border-b border-slate-800">
+          <div className="flex items-center gap-2">
+            <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/15 border border-emerald-400/35 text-emerald-300">
+              Classroom Mode
+            </span>
+            <span className="text-xs text-slate-400 hidden sm:inline">
+              Distraction-free projector &amp; printable 1-page handout
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                trackEvent("classroom_printed", { storyId: store.currentStory.id });
+                window.print();
+              }}
+              className="ui-btn px-3.5 py-1.5 rounded-xl text-xs font-bold bg-sky-400 text-slate-950 hover:bg-sky-300 cursor-pointer"
+            >
+              Print 1-Page Card
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const params = new URLSearchParams(window.location.search);
+                params.delete("mode");
+                const qs = params.toString();
+                window.history.replaceState(null, "", `/${qs ? `?${qs}` : ""}`);
+                setIsClassroom(false);
+              }}
+              className="ui-btn px-3 py-1.5 rounded-xl text-xs font-medium bg-slate-800 text-slate-200 hover:bg-slate-700 cursor-pointer"
+            >
+              Exit Classroom
+            </button>
+          </div>
+        </div>
+
+        <LogChartSVG
+          activeTrends={store.activeTrends}
+          allTrends={store.trends}
+          yMode={store.yMode}
+          onChangeYMode={store.setYMode}
+          pinnedTrendIds={store.pinnedTrendIds}
+          yRatio={store.yRatio}
+          onChangeYRatio={store.setYRatio}
+          p={store.p}
+          onChangeP={store.setP}
+          timeWindow={store.timeWindow}
+          onChangeTimeWindow={store.setTimeWindow}
+          maxYbp={store.timeWindowOption.maxYbp}
+          windowLabel={store.timeWindowOption.label}
+          activeStory={store.activeStory}
+          currentStory={store.currentStory}
+          yOffsets={store.yOffsets}
+          isAutoFit={store.isAutoFit}
+          isClassroom
+          onSelectStory={store.applyStoryPreset}
+          onApplyAutoFit={store.applyAutoFit}
+          onTogglePinScale={store.togglePinScale}
+          onShiftTrendOffset={store.shiftTrendOffset}
+          onChangeHook={store.setCustomHook}
+          onChangeHeadline={store.setCustomHeadline}
+          onChangeTheme={store.setTheme}
+          onChangeShowCredit={store.setShowCredit}
+          onCompareWithTrend={store.compareWithTrend}
+        />
+
+        <div className="flex items-center justify-between text-xs text-slate-400 pt-2 border-t border-slate-800/80">
+          <span>Humanity Curve · Fair 1:1 logarithmic scale · hucurve.com</span>
+          <span>A personal project by Gaspard Dessy, CEO of Portcities</span>
+        </div>
+      </div>
+    );
+  }
 
   // Compact Embed Shell (/?embed=1) for Substack, Notion, blogs & articles
   if (isEmbed) {
@@ -263,8 +383,18 @@ export default function App() {
         </div>
       </header>
 
-      {/* Story Gallery (/stories) OR Main Interactive Workspace (/) */}
-      {isStoriesRoute ? (
+      {/* Story Gallery (/stories), Scroll Through History (/scroll), OR Interactive Workspace (/) */}
+      {isScrollRoute ? (
+        <ScrollHistoryPage
+          trends={store.trends}
+          initialStorySlug={
+            typeof window !== "undefined"
+              ? new URLSearchParams(window.location.search).get("s")
+              : null
+          }
+          onOpenFairLogScale={(preset) => handleOpenGalleryStory(preset)}
+        />
+      ) : isStoriesRoute ? (
         <StoryGallery
           trends={store.trends}
           onOpenStory={handleOpenGalleryStory}
@@ -335,6 +465,7 @@ export default function App() {
               onOpenExplorer={handleOpenExplorer}
               onStartRemix={store.startRemix}
               onSurpriseMe={store.surpriseMe}
+              onOpenScrollHistory={() => navigateToScroll()}
             />
           </div>
         </section>

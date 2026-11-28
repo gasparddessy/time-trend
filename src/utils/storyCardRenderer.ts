@@ -9,6 +9,11 @@ import type {
   Trend,
 } from "../types/trend";
 import { APP_DISPLAY_DOMAIN } from "./urlState";
+import { computeEraBands } from "./eraBands";
+import {
+  drawMilestoneGlyphCanvas,
+  inferMilestoneGlyph,
+} from "./milestoneGlyphs";
 import {
   computeChartCallouts,
   computeEndpointBadges,
@@ -339,6 +344,8 @@ export interface RenderStoryCardOptions {
   lifetimeBirthYear?: number | null;
   /** Optional Phase 8 "Guess the curve" drawn prediction overlay */
   guessOverlay?: GuessCardOverlay | null;
+  /** Optional Phase 9 Powers-of-time zoom dynamic maxYbp override */
+  overrideMaxYbp?: number | null;
 }
 
 /**
@@ -359,6 +366,7 @@ export function drawStoryCardOnCanvas(
     overrideCaption,
     lifetimeBirthYear = null,
     guessOverlay = null,
+    overrideMaxYbp = null,
   } = opts;
   const spec = SHARE_FORMAT_SPECS[format];
   const W = spec.width;
@@ -407,6 +415,7 @@ export function drawStoryCardOnCanvas(
       };
 
   const SANS = "Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+  const SERIF = "'Newsreader', Georgia, 'Times New Roman', serif";
   const MONO = "'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace";
 
   // 1. Background canvas
@@ -491,13 +500,13 @@ export function drawStoryCardOnCanvas(
 
   cursorY += logoSize + (isWide ? 22 : 34);
 
-  // 3. Hook + Headline (never truncated! Wraps cleanly and shrinks if needed)
-  let hookFontSize = isWide ? 34 : format === "story" ? 56 : format === "square" ? 46 : 52;
-  ctx.font = `700 ${hookFontSize}px ${SANS}`;
+  // 3. Editorial Serif Hook + Clean Sans Headline (never truncated! Wraps cleanly and shrinks if needed)
+  let hookFontSize = isWide ? 36 : format === "story" ? 58 : format === "square" ? 48 : 54;
+  ctx.font = `600 ${hookFontSize}px ${SERIF}`;
   let hookLines = wrapTextLines(ctx, story.hook, contentW, 4);
   if (hookLines.length > (isWide ? 2 : 3)) {
     hookFontSize = Math.round(hookFontSize * 0.84);
-    ctx.font = `700 ${hookFontSize}px ${SANS}`;
+    ctx.font = `600 ${hookFontSize}px ${SERIF}`;
     hookLines = wrapTextLines(ctx, story.hook, contentW, isWide ? 2 : 3);
   }
 
@@ -535,7 +544,8 @@ export function drawStoryCardOnCanvas(
     .filter((t): t is Trend => Boolean(t));
 
   const timeWin = getTimeWindow(story.timeWindow);
-  const maxYbp = timeWin.maxYbp;
+  const maxYbp =
+    overrideMaxYbp && overrideMaxYbp >= 5 ? overrideMaxYbp : timeWin.maxYbp;
 
   const pinnedIds =
     story.pinnedTrendIds.length > 0
@@ -592,6 +602,30 @@ export function drawStoryCardOnCanvas(
     });
 
     const xTicks = computeXAxisTicks(story.p, layout, false, maxYbp);
+
+    // Phase 9: Faint Era Bands (Stone Age, Farming, Industrial, Digital) behind grid & data
+    if (logAlpha > 0.15) {
+      const eraBands = computeEraBands(story.p, layout, maxYbp);
+      ctx.save();
+      ctx.globalAlpha = logAlpha;
+      for (const band of eraBands) {
+        ctx.fillStyle = isLight ? band.fillLight : band.fillDark;
+        ctx.fillRect(ox + band.x1, plotTop, band.width, plotH);
+        if (band.width >= (isWide ? 72 : 90)) {
+          ctx.textAlign = "center";
+          ctx.fillStyle = isLight
+            ? "rgba(71, 85, 105, 0.45)"
+            : "rgba(148, 163, 184, 0.36)";
+          ctx.font = `600 ${isWide ? 11 : 13.5}px ${SANS}`;
+          ctx.fillText(
+            band.label.toUpperCase(),
+            ox + band.x1 + band.width / 2,
+            plotBottom - 10
+          );
+        }
+      }
+      ctx.restore();
+    }
 
     // Grid lines
     for (const tk of scales.gridLines) {
@@ -1141,16 +1175,28 @@ export function drawStoryCardOnCanvas(
         ctx.lineWidth = 2;
         ctx.stroke();
 
-        // Series-colored anchor dot inside pill so ownership is unmistakable
-        ctx.fillStyle = c.color;
-        ctx.beginPath();
-        ctx.arc(bx + 13, by + pillH / 2, 4.5, 0, Math.PI * 2);
-        ctx.fill();
+        // Milestone line glyph (when available) or series-colored dot inside pill
+        const glyph = inferMilestoneGlyph(c.label);
+        if (glyph) {
+          drawMilestoneGlyphCanvas(
+            ctx,
+            glyph,
+            bx + 15,
+            by + pillH / 2,
+            isWide ? 12 : 15,
+            c.color
+          );
+        } else {
+          ctx.fillStyle = c.color;
+          ctx.beginPath();
+          ctx.arc(bx + 13, by + pillH / 2, 4.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
 
         ctx.textAlign = "left";
         ctx.fillStyle = palette.textPrimary;
         ctx.font = `600 ${calloutFontSize}px ${SANS}`;
-        ctx.fillText(c.label, bx + 24, by + pillH * 0.67);
+        ctx.fillText(c.label, bx + (glyph ? 27 : 24), by + pillH * 0.67);
       }
     }
 
@@ -1250,7 +1296,7 @@ export function drawStoryCardOnCanvas(
       const first = Math.max(1e-12, t.points[0].value);
       const last = Math.max(1e-12, t.points[t.points.length - 1].value);
       const mult = formatGrowthMultiplier(first, last);
-      const shortName = t.name.length > 26 ? `${t.name.slice(0, 25)}…` : t.name;
+      const shortName = t.name.length > 34 ? `${t.name.slice(0, 33)}…` : t.name;
       ctx.font = `600 ${legSize}px ${SANS}`;
       const nameW = ctx.measureText(`${shortName} `).width;
       ctx.font = `700 ${legSize}px ${MONO}`;

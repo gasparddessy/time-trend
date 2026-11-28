@@ -241,7 +241,7 @@ export function StoryGallery({
                           {preset.subheading}
                         </span>
                       </div>
-                      <h4 className="text-base font-bold text-slate-50 leading-snug group-hover:text-sky-300 transition-colors">
+                      <h4 className="font-editorial text-lg font-semibold text-slate-50 leading-snug group-hover:text-sky-300 transition-colors">
                         {preset.hook}
                       </h4>
                       <p className="text-xs text-slate-400 leading-relaxed">
@@ -331,7 +331,7 @@ export function StoryGallery({
                           {row.time_window}
                         </span>
                       </div>
-                      <h4 className="text-sm font-bold text-slate-100 leading-snug">
+                      <h4 className="font-editorial text-base font-semibold text-slate-100 leading-snug">
                         {storyObj.hook}
                       </h4>
                       <p className="text-xs text-slate-400 leading-relaxed">

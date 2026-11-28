@@ -31,6 +31,10 @@
     {
       "source": "/stories",
       "destination": "/index.html"
+    },
+    {
+      "source": "/scroll",
+      "destination": "/index.html"
     }
   ]
 }

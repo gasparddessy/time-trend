@@ -1,6 +1,9 @@
+import { getTimeWindow } from "../data/builtinTrends";
 import type { SharePlatform, Story, Trend } from "../types/trend";
-import { easeInOutCubic } from "./scales";
+import { easeInOutCubic, lerp } from "./scales";
 import { drawStoryCardOnCanvas, SHARE_FORMAT_SPECS } from "./storyCardRenderer";
+
+export type VideoAnimationStyle = "reveal" | "powers_zoom";
 
 export interface RevealVideoResult {
   blob: Blob;
@@ -38,17 +41,32 @@ function pickSupportedVideoMime(): { mimeType: string; ext: "mp4" | "webm" } {
   return { mimeType: "video/webm", ext: "webm" };
 }
 
+function formatZoomSpanCaption(ybp: number): string {
+  if (ybp >= 500_000) return "Span: 2,000,000 years";
+  if (ybp >= 10_000) return `Span: ${Math.round(ybp / 1000)}k years`;
+  if (ybp >= 1_000) return `Span: ${(ybp / 1000).toFixed(1).replace(/\.0$/, "")}k years`;
+  return `Span: Last ${Math.max(10, Math.round(ybp))} years`;
+}
+
 /**
- * Records a crisp ~6.5s 9:16 (1080×1920, 30fps) Linear -> Log reveal animation
- * directly in the browser using Canvas 2D + MediaRecorder (zero server cost!).
+ * Records a crisp ~6.5s 9:16 (1080×1920, 30fps) animation directly in the browser:
+ * - `reveal`: Normal Linear flat line -> smooth morph -> Humanity Curve Log Card
+ * - `powers_zoom`: Powers-of-time continuous zoom from 2M years -> 10 years, then settles on the Story Card
  */
 export async function recordRevealVideo(params: {
   story: Story;
   trends: Trend[];
   platform?: SharePlatform;
+  animationStyle?: VideoAnimationStyle;
   onProgress?: (fraction: number) => void;
 }): Promise<RevealVideoResult> {
-  const { story, trends, platform = "instagram", onProgress } = params;
+  const {
+    story,
+    trends,
+    platform = "instagram",
+    animationStyle = "reveal",
+    onProgress,
+  } = params;
 
   if (!isRevealVideoSupported()) {
     throw new Error("In-browser video export is not supported in this browser.");
@@ -89,23 +107,30 @@ export async function recordRevealVideo(params: {
     };
   });
 
-  // Timeline (ms):
-  // 0 .. 1500: hold Normal Linear flat line
-  // 1500 .. 3800: smooth easeInOutCubic morph Linear -> Humanity Curve Log
-  // 3800 .. 6500: hold final Story Card with Hook, Callouts & Footer
-  const HOLD_LINEAR_MS = 1500;
-  const MORPH_MS = 2300;
   const TOTAL_MS = 6500;
+  const targetMaxYbp = getTimeWindow(story.timeWindow).maxYbp;
 
-  // Draw initial frame before starting recorder
-  drawStoryCardOnCanvas(canvas, {
-    story,
-    trends,
-    format: "story",
-    platform,
-    morphT: 0,
-    overrideCaption: "On a normal chart, 99.9% of history is flat.",
-  });
+  // Initial frame
+  if (animationStyle === "powers_zoom") {
+    drawStoryCardOnCanvas(canvas, {
+      story,
+      trends,
+      format: "story",
+      platform,
+      morphT: 1,
+      overrideMaxYbp: 2_000_000,
+      overrideCaption: "Powers of time: 2,000,000 years",
+    });
+  } else {
+    drawStoryCardOnCanvas(canvas, {
+      story,
+      trends,
+      format: "story",
+      platform,
+      morphT: 0,
+      overrideCaption: "On a normal chart, 99.9% of history is flat.",
+    });
+  }
 
   recorder.start(250);
   const startTs = performance.now();
@@ -116,29 +141,63 @@ export async function recordRevealVideo(params: {
       const frac = Math.min(1, elapsed / TOTAL_MS);
       onProgress?.(frac);
 
-      let morphT = 1;
-      let caption: string | undefined;
+      if (animationStyle === "powers_zoom") {
+        // 0..3800ms: smooth log zoom 2,000,000 -> 10 years
+        // 3800..4700ms: pull back to story's framed window
+        // 4700..6500ms: hold clean final Story Card
+        let currentMaxYbp = targetMaxYbp;
+        let caption: string | undefined;
+        if (elapsed < 3800) {
+          const t = easeInOutCubic(elapsed / 3800);
+          const logSpan = lerp(Math.log10(2_000_000), Math.log10(10), t);
+          currentMaxYbp = Math.pow(10, logSpan);
+          caption = formatZoomSpanCaption(currentMaxYbp);
+        } else if (elapsed < 4700) {
+          const t = easeInOutCubic((elapsed - 3800) / 900);
+          const logSpan = lerp(Math.log10(10), Math.log10(targetMaxYbp), t);
+          currentMaxYbp = Math.pow(10, logSpan);
+          caption = "Every era on one fair log scale.";
+        } else {
+          currentMaxYbp = targetMaxYbp;
+          caption = undefined;
+        }
 
-      if (elapsed < HOLD_LINEAR_MS) {
-        morphT = 0;
-        caption = "On a normal chart, 99.9% of history is flat.";
-      } else if (elapsed < HOLD_LINEAR_MS + MORPH_MS) {
-        const t = (elapsed - HOLD_LINEAR_MS) / MORPH_MS;
-        morphT = easeInOutCubic(Math.min(1, Math.max(0, t)));
-        caption = "On Humanity Curve, every era gets room.";
+        drawStoryCardOnCanvas(canvas, {
+          story,
+          trends,
+          format: "story",
+          platform,
+          morphT: 1,
+          overrideMaxYbp: currentMaxYbp,
+          overrideCaption: caption,
+        });
       } else {
-        morphT = 1;
-        caption = undefined;
-      }
+        const HOLD_LINEAR_MS = 1500;
+        const MORPH_MS = 2300;
+        let morphT = 1;
+        let caption: string | undefined;
 
-      drawStoryCardOnCanvas(canvas, {
-        story,
-        trends,
-        format: "story",
-        platform,
-        morphT,
-        overrideCaption: caption,
-      });
+        if (elapsed < HOLD_LINEAR_MS) {
+          morphT = 0;
+          caption = "On a normal chart, 99.9% of history is flat.";
+        } else if (elapsed < HOLD_LINEAR_MS + MORPH_MS) {
+          const t = (elapsed - HOLD_LINEAR_MS) / MORPH_MS;
+          morphT = easeInOutCubic(Math.min(1, Math.max(0, t)));
+          caption = "On Humanity Curve, every era gets room.";
+        } else {
+          morphT = 1;
+          caption = undefined;
+        }
+
+        drawStoryCardOnCanvas(canvas, {
+          story,
+          trends,
+          format: "story",
+          platform,
+          morphT,
+          overrideCaption: caption,
+        });
+      }
 
       if (elapsed < TOTAL_MS) {
         requestAnimationFrame(tick);

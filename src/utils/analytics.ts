@@ -34,7 +34,14 @@ export type AnalyticsEventName =
   | "guess_game_started"
   | "guess_game_completed"
   | "guess_result_shared"
-  | "gallery_tab_changed";
+  | "gallery_tab_changed"
+  // Phase 9 additions
+  | "scroll_history_opened"
+  | "scroll_history_completed"
+  | "hook_style_selected"
+  | "poll_draft_copied"
+  | "classroom_mode_opened"
+  | "classroom_printed";
 
 let currentStoryId = "weapons";
 

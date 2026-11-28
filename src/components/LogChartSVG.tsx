@@ -14,6 +14,7 @@ import type {
 import { suggestNextComparison } from "../utils/autoFit";
 import { trackEvent } from "../utils/analytics";
 import { recordComboClientEvent } from "../utils/comboTracker";
+import { computeEraBands } from "../utils/eraBands";
 import {
   buildTrendsCsv,
   buildTrendsJson,
@@ -22,6 +23,11 @@ import {
   triggerDownload,
 } from "../utils/exporters";
 import { formatValueHuman, formatValueSci } from "../utils/formatters";
+import {
+  computeLiveGrowthRate,
+  formatLiveGrowthLine,
+} from "../utils/liveGrowth";
+import { inferMilestoneGlyph } from "../utils/milestoneGlyphs";
 import {
   computeChartCallouts,
   computeEndpointBadges,
@@ -42,6 +48,7 @@ import {
 import { GuessCurveGame } from "./GuessCurveGame";
 import { LifetimeModal } from "./LifetimeModal";
 import { MarkerIcon, PlotSvgMarker } from "./MarkerIcon";
+import { MilestoneSvgGlyph } from "./MilestoneSvgGlyph";
 import { MobileShareSheet } from "./MobileShareSheet";
 import { ShareModal } from "./ShareModal";
 import {
@@ -72,6 +79,7 @@ interface LogChartSVGProps {
   yOffsets: Record<string, number>;
   isAutoFit: boolean;
   isEmbed?: boolean;
+  isClassroom?: boolean;
   onSelectStory: (story: StoryPreset) => void;
   onApplyAutoFit: (format?: ShareFormat | "workspace") => void;
   onTogglePinScale: (id: string) => void;
@@ -84,6 +92,7 @@ interface LogChartSVGProps {
   onOpenExplorer?: () => void;
   onStartRemix?: (sourceId: string) => void;
   onSurpriseMe?: () => void;
+  onOpenScrollHistory?: () => void;
 }
 
 const Y_MODES: ReadonlyArray<{ id: AxisMode; label: string; title: string }> = [
@@ -123,6 +132,7 @@ export function LogChartSVG({
   yOffsets,
   isAutoFit,
   isEmbed = false,
+  isClassroom = false,
   onSelectStory,
   onApplyAutoFit,
   onTogglePinScale,
@@ -135,6 +145,7 @@ export function LogChartSVG({
   onOpenExplorer,
   onStartRemix,
   onSurpriseMe,
+  onOpenScrollHistory,
 }: LogChartSVGProps) {
   const wrapperRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
@@ -266,12 +277,25 @@ export function LogChartSVG({
 
       const startVal = morphTRef.current;
       const startTs = performance.now();
+      let hapticFired = false;
 
       const step = (now: number) => {
         const elapsed = now - startTs;
         const progress = Math.min(1, elapsed / durationMs);
         const eased = easeInOutCubic(progress);
-        setMorphT(lerp(startVal, target, eased));
+        const nextT = lerp(startVal, target, eased);
+        setMorphT(nextT);
+        // Phase 9: Gentle Android haptic tick when reveal crosses the sharpest cliff (~72%)
+        if (target === 1 && !hapticFired && nextT >= 0.72) {
+          hapticFired = true;
+          try {
+            if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
+              navigator.vibrate(18);
+            }
+          } catch {
+            // Safely ignored on iOS/desktop
+          }
+        }
         if (progress < 1) {
           morphRafRef.current = requestAnimationFrame(step);
         } else {
@@ -599,6 +623,34 @@ export function LogChartSVG({
     return { seriesPaths: paths, renderedPoints: visiblePts };
   }, [activeTrends, layout, maxYbp, morphT, p, plotBottom, scales.yMapByTrend]);
 
+  // Phase 9: Live growth counter under the chart (pauses when hidden; static with reduced motion)
+  const liveGrowthRate = useMemo(
+    () => computeLiveGrowthRate(activeTrends),
+    [activeTrends]
+  );
+  const [liveSeconds, setLiveSeconds] = useState(1);
+  useEffect(() => {
+    setLiveSeconds(1);
+    if (!liveGrowthRate) return;
+    if (
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches
+    ) {
+      return;
+    }
+    const id = window.setInterval(() => {
+      if (!document.hidden) {
+        setLiveSeconds((s) => s + 1);
+      }
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [liveGrowthRate]);
+
+  const eraBands = useMemo(
+    () => computeEraBands(p, layout, maxYbp),
+    [p, layout, maxYbp]
+  );
+
   const chartCallouts = useMemo(
     () => computeChartCallouts(seriesPaths, layout, maxYbp, isMobile),
     [seriesPaths, layout, maxYbp, isMobile]
@@ -832,7 +884,7 @@ export function LogChartSVG({
       onMouseLeave={() => setCarouselHoverPaused(false)}
     >
       {/* Phase 8: Instagram-Stories Style Auto-Sliding Progress Bar */}
-      {!isEmbed && (
+      {!isEmbed && !isClassroom && (
         <StoryCarouselBar
           slides={carouselSlides}
           activeIndex={carouselIndex}
@@ -853,6 +905,7 @@ export function LogChartSVG({
       )}
 
       {/* Phase 7 One-Row Toolbar: Story chips on the left · Why log?, Adjust & Share on the right */}
+      {!isClassroom && (
       <div className="flex items-center justify-between gap-2 mb-3 pb-2.5 border-b border-slate-800/80">
         <div className="relative flex-1 min-w-0">
           <div
@@ -980,15 +1033,22 @@ export function LogChartSVG({
           </button>
         </div>
       </div>
+      )}
 
-      {/* Unified Story Header (Hook + Headline + Frame Line, WYSIWYG with Card) */}
+      {/* Unified Story Header (Editorial Display Serif Hook + Headline + Frame Line, WYSIWYG with Card) */}
       <div className="mb-2.5 sm:mb-3 min-w-0">
-        {currentStory.remixedFrom && (
+        {currentStory.remixedFrom && !isClassroom && (
           <div className="mb-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono-num bg-indigo-500/15 border border-indigo-400/30 text-indigo-300">
             <span>remixed from hucurve.com/s/{currentStory.remixedFrom}</span>
           </div>
         )}
-        <h2 className="text-[16px] sm:text-[20px] font-bold text-slate-50 leading-snug tracking-tight">
+        <h2
+          className={
+            isClassroom
+              ? "font-editorial text-2xl sm:text-4xl font-semibold text-slate-50 leading-tight tracking-tight"
+              : "font-editorial text-[19px] sm:text-[25px] font-semibold text-slate-50 leading-snug tracking-tight"
+          }
+        >
           {chartHook}
         </h2>
         <p className="text-xs sm:text-[13px] text-slate-300 mt-0.5 leading-snug">
@@ -1103,6 +1163,35 @@ export function LogChartSVG({
                 />
               </clipPath>
             </defs>
+
+            {/* Phase 9: Faint Era Bands (Stone Age, Farming, Industrial, Digital) behind data */}
+            <g className="era-bands" opacity={logChromeOpacity}>
+              {eraBands.map((band) => (
+                <g key={band.id}>
+                  <rect
+                    x={band.x1}
+                    y={plotTop}
+                    width={band.width}
+                    height={plotH}
+                    fill={band.fillDark}
+                  />
+                  {band.width >= (isMobile ? 48 : 66) && (
+                    <text
+                      x={band.x1 + band.width / 2}
+                      y={plotBottom - 7}
+                      textAnchor="middle"
+                      fill="#94A3B8"
+                      fillOpacity="0.38"
+                      fontSize={isMobile ? "8" : "9.2"}
+                      fontWeight="600"
+                      letterSpacing="0.06em"
+                    >
+                      {band.label.toUpperCase()}
+                    </text>
+                  )}
+                </g>
+              ))}
+            </g>
 
             {/* Horizontal Grid Lines */}
             <g className="grid-group">
@@ -1456,6 +1545,32 @@ export function LogChartSVG({
               })}
             </g>
 
+            {/* Living "Present" Endpoint Pulsing Halos (unclipped at plotRight; static with prefers-reduced-motion) */}
+            {logChromeOpacity > 0.7 && (
+              <g className="present-halos" pointerEvents="none" opacity={logChromeOpacity}>
+                {seriesPaths.map(({ trend, pts }) => {
+                  const latest = pts[pts.length - 1];
+                  if (!latest || latest.pt.yearsBeforePresent > 1.5) return null;
+                  const isDimmed =
+                    hoveredPoint !== null && hoveredPoint.trendId !== trend.id;
+                  return (
+                    <circle
+                      key={`present-halo-${trend.id}`}
+                      data-present-pulse="true"
+                      cx={latest.x}
+                      cy={latest.y}
+                      r={5.5}
+                      fill="none"
+                      stroke={trend.color}
+                      strokeWidth="1.7"
+                      opacity={isDimmed ? 0.2 : 0.85}
+                      className="present-pulse-ring"
+                    />
+                  );
+                })}
+              </g>
+            )}
+
             {/* Direct On-Chart Landmark Milestone Callouts */}
             <g
               className="milestone-callouts"
@@ -1471,6 +1586,10 @@ export function LogChartSVG({
                 );
                 const anchorY =
                   c.boxY + c.boxH < c.py ? c.boxY + c.boxH : c.boxY;
+                const glyph = inferMilestoneGlyph(c.label);
+                const extraW = glyph ? 13 : 0;
+                const drawBoxW = c.boxW + extraW;
+                const drawBoxX = Math.min(c.boxX, plotRight - drawBoxW - 4);
                 return (
                   <g key={c.id} opacity={isDimmed ? 0.2 : 0.94}>
                     <line
@@ -1484,21 +1603,30 @@ export function LogChartSVG({
                       opacity="0.65"
                     />
                     <rect
-                      x={c.boxX}
+                      x={drawBoxX}
                       y={c.boxY}
-                      width={c.boxW}
+                      width={drawBoxW}
                       height={c.boxH}
                       rx={5}
                       fill="#070C18"
                       fillOpacity="0.92"
                       stroke={c.color}
-                      strokeOpacity="0.5"
-                      strokeWidth="0.9"
+                      strokeOpacity="0.65"
+                      strokeWidth="1.1"
                     />
+                    {glyph && (
+                      <MilestoneSvgGlyph
+                        glyph={glyph}
+                        x={drawBoxX + 9}
+                        y={c.boxY + c.boxH / 2}
+                        size={9.5}
+                        color={c.color}
+                      />
+                    )}
                     <text
-                      x={c.boxX + c.boxW / 2}
+                      x={drawBoxX + (glyph ? 16 : drawBoxW / 2)}
                       y={c.boxY + c.boxH / 2 + 3.2}
-                      textAnchor="middle"
+                      textAnchor={glyph ? "start" : "middle"}
                       fill="#E2E8F0"
                       fontSize={isMobile ? "8.2" : "9.2"}
                       fontWeight="500"
@@ -1957,8 +2085,21 @@ export function LogChartSVG({
         </span>
       </div>
 
-      {/* Phase 8 Interactive Play & Remix Bar: Remix, + Add a curve, Your Lifetime, Guess the Curve, Surprise me */}
-      {!isEmbed && activeTrends.length > 0 && (
+      {/* Phase 9: Live Growth Line under the chart (derived from real latest dataset rate) */}
+      {liveGrowthRate && !isEmbed && (
+        <div className="mt-2.5 px-3 py-1.5 rounded-xl bg-[#080E1E] border border-slate-800/80 flex items-center gap-2 text-[11px] sm:text-xs text-slate-300">
+          <span
+            className="w-2 h-2 rounded-full shrink-0"
+            style={{ backgroundColor: liveGrowthRate.color }}
+          />
+          <span className="font-mono-num">
+            {formatLiveGrowthLine(liveGrowthRate, liveSeconds)}
+          </span>
+        </div>
+      )}
+
+      {/* Phase 8 Interactive Play & Remix Bar: Remix, + Add a curve, Your Lifetime, Guess the Curve, Scroll 10k yrs, Surprise me */}
+      {!isEmbed && !isClassroom && activeTrends.length > 0 && (
         <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
           <button
             type="button"
@@ -2012,6 +2153,20 @@ export function LogChartSVG({
             <span>Guess the curve</span>
           </button>
 
+          {onOpenScrollHistory && (
+            <button
+              type="button"
+              onClick={() => {
+                markFirstInteraction("scroll_history");
+                onOpenScrollHistory();
+              }}
+              className="ui-btn inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-medium bg-[#080E1E] border border-slate-800 text-rose-200 hover:border-rose-400/40 cursor-pointer"
+              title="Scroll horizontally through 10,000 years on a flat linear scale"
+            >
+              <span>Scroll 10k yrs →</span>
+            </button>
+          )}
+
           {onSurpriseMe && (
             <button
               type="button"
@@ -2029,7 +2184,7 @@ export function LogChartSVG({
       )}
 
       {/* Deterministic "Try comparing with..." Discovery Pill */}
-      {nextSuggestion && activeTrends.length > 0 && activeTrends.length < 4 && (
+      {!isClassroom && nextSuggestion && activeTrends.length > 0 && activeTrends.length < 4 && (
         <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#0B1221]/80 border border-slate-800/80">
           <div className="flex flex-wrap items-center gap-2 text-xs min-w-0">
             <span className="text-slate-400 shrink-0">Try comparing with:</span>
@@ -2396,7 +2551,7 @@ export function LogChartSVG({
       )}
 
       {/* Fixed Mobile Bottom CTA Bar (<768px): Opens Preview-First MobileShareSheet in <100ms */}
-      {!isEmbed && !hoveredPoint && activeTrends.length > 0 && (
+      {!isEmbed && !isClassroom && !hoveredPoint && activeTrends.length > 0 && (
         <div className="fixed inset-x-0 bottom-0 z-30 md:hidden px-3 py-2.5 bg-[#070C18]/92 backdrop-blur-md border-t border-slate-800 flex items-center gap-2">
           <button
             type="button"
@@ -2429,8 +2584,10 @@ export function LogChartSVG({
         open={mobileShareOpen}
         onClose={() => setMobileShareOpen(false)}
         onOpenCustomize={(fmt) => openShareStudio(fmt)}
+        onChangeHook={onChangeHook}
         story={currentStory}
         trends={allTrends}
+        activeTrends={activeTrends}
         preRenderedPortraitBlob={preRenderedPortrait?.blob ?? null}
         preRenderedPortraitUrl={preRenderedPortrait?.url ?? null}
       />

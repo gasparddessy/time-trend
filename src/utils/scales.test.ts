@@ -12,10 +12,15 @@ import {
 import {
   APP_PUBLIC_URL,
   buildShareDraftText,
+  buildStoryPollDraft,
   buildStoryPostDraft,
   buildTrendsCsv,
   buildTrendsJson,
 } from "./exporters";
+import { computeEraBands } from "./eraBands";
+import { inferMilestoneGlyph } from "./milestoneGlyphs";
+import { computeLiveGrowthRate, formatLiveGrowthLine } from "./liveGrowth";
+import { buildHookStyleVariants } from "./hookStyles";
 import {
   buildStoryEmbedCode,
   buildStoryShareUrl,
@@ -778,5 +783,43 @@ describe("Formatters, sanitization, export & rate limiting", () => {
     expect(qs).toContain("rf=weapons");
     expect(decodeViewFromUrl("/", qs)?.remixedFrom).toBe("weapons");
     expect(AUTO_STORY_SCORE_THRESHOLD).toBe(30);
+  });
+
+  it("computes Phase 9 era bands, milestone glyphs, live growth rate, 3 hook styles, and poll drafts", () => {
+    const l = computeLayout(960, 2, true);
+    const bands = computeEraBands(0.55, l, 2_000_000);
+    expect(bands.map((b) => b.id)).toEqual([
+      "stone_age",
+      "farming",
+      "industrial",
+      "digital",
+    ]);
+
+    expect(inferMilestoneGlyph("Tsar Bomba (1961)")).toBe("atom");
+    expect(inferMilestoneGlyph("V-2 Rocket")).toBe("rocket");
+    expect(inferMilestoneGlyph("Agriculture")).toBe("wheat");
+    expect(inferMilestoneGlyph("Electric Bulb")).toBe("bulb");
+
+    const pop = BUILTIN_TRENDS.find((t) => t.id === "global_population")!;
+    const rate = computeLiveGrowthRate([pop]);
+    expect(rate).not.toBeNull();
+    expect(rate!.perSecond).toBeGreaterThan(1);
+    expect(formatLiveGrowthLine(rate!, 30)).toContain("Since you opened this page");
+
+    const weapons = getStoryPresetById("weapons")!;
+    const variants = buildHookStyleVariants(weapons, [BUILTIN_TRENDS[0], pop]);
+    expect(variants.shocking.length).toBeGreaterThan(20);
+    expect(variants.optimistic.length).toBeGreaterThan(20);
+    expect(variants.contrarian.length).toBeGreaterThan(20);
+
+    const poll = buildStoryPollDraft({
+      platform: "linkedin",
+      activeTrends: [BUILTIN_TRENDS[0], pop],
+      allTrends: [...BUILTIN_TRENDS],
+      shareUrl: "https://www.hucurve.com/s/weapons",
+    });
+    expect(poll.pollText).toContain("Which grew faster since 1900?".toLowerCase().slice(1));
+    expect(poll.pollText).toContain("A personal project by Gaspard Dessy, CEO of Portcities");
+    expect(poll.replyText).toContain("https://www.hucurve.com/s/weapons");
   });
 });
