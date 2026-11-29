@@ -37,6 +37,18 @@ describe("WP14.6 — Universal H.264 MP4 Export (Never WebM)", () => {
       video: { codec: "avc", width: 1080, height: 1350 },
       fastStart: "in-memory",
     });
+    muxer.addVideoChunkRaw(
+      new Uint8Array([0x00, 0x00, 0x00, 0x02, 0x65, 0x88]),
+      "key",
+      0,
+      33_333,
+      {
+        decoderConfig: {
+          codec: "avc1.420028",
+          description: new Uint8Array([1, 66, 0, 40, 255, 225, 0, 0, 1, 0, 0]),
+        },
+      }
+    );
     muxer.finalize();
     const bytes = new Uint8Array(target.buffer);
     const header = String.fromCharCode(...bytes.slice(4, 8));
