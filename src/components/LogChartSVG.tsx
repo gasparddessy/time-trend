@@ -65,6 +65,7 @@ import {
   SHARE_FORMAT_SPECS,
 } from "../utils/storyCardRenderer";
 import { AnimatedHookText } from "./AnimatedHookText";
+import { CardChat } from "./CardChat";
 import { SourcesSheet } from "./SourcesSheet";
 import {
   StoryCarouselBar,
@@ -215,6 +216,13 @@ export function LogChartSVG({
   const [playMenuOpen, setPlayMenuOpen] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [sourcesOpen, setSourcesOpen] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [takeDraftText, setTakeDraftText] = useState("");
+  const [impInitialKind, setImpInitialKind] = useState<
+    "hook" | "data_correction" | "pairing" | "title_callout"
+  >("hook");
+  const [impInitialText, setImpInitialText] = useState("");
+  const [impInitialSource, setImpInitialSource] = useState("");
   const [showEraBands, setShowEraBands] = useState(false);
   const [lifetimeOpen, setLifetimeOpen] = useState(false);
   const [lifetimeBirthYear, setLifetimeBirthYear] = useState<number | null>(null);
@@ -1174,6 +1182,7 @@ export function LogChartSVG({
                   playMenuOpen ||
                   moreMenuOpen ||
                   sourcesOpen ||
+                  chatOpen ||
                   lifetimeOpen ||
                   guessOpen ||
                   takeModalOpen ||
@@ -2245,16 +2254,7 @@ export function LogChartSVG({
               data-first-screen-action="take"
               onClick={() => {
                 markFirstInteraction("take_open");
-                setShareTargetTake(null);
-                setTakeModalMode("take");
-                setTakeInitialStance(
-                  userReaction === "hope"
-                    ? "optimistic"
-                    : userReaction === "worry"
-                      ? "worried"
-                      : "neutral"
-                );
-                setTakeModalOpen(true);
+                setChatOpen(true);
               }}
               className="ui-btn min-h-[46px] px-4 py-2.5 rounded-xl bg-[var(--hc-accent)] hover:opacity-95 text-white text-[15px] font-semibold inline-flex items-center justify-center cursor-pointer"
             >
@@ -2415,6 +2415,47 @@ export function LogChartSVG({
       )}
         </div>
       </div>
+
+      {/* WP15.1: Chat with the card */}
+      <CardChat
+        open={chatOpen}
+        onClose={() => setChatOpen(false)}
+        story={currentStory}
+        activeTrends={activeTrends}
+        allTrends={allTrends}
+        keyYearLabel={keyMomentTick?.label ?? null}
+        onConfirmTake={({ text, stance }) => {
+          setChatOpen(false);
+          setShareTargetTake(null);
+          setSplitTargetPair(null);
+          setTakeModalMode("take");
+          setTakeDraftText(text);
+          setTakeInitialStance(
+            stance ??
+              (userReaction === "hope"
+                ? "optimistic"
+                : userReaction === "worry"
+                  ? "worried"
+                  : "neutral")
+          );
+          setTakeModalOpen(true);
+        }}
+        onConfirmFix={({ kind, suggestion, sourceUrl }) => {
+          setChatOpen(false);
+          setShareTargetTake(null);
+          setSplitTargetPair(null);
+          setTakeModalMode("improve");
+          setImpInitialKind(kind);
+          setImpInitialText(suggestion);
+          setImpInitialSource(sourceUrl || "");
+          setTakeModalOpen(true);
+        }}
+        onConfirmCompare={() => {
+          setChatOpen(false);
+          if (onOpenExplorer) onOpenExplorer();
+          else handleOpenRemix();
+        }}
+      />
 
       {/* WP14.4: One-tap Sources Sheet */}
       <SourcesSheet
@@ -3049,6 +3090,10 @@ export function LogChartSVG({
             open={takeModalOpen}
             initialMode={takeModalMode}
             initialStance={takeInitialStance}
+            initialDraftText={takeDraftText}
+            initialImprovementKind={impInitialKind}
+            initialImprovementText={impInitialText}
+            initialImprovementSource={impInitialSource}
             initialShareTake={shareTargetTake}
             initialSplitPair={splitTargetPair}
             onClose={() => {

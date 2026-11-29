@@ -31,6 +31,10 @@ interface TakeComposerModalProps {
   open: boolean;
   initialMode?: "take" | "improve";
   initialStance?: "optimistic" | "worried" | "contrarian" | "neutral";
+  initialDraftText?: string;
+  initialImprovementKind?: "hook" | "data_correction" | "pairing" | "title_callout";
+  initialImprovementText?: string;
+  initialImprovementSource?: string;
   initialShareTake?: UiCommunityTake | null;
   initialSplitPair?: { hope: UiCommunityTake; worry: UiCommunityTake } | null;
   onClose: () => void;
@@ -46,6 +50,10 @@ export function TakeComposerModal({
   open,
   initialMode = "take",
   initialStance = "neutral",
+  initialDraftText = "",
+  initialImprovementKind = "hook",
+  initialImprovementText = "",
+  initialImprovementSource = "",
   initialShareTake = null,
   initialSplitPair = null,
   onClose,
@@ -146,6 +154,10 @@ export function TakeComposerModal({
     if (!open) return;
     setMode(initialMode);
     setStance(initialStance);
+    if (initialDraftText) setText(initialDraftText.slice(0, 280));
+    setImpKind(initialImprovementKind);
+    if (initialImprovementText) setImpText(initialImprovementText.slice(0, 400));
+    if (initialImprovementSource) setImpSource(initialImprovementSource.slice(0, 300));
     setFeedback(null);
     setCoachWarnings([]);
     setSuggestedFix(null);
