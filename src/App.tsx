@@ -1,7 +1,8 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { LogChartSVG } from "./components/LogChartSVG";
 import { TrendPillBar } from "./components/TrendPillBar";
-import type { StoryPreset } from "./data/stories";
+import { STORY_PRESETS, type StoryPreset } from "./data/stories";
+import { resolveFeaturedStory } from "./utils/storySelection";
 import { useGeminiResearcher } from "./hooks/useGeminiResearcher";
 import { useTrendsStore } from "./hooks/useTrendsStore";
 
@@ -133,6 +134,11 @@ export default function App() {
     for (const r of cardRankings) map[r.id] = r.rank;
     return map;
   }, [cardRankings]);
+
+  const curveOfTheWeek = useMemo(
+    () => resolveFeaturedStory(STORY_PRESETS, cardRankings),
+    [cardRankings]
+  );
 
   // Phase 10 Part A: visibility-aware impression, 5s view & capped dwell tracker
   const activeTrendIdsKey = store.currentStory.trendIds.join(",");
@@ -593,6 +599,7 @@ export default function App() {
           <StoryGallery
             trends={store.trends}
             cardRankOrder={cardRankOrder}
+            curveOfTheWeekId={curveOfTheWeek.id}
             onOpenStory={handleOpenGalleryStory}
             onBackToExplorer={navigateToExplorer}
             onSurpriseMe={() => {
@@ -624,6 +631,7 @@ export default function App() {
               activeTrends={store.activeTrends}
               allTrends={store.trends}
               carouselPresets={store.carouselOrder}
+              curveOfTheWeek={curveOfTheWeek}
               continueStory={store.continueStory}
               onDismissContinue={store.dismissContinueStory}
               yMode={store.yMode}
