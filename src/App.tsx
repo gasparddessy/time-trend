@@ -445,14 +445,14 @@ export default function App() {
 
   return (
     <div
-      className={`mx-auto px-4 sm:px-6 py-3 sm:py-5 min-h-screen transition-[max-width] duration-200 ${
+      className={`mx-auto px-4 sm:px-6 lg:px-10 py-3 sm:py-5 min-h-screen flex flex-col justify-between transition-[max-width] duration-200 ${
         isWhyRoute || isTermsRoute
           ? "max-w-[720px]"
           : sidebarOpen && !isStoriesRoute && !isScrollRoute
-            ? "max-w-[1320px]"
+            ? "max-w-[1360px]"
             : isStoriesRoute || isScrollRoute
               ? "max-w-[1080px]"
-              : "max-w-[680px] lg:max-w-[1220px]"
+              : "max-w-[680px] lg:max-w-[1360px]"
       }`}
     >
       {/* Calm Editorial App Header (matching docs/design/v1-story.png) */}
@@ -690,7 +690,7 @@ export default function App() {
           />
         </Suspense>
       ) : (
-      <div className="flex flex-col lg:flex-row gap-4 lg:gap-6 items-start">
+      <div className="flex-1 flex flex-col lg:flex-row lg:items-center gap-4 lg:gap-6">
         {/* Main Calm Story Column */}
         <section className="w-full lg:flex-1 min-w-0 flex flex-col gap-3">
           <div>
