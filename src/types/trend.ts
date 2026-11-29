@@ -10,6 +10,15 @@ export type SharePlatform = "x" | "linkedin" | "instagram" | "threads";
 
 export type StoryTheme = "dark" | "light";
 
+export interface StoryInflection {
+  /** Years-before-present coordinate of the vertical dashed inflection divider */
+  ybp: number;
+  /** Short editorial label shown beside the vertical divider (e.g. "AI formal-proof wave · Dec 2025") */
+  label: string;
+  /** Optional regime color shift: calm pre-inflection stroke -> accent post-inflection stroke */
+  shiftRegimeColor?: boolean;
+}
+
 export interface Story {
   id: string;
   presetId?: string;
@@ -28,6 +37,12 @@ export interface Story {
   headline: string;
   frameLine: string;
   pinnedCallouts?: string[];
+  /** Optional vertical "Before / After" dashed inflection divider & regime color shift */
+  inflection?: StoryInflection;
+  /** Show multi-milestone vertical leader stems directly on the primary curve */
+  showMilestoneStems?: boolean;
+  /** Subtle translucent area gradient beneath the primary curve */
+  showAreaFill?: boolean;
   theme: StoryTheme;
   showCredit: boolean;
   source?: "human" | "ai" | "template";

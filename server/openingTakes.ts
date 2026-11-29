@@ -196,6 +196,26 @@ export const OPENING_TAKES: readonly OpeningTakeSeed[] = [
     dataChecked: true,
     featuredInCarousel: false,
   },
+  {
+    id: "opening_ai_math_proofs",
+    cardKey: "ai_math_proofs",
+    text: "In 21 months, formal Lean-verified proofs of Erdős open problems jumped from 1 to 322 — mathematics just crossed into a new gear.",
+    authorName: "Gaspard Dessy",
+    authorHandle: "GaspardBelgium",
+    stance: "optimistic",
+    dataChecked: true,
+    featuredInCarousel: false,
+  },
+  {
+    id: "opening_cyber_vulnerabilities",
+    cardKey: "cyber_vulnerabilities",
+    text: "Published CVEs went from 321 in 1999 to 72,812 in the first nine months of 2026 — both offense and defense are accelerating together.",
+    authorName: "Gaspard Dessy",
+    authorHandle: "GaspardBelgium",
+    stance: "worried",
+    dataChecked: true,
+    featuredInCarousel: false,
+  },
 ];
 
 export function toCommunityTake(seed: OpeningTakeSeed): CommunityTake {

@@ -4,7 +4,7 @@ import { getTimeWindow, yearsSinceYear } from "../data/builtinTrends";
 import { orderTrendsForStory } from "../data/stories";
 import type { GuessCardOverlay, SharePlatform, Story, Trend } from "../types/trend";
 import { formatValueHuman } from "./formatters";
-import { easeInOutCubic, getStoryKeyYear, lerp } from "./scales";
+import { easeInOutCubic, getStoryKeyYear, lerp, resolveSmartScaleProfile } from "./scales";
 import {
   drawStoryCardOnCanvas,
   formatGrowthMultiplier,
@@ -15,6 +15,7 @@ import { APP_DISPLAY_DOMAIN } from "./urlState";
 
 export type AnimationTemplateId =
   | "draw_spike"
+  | "scale_shock"
   | "then_vs_now"
   | "zoom_out"
   | "crossover"
@@ -22,13 +23,14 @@ export type AnimationTemplateId =
 
 export const ANIMATION_TEMPLATE_LABELS: Record<AnimationTemplateId, string> = {
   draw_spike: "Draw & spike",
+  scale_shock: "Scale shock",
   then_vs_now: "Then vs now",
   zoom_out: "Zoom out",
   crossover: "Crossover",
   you_vs_history: "You vs history",
 };
 
-export type VideoAnimationStyle = "draw_spike" | "reveal" | "powers_zoom";
+export type VideoAnimationStyle = "draw_spike" | "scale_shock" | "reveal" | "powers_zoom";
 export type VideoFormat = "portrait" | "story" | "landscape";
 
 /**
@@ -86,6 +88,104 @@ export interface DrawSpikeFrame {
   drawProgress: number;
   yearCounterLabel: string | null;
   yearCounterHighlight: boolean;
+}
+
+export interface ScaleShockFrame extends DrawSpikeFrame {
+  /** Dynamic Y-axis ceiling (null once settled on final full-scale frame) */
+  overrideYMax: number | null;
+}
+
+/**
+ * Phase B "Scale Shock" auto-zooming Y-axis frame planner:
+ * 1) Draws the pre-spike era zoomed tightly onto early values so the past looks calm.
+ * 2) Pauses briefly at the inflection point.
+ * 3) As the modern spike rockets upward, dynamically zooms the Y-axis out to full scale,
+ *    visually compressing the earlier era into the bottom of the frame.
+ * 4) Holds razor-sharp on the finished card for 2s before looping.
+ */
+export function computeScaleShockFrame(params: {
+  elapsedMs: number;
+  story: Story;
+  primaryTrend: Trend | undefined;
+  maxYbp: number;
+  keyYearYbp?: number | null;
+  keyYearLabel?: string | null;
+}): ScaleShockFrame {
+  const { elapsedMs, story, primaryTrend, maxYbp, keyYearYbp, keyYearLabel } = params;
+  const base = computeDrawSpikeFrame({
+    elapsedMs,
+    maxYbp,
+    p: story.p,
+    keyYearYbp: story.inflection?.ybp ?? keyYearYbp,
+    keyYearLabel: keyYearLabel,
+  });
+
+  if (!primaryTrend || primaryTrend.points.length < 3 || story.yMode !== "multi") {
+    return { ...base, overrideYMax: null };
+  }
+
+  const pts = primaryTrend.points;
+  // Refine live counter label from actual trend point timeLabels for sub-year / modern curves
+  const ptIdx = Math.min(
+    pts.length - 1,
+    Math.floor(Math.max(0, Math.min(1, base.drawProgress)) * (pts.length - 1))
+  );
+  const resolvedLabel =
+    base.phase === "hold" ? null : pts[ptIdx]?.timeLabel ?? base.yearCounterLabel;
+
+  const vals = pts.map((pt) => pt.value).filter((v) => v > 0);
+  const fullMax = Math.max(...vals);
+  const inflectionIdx = story.inflection
+    ? Math.max(
+        1,
+        pts.findIndex((pt) => pt.yearsBeforePresent <= story.inflection!.ybp * 1.02)
+      )
+    : Math.max(1, Math.floor(pts.length * 0.55));
+  const earlySlice = pts.slice(0, Math.max(2, inflectionIdx + 1));
+  const earlyMax = Math.max(...earlySlice.map((pt) => pt.value));
+
+  if (fullMax <= earlyMax * 1.35 || base.phase === "hold") {
+    return {
+      ...base,
+      yearCounterLabel: resolvedLabel,
+      overrideYMax: null,
+    };
+  }
+
+  const scaleProfile = resolveSmartScaleProfile({
+    activeTrends: [primaryTrend],
+    maxYbp,
+    yMode: story.yMode,
+  });
+  const isLogY = scaleProfile.yAxisKind === "log";
+  const startCeiling = earlyMax * 1.25;
+  const endCeiling = fullMax * 1.08;
+
+  let overrideYMax: number | null = startCeiling;
+  if (elapsedMs >= DRAW_SPIKE_PAUSE_END_MS && elapsedMs < DRAW_SPIKE_SPIKE_END_MS) {
+    const t = easeInOutCubic(
+      (elapsedMs - DRAW_SPIKE_PAUSE_END_MS) /
+        Math.max(1, DRAW_SPIKE_SPIKE_END_MS - DRAW_SPIKE_PAUSE_END_MS)
+    );
+    overrideYMax = isLogY
+      ? Math.pow(
+          10,
+          lerp(
+            Math.log10(Math.max(1e-9, startCeiling)),
+            Math.log10(Math.max(1e-9, endCeiling)),
+            t
+          )
+        )
+      : lerp(startCeiling, endCeiling, t);
+  } else if (elapsedMs >= DRAW_SPIKE_SPIKE_END_MS) {
+    overrideYMax = null;
+  }
+
+  return {
+    ...base,
+    yearCounterLabel: resolvedLabel,
+    overrideYMax,
+  };
 }
 
 const MP4_MEDIA_RECORDER_MIMES = [
@@ -423,9 +523,39 @@ export async function recordRevealVideo(params: {
     orderedActive.slice(1)
   );
 
-  const TOTAL_MS = animationStyle === "draw_spike" ? DRAW_SPIKE_TOTAL_MS : 6500;
+  const TOTAL_MS =
+    animationStyle === "draw_spike" || animationStyle === "scale_shock"
+      ? DRAW_SPIKE_TOTAL_MS
+      : 6500;
 
   const drawFrameAt = (elapsed: number) => {
+    if (animationStyle === "scale_shock") {
+      const frame = computeScaleShockFrame({
+        elapsedMs: elapsed,
+        story,
+        primaryTrend: orderedActive[0],
+        maxYbp: targetMaxYbp,
+        keyYearYbp: keyYear?.ybp,
+        keyYearLabel: keyYear?.label,
+      });
+      drawStoryCardOnCanvas(canvas, {
+        story,
+        trends,
+        format,
+        platform,
+        morphT: 1,
+        drawProgress: frame.drawProgress,
+        yearCounterLabel: frame.yearCounterLabel,
+        yearCounterHighlight: frame.yearCounterHighlight,
+        overrideYMax: frame.overrideYMax,
+        shareUrlLabel,
+        takeOverlay,
+        overrideWidth: dims.width,
+        overrideHeight: dims.height,
+      });
+      return;
+    }
+
     if (animationStyle === "draw_spike") {
       const frame = computeDrawSpikeFrame({
         elapsedMs: elapsed,
@@ -645,6 +775,7 @@ export async function recordRevealGif(params: {
   story: Story;
   trends: Trend[];
   platform?: SharePlatform;
+  animationStyle?: VideoAnimationStyle;
   takeOverlay?: TakeCardOverlay | null;
   takeId?: string | null;
   onProgress?: (fraction: number) => void;
@@ -653,6 +784,7 @@ export async function recordRevealGif(params: {
     story,
     trends,
     platform = "x",
+    animationStyle = "scale_shock",
     takeOverlay = null,
     takeId = null,
     onProgress,
@@ -696,13 +828,26 @@ export async function recordRevealGif(params: {
 
   for (let i = 0; i < schedule.length; i++) {
     const item = schedule[i];
-    const frame = computeDrawSpikeFrame({
-      elapsedMs: item.elapsedMs,
-      maxYbp: targetMaxYbp,
-      p: story.p,
-      keyYearYbp: keyYear?.ybp,
-      keyYearLabel: keyYear?.label,
-    });
+    const shockFrame =
+      animationStyle === "scale_shock"
+        ? computeScaleShockFrame({
+            elapsedMs: item.elapsedMs,
+            story,
+            primaryTrend: orderedActive[0],
+            maxYbp: targetMaxYbp,
+            keyYearYbp: keyYear?.ybp,
+            keyYearLabel: keyYear?.label,
+          })
+        : null;
+    const frame =
+      shockFrame ??
+      computeDrawSpikeFrame({
+        elapsedMs: item.elapsedMs,
+        maxYbp: targetMaxYbp,
+        p: story.p,
+        keyYearYbp: keyYear?.ybp,
+        keyYearLabel: keyYear?.label,
+      });
     drawStoryCardOnCanvas(hiCanvas, {
       story,
       trends,
@@ -712,6 +857,7 @@ export async function recordRevealGif(params: {
       drawProgress: frame.drawProgress,
       yearCounterLabel: frame.yearCounterLabel,
       yearCounterHighlight: frame.yearCounterHighlight,
+      overrideYMax: shockFrame?.overrideYMax ?? null,
       shareUrlLabel,
       takeOverlay,
       overrideWidth: hiDims.width,
@@ -843,6 +989,27 @@ export function computeTemplateFrameOptions(
     overrideWidth: dims.width,
     overrideHeight: dims.height,
   };
+
+  if (template === "scale_shock") {
+    const frame = computeScaleShockFrame({
+      elapsedMs,
+      story,
+      primaryTrend: primary,
+      maxYbp: targetMaxYbp,
+      keyYearYbp: resolvedHighlightYbp,
+      keyYearLabel: resolvedHighlightLabel,
+    });
+    return {
+      ...base,
+      drawProgress: frame.drawProgress,
+      yearCounterLabel: frame.yearCounterLabel,
+      yearCounterHighlight: frame.yearCounterHighlight,
+      overrideYMax: frame.overrideYMax,
+      hookElapsedMs: elapsedMs,
+      overrideCaption:
+        frame.phase === "key_year_pause" && caption ? caption : undefined,
+    };
+  }
 
   if (template === "draw_spike") {
     const frame = computeDrawSpikeFrame({

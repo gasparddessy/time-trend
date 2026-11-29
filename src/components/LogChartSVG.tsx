@@ -50,6 +50,7 @@ import {
   computeCalmXAxisTicks,
   computeInlineEndpointLabels,
   computeLayout,
+  computeMilestoneStems,
   computeYScales,
   easeInOutCubic,
   findNearestRenderedPoint,
@@ -771,6 +772,26 @@ export function LogChartSVG({
     setScaleOverride("auto");
   }, [currentStory.id]);
 
+  // Phase B: Live in-app Replay ("Draw + Scale Shock") animation state
+  const [replayNonce, setReplayNonce] = useState(0);
+  const [replayDrawProgress, setReplayDrawProgress] = useState<number | null>(null);
+  const [replayYMax, setReplayYMax] = useState<number | null>(null);
+  const [replayYearLabel, setReplayYearLabel] = useState<string | null>(null);
+  const replayRafRef = useRef<number | null>(null);
+
+  // Cancel active replay when switching stories
+  useEffect(() => {
+    if (replayRafRef.current !== null) {
+      cancelAnimationFrame(replayRafRef.current);
+      replayRafRef.current = null;
+    }
+    setReplayDrawProgress(null);
+    setReplayYMax(null);
+    setReplayYearLabel(null);
+  }, [currentStory.id]);
+
+  const showMilestoneStems = Boolean(currentStory.showMilestoneStems);
+
   const scaleProfile = useMemo(
     () =>
       resolveSmartScaleProfile({
@@ -793,6 +814,7 @@ export function LogChartSVG({
         yOffsets,
         theme: currentStory.theme,
         yAxisKind: scaleProfile.yAxisKind,
+        overrideYMax: replayYMax,
       }),
     [
       activeTrends,
@@ -803,6 +825,7 @@ export function LogChartSVG({
       yOffsets,
       currentStory.theme,
       scaleProfile.yAxisKind,
+      replayYMax,
     ]
   );
 
@@ -1114,6 +1137,98 @@ export function LogChartSVG({
     });
   }, [seriesPaths, activeTrends, maxYbp, inlineEndpointLayout, layout, isMobile]);
 
+  const primaryMilestoneStems = useMemo(() => {
+    const primary = seriesPaths[0];
+    if (!showMilestoneStems || !primary || primary.pts.length < 3) return [];
+    return computeMilestoneStems({
+      primaryPts: primary.pts,
+      layout,
+      isMobile,
+      inflectionYbp: currentStory.inflection?.ybp ?? null,
+      endpointBoxes: inlineEndpointLayout.map((e) => e.box),
+      maxCount: isMobile ? 4 : 6,
+    });
+  }, [
+    showMilestoneStems,
+    seriesPaths,
+    layout,
+    isMobile,
+    currentStory.inflection?.ybp,
+    inlineEndpointLayout,
+  ]);
+
+  const handleReplayCurve = useCallback(() => {
+    const primary = activeTrends[0];
+    if (!primary || primary.points.length < 2) return;
+    markFirstInteraction("replay_animation");
+    if (replayRafRef.current !== null) {
+      cancelAnimationFrame(replayRafRef.current);
+      replayRafRef.current = null;
+    }
+
+    const pts = primary.points;
+    const allVals = pts.map((pt) => pt.value).filter((v) => v > 0);
+    const fullMax = Math.max(...allVals);
+    const earlyIdx = Math.max(1, Math.floor(pts.length * 0.55));
+    const earlyMax = Math.max(...pts.slice(0, earlyIdx + 1).map((pt) => pt.value));
+    const canScaleShock =
+      yMode === "multi" && activeTrends.length === 1 && fullMax > earlyMax * 1.45;
+    const isLogY = scaleProfile.yAxisKind === "log";
+
+    const DURATION_MS = 3200;
+    const startTs = performance.now();
+    setReplayNonce((n) => n + 1);
+
+    const tick = (now: number) => {
+      const t = Math.min(1, (now - startTs) / DURATION_MS);
+      const drawT = easeInOutCubic(Math.min(1, t / 0.88));
+      setReplayDrawProgress(drawT);
+
+      // Update live ticking timeLabel as the head sweeps through points
+      const ptIdx = Math.min(pts.length - 1, Math.floor(drawT * (pts.length - 1)));
+      setReplayYearLabel(pts[ptIdx]?.timeLabel ?? null);
+
+      // Scale Shock Y-axis zoom-out during the second half of the draw
+      if (canScaleShock) {
+        const shockT = easeInOutCubic(Math.max(0, Math.min(1, (t - 0.42) / 0.44)));
+        const startCeiling = earlyMax * 1.25;
+        const endCeiling = fullMax * 1.08;
+        const curMax = isLogY
+          ? Math.pow(
+              10,
+              lerp(
+                Math.log10(Math.max(1e-9, startCeiling)),
+                Math.log10(Math.max(1e-9, endCeiling)),
+                shockT
+              )
+            )
+          : lerp(startCeiling, endCeiling, shockT);
+        setReplayYMax(t >= 0.96 ? null : curMax);
+      } else {
+        setReplayYMax(null);
+      }
+
+      if (t < 1) {
+        replayRafRef.current = requestAnimationFrame(tick);
+      } else {
+        replayRafRef.current = null;
+        setReplayDrawProgress(null);
+        setReplayYMax(null);
+        setReplayYearLabel(null);
+      }
+    };
+
+    replayRafRef.current = requestAnimationFrame(tick);
+  }, [activeTrends, yMode, scaleProfile.yAxisKind, markFirstInteraction]);
+
+  useEffect(() => {
+    return () => {
+      if (replayRafRef.current !== null) {
+        cancelAnimationFrame(replayRafRef.current);
+      }
+    };
+  }, []);
+
   const storyCategoryLabel = (
     activeStory?.shortLabel ||
     activeTrends[0]?.name ||
@@ -1405,7 +1520,7 @@ export function LogChartSVG({
       >
         {activeTrends.length > 0 && (
           <>
-            {/* Smart Auto-Scale Signifier Bar (always tells the reader Log vs Linear + 1-tap toggle on single-curve cards) */}
+            {/* Smart Auto-Scale Signifier Bar (Log vs Linear + 1-tap Replay, Dark Editorial & Scale toggles) */}
             <div className="mb-1 flex items-center justify-between gap-2 px-1">
               <div className="inline-flex items-center gap-1.5 text-[11px] font-mono-num text-[var(--hc-text-secondary)] min-w-0">
                 <span
@@ -1420,36 +1535,69 @@ export function LogChartSVG({
                 />
                 <span className="truncate">{scaleProfile.badgeText}</span>
               </div>
-              {scaleProfile.canToggleYScale && !isEmbed && (
-                <div
-                  className="inline-flex items-center p-0.5 rounded-full bg-[var(--hc-subtle)] border border-[var(--hc-rule)] text-[10px] font-semibold shrink-0"
-                  role="group"
-                  aria-label="Choose Y-axis scale"
-                >
+              {!isEmbed && (
+                <div className="inline-flex items-center gap-1.5 shrink-0">
                   <button
                     type="button"
-                    aria-pressed={scaleProfile.yAxisKind === "linear"}
-                    onClick={() => setScaleOverride("linear")}
-                    className={
-                      scaleProfile.yAxisKind === "linear"
-                        ? "px-2 py-0.5 rounded-full bg-[var(--hc-surface)] text-[var(--hc-text)] shadow-2xs cursor-pointer"
-                        : "px-2 py-0.5 rounded-full text-[var(--hc-text-secondary)] hover:text-[var(--hc-text)] cursor-pointer"
-                    }
+                    onClick={handleReplayCurve}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--hc-subtle)] border border-[var(--hc-rule)] text-[10px] font-semibold text-[var(--hc-text-secondary)] hover:text-[var(--hc-text)] hover:border-[var(--hc-text)] cursor-pointer"
+                    title="Replay curve animation"
+                    aria-label="Replay curve animation"
                   >
-                    Linear
+                    <span aria-hidden="true">▶</span>
+                    <span className="hidden sm:inline">Animate</span>
                   </button>
                   <button
                     type="button"
-                    aria-pressed={scaleProfile.yAxisKind === "log"}
-                    onClick={() => setScaleOverride("log")}
-                    className={
-                      scaleProfile.yAxisKind === "log"
-                        ? "px-2 py-0.5 rounded-full bg-[var(--hc-surface)] text-[var(--hc-text)] shadow-2xs cursor-pointer"
-                        : "px-2 py-0.5 rounded-full text-[var(--hc-text-secondary)] hover:text-[var(--hc-text)] cursor-pointer"
+                    onClick={() =>
+                      onChangeTheme(currentStory.theme === "dark" ? "light" : "dark")
+                    }
+                    className="inline-flex items-center px-2 py-0.5 rounded-full bg-[var(--hc-subtle)] border border-[var(--hc-rule)] text-[10px] font-semibold text-[var(--hc-text-secondary)] hover:text-[var(--hc-text)] hover:border-[var(--hc-text)] cursor-pointer"
+                    title={
+                      currentStory.theme === "dark"
+                        ? "Switch to Light Editorial theme"
+                        : "Switch to Dark Editorial theme"
+                    }
+                    aria-label={
+                      currentStory.theme === "dark"
+                        ? "Switch to Light Editorial theme"
+                        : "Switch to Dark Editorial theme"
                     }
                   >
-                    Log ×10
+                    {currentStory.theme === "dark" ? "☀ Light" : "☾ Dark"}
                   </button>
+                  {scaleProfile.canToggleYScale && (
+                    <div
+                      className="inline-flex items-center p-0.5 rounded-full bg-[var(--hc-subtle)] border border-[var(--hc-rule)] text-[10px] font-semibold shrink-0"
+                      role="group"
+                      aria-label="Choose Y-axis scale"
+                    >
+                      <button
+                        type="button"
+                        aria-pressed={scaleProfile.yAxisKind === "linear"}
+                        onClick={() => setScaleOverride("linear")}
+                        className={
+                          scaleProfile.yAxisKind === "linear"
+                            ? "px-2 py-0.5 rounded-full bg-[var(--hc-surface)] text-[var(--hc-text)] shadow-2xs cursor-pointer"
+                            : "px-2 py-0.5 rounded-full text-[var(--hc-text-secondary)] hover:text-[var(--hc-text)] cursor-pointer"
+                        }
+                      >
+                        Linear
+                      </button>
+                      <button
+                        type="button"
+                        aria-pressed={scaleProfile.yAxisKind === "log"}
+                        onClick={() => setScaleOverride("log")}
+                        className={
+                          scaleProfile.yAxisKind === "log"
+                            ? "px-2 py-0.5 rounded-full bg-[var(--hc-surface)] text-[var(--hc-text)] shadow-2xs cursor-pointer"
+                            : "px-2 py-0.5 rounded-full text-[var(--hc-text-secondary)] hover:text-[var(--hc-text)] cursor-pointer"
+                        }
+                      >
+                        Log ×10
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -1464,10 +1612,60 @@ export function LogChartSVG({
                 <rect
                   x={plotLeft - 10}
                   y={plotTop - 10}
-                  width={plotW + 20}
+                  width={
+                    replayDrawProgress !== null
+                      ? Math.max(8, replayDrawProgress * plotW + 14)
+                      : plotW + 20
+                  }
                   height={plotH + 20}
                 />
               </clipPath>
+              <linearGradient id="primary-area-grad" x1="0" y1="0" x2="0" y2="1">
+                <stop
+                  offset="0%"
+                  stopColor={
+                    currentStory.theme === "dark" &&
+                    currentStory.inflection?.shiftRegimeColor
+                      ? palette.preInflectionCurve
+                      : palette.accent
+                  }
+                  stopOpacity={palette.areaTopOpacity}
+                />
+                <stop
+                  offset="100%"
+                  stopColor={palette.bg}
+                  stopOpacity="0"
+                />
+              </linearGradient>
+              {currentStory.inflection?.shiftRegimeColor && (() => {
+                const ix = xScaleSmart(
+                  currentStory.inflection.ybp,
+                  p,
+                  layout,
+                  maxYbp,
+                  scaleProfile
+                );
+                return (
+                  <>
+                    <clipPath id="regime-pre-clip">
+                      <rect
+                        x={plotLeft - 10}
+                        y={plotTop - 10}
+                        width={Math.max(0, ix - plotLeft + 10)}
+                        height={plotH + 20}
+                      />
+                    </clipPath>
+                    <clipPath id="regime-post-clip">
+                      <rect
+                        x={ix}
+                        y={plotTop - 10}
+                        width={Math.max(0, plotRight - ix + 14)}
+                        height={plotH + 20}
+                      />
+                    </clipPath>
+                  </>
+                );
+              })()}
             </defs>
 
             {/* Optional Era Bands (off by default per Part D; 3% opacity when enabled in Adjust) */}
@@ -1754,32 +1952,122 @@ export function LogChartSVG({
               opacity={hoveredPoint ? 1 : 0}
             />
 
-            {/* Clipped Calm Editorial Curves (primary in #C2410C accent, secondary in #A3A8AF grey, zero glow) */}
+            {/* Optional Phase A Vertical Inflection Divider ("Before / After" dashed line) */}
+            {currentStory.inflection && logChromeOpacity > 0.5 && (() => {
+              const ix = xScaleSmart(
+                currentStory.inflection.ybp,
+                p,
+                layout,
+                maxYbp,
+                scaleProfile
+              );
+              const replayHeadX =
+                replayDrawProgress !== null ? plotLeft + replayDrawProgress * plotW : Infinity;
+              if (ix <= plotLeft + 12 || ix >= plotRight - 6 || replayHeadX < ix - 2) {
+                return null;
+              }
+              const placeLeft = ix > plotLeft + plotW * 0.48;
+              const nearRightEdge = ix > plotRight - plotW * 0.25;
+              return (
+                <g className="inflection-divider" opacity={logChromeOpacity}>
+                  <line
+                    x1={ix}
+                    y1={plotTop + 2}
+                    x2={ix}
+                    y2={plotBottom}
+                    stroke={palette.textSecondary}
+                    strokeOpacity="0.48"
+                    strokeWidth="1.2"
+                    strokeDasharray="4,4"
+                  />
+                  <text
+                    x={placeLeft ? ix - 8 : ix + 8}
+                    y={nearRightEdge ? plotTop + 32 : plotTop + 14}
+                    textAnchor={placeLeft ? "end" : "start"}
+                    fill={palette.textSecondary}
+                    stroke={palette.bg}
+                    strokeWidth="3"
+                    paintOrder="stroke"
+                    fontSize={isMobile ? "9.5" : "11"}
+                    className="font-editorial italic"
+                  >
+                    {currentStory.inflection.label}
+                  </text>
+                </g>
+              );
+            })()}
+
+            {/* Clipped Calm Editorial Curves (with Phase A Area Fill, Regime Color Shift & Path-Draw Entrance) */}
             <g clipPath="url(#plot-clip)">
               {seriesPaths.map(({ trend, d, pts }, seriesIdx) => {
                 const seriesColor = getCalmSeriesColor(seriesIdx, currentStory.theme);
                 const isDimmed =
                   hoveredPoint !== null && hoveredPoint.trendId !== trend.id;
+                const useAreaFill =
+                  seriesIdx === 0 &&
+                  (Boolean(currentStory.showAreaFill) ||
+                    currentStory.theme === "dark") &&
+                  pts.length >= 2;
+                const areaD = useAreaFill
+                  ? `${d} L ${pts[pts.length - 1].x.toFixed(2)} ${plotBottom.toFixed(2)} L ${pts[0].x.toFixed(2)} ${plotBottom.toFixed(2)} Z`
+                  : "";
+                const useRegimeSplit =
+                  seriesIdx === 0 && Boolean(currentStory.inflection?.shiftRegimeColor);
+                const useCssDraw =
+                  !isAnimatingMorph &&
+                  introPhase === "idle" &&
+                  replayDrawProgress === null;
+
                 return (
                   <g
-                    key={trend.id}
+                    key={`${trend.id}-${currentStory.id}-${replayNonce}`}
                     data-trend-id={trend.id}
                     opacity={isDimmed ? 0.35 : 1}
                   >
-                    <path
-                      d={d}
-                      pathLength={isAnimatingMorph ? undefined : 1}
-                      fill="none"
-                      stroke={seriesColor}
-                      strokeWidth={seriesIdx === 0 ? "2.6" : "1.7"}
-                      strokeLinejoin="round"
-                      strokeLinecap="round"
-                      className={
-                        isAnimatingMorph || introPhase !== "idle"
-                          ? undefined
-                          : "curve-path-draw"
-                      }
-                    />
+                    {useAreaFill && (
+                      <path
+                        d={areaD}
+                        fill="url(#primary-area-grad)"
+                        className={useCssDraw ? "curve-area-fade" : undefined}
+                      />
+                    )}
+                    {useRegimeSplit ? (
+                      <>
+                        <path
+                          d={d}
+                          pathLength={useCssDraw ? 1 : undefined}
+                          fill="none"
+                          stroke={palette.preInflectionCurve}
+                          strokeWidth="2.6"
+                          strokeLinejoin="round"
+                          strokeLinecap="round"
+                          clipPath="url(#regime-pre-clip)"
+                          className={useCssDraw ? "curve-path-draw" : undefined}
+                        />
+                        <path
+                          d={d}
+                          pathLength={useCssDraw ? 1 : undefined}
+                          fill="none"
+                          stroke={seriesColor}
+                          strokeWidth="2.7"
+                          strokeLinejoin="round"
+                          strokeLinecap="round"
+                          clipPath="url(#regime-post-clip)"
+                          className={useCssDraw ? "curve-path-draw" : undefined}
+                        />
+                      </>
+                    ) : (
+                      <path
+                        d={d}
+                        pathLength={useCssDraw ? 1 : undefined}
+                        fill="none"
+                        stroke={seriesColor}
+                        strokeWidth={seriesIdx === 0 ? "2.6" : "1.7"}
+                        strokeLinejoin="round"
+                        strokeLinecap="round"
+                        className={useCssDraw ? "curve-path-draw" : undefined}
+                      />
+                    )}
                     {pts.map((pt) => {
                       if (pt.pt.yearsBeforePresent > maxYbp * 1.001) return null;
                       const isActive =
@@ -1803,63 +2091,158 @@ export function LogChartSVG({
               })}
             </g>
 
-            {/* Single Calm Key-Moment Annotation (WP10: collision-checked placement matching canonical key year) */}
-            {primaryKeyAnnotation && logChromeOpacity > 0.6 && (
+            {/* Phase A: Multi-Milestone Vertical/Angled Leader Stems OR Canonical Single Key-Moment Callout */}
+            {showMilestoneStems && primaryMilestoneStems.length > 0 && logChromeOpacity > 0.6 ? (
               <g
-                className="milestone-callouts"
+                className="milestone-stems"
                 pointerEvents="none"
                 opacity={logChromeOpacity}
               >
-                <circle
-                  cx={primaryKeyAnnotation.px}
-                  cy={primaryKeyAnnotation.py}
-                  r={4.2}
-                  fill={palette.accent}
-                />
-                <line
-                  x1={primaryKeyAnnotation.lineStartX}
-                  y1={primaryKeyAnnotation.lineStartY}
-                  x2={primaryKeyAnnotation.lineEndX}
-                  y2={primaryKeyAnnotation.lineEndY}
-                  stroke={palette.textSecondary}
-                  strokeWidth="1"
-                />
-                <text
-                  x={primaryKeyAnnotation.textX}
-                  y={primaryKeyAnnotation.titleY}
-                  textAnchor={primaryKeyAnnotation.anchor}
-                  fill={palette.textPrimary}
-                  stroke={palette.bg}
-                  strokeWidth="3.5"
-                  paintOrder="stroke"
-                  fontSize={isMobile ? "10.5" : "11.5"}
-                  fontWeight="600"
+                {primaryMilestoneStems.map((st, idx) => {
+                  const replayHeadX =
+                    replayDrawProgress !== null
+                      ? plotLeft + replayDrawProgress * plotW
+                      : Infinity;
+                  if (replayHeadX < st.px - 2) return null;
+                  const dotColor =
+                    currentStory.inflection?.shiftRegimeColor && !st.isPostInflection
+                      ? palette.preInflectionCurve
+                      : palette.accent;
+                  return (
+                    <g
+                      key={`stem-${currentStory.id}-${idx}`}
+                      className="stem-pop-in"
+                      style={{
+                        animationDelay:
+                          replayDrawProgress !== null ? "0ms" : `${220 + idx * 120}ms`,
+                      }}
+                    >
+                      <line
+                        x1={st.px}
+                        y1={st.py}
+                        x2={st.stemEndX}
+                        y2={st.stemEndY}
+                        stroke={palette.textSecondary}
+                        strokeOpacity="0.58"
+                        strokeWidth="1"
+                      />
+                      <circle
+                        cx={st.px}
+                        cy={st.py}
+                        r={3.8}
+                        fill={dotColor}
+                        stroke={palette.bg}
+                        strokeWidth="1.4"
+                      />
+                      <text
+                        x={st.labelX}
+                        y={st.labelY}
+                        textAnchor={st.anchor}
+                        fill={palette.textPrimary}
+                        stroke={palette.bg}
+                        strokeWidth="3.2"
+                        paintOrder="stroke"
+                        fontSize={isMobile ? "9.6" : "11"}
+                        fontWeight="500"
+                      >
+                        {st.label}
+                      </text>
+                    </g>
+                  );
+                })}
+              </g>
+            ) : (
+              primaryKeyAnnotation && logChromeOpacity > 0.6 && (
+                <g
+                  className="milestone-callouts"
+                  pointerEvents="none"
+                  opacity={logChromeOpacity}
                 >
-                  {primaryKeyAnnotation.timeLabel}
-                </text>
-                {primaryKeyAnnotation.milestoneLines.map((line, lineIdx) => (
+                  <circle
+                    cx={primaryKeyAnnotation.px}
+                    cy={primaryKeyAnnotation.py}
+                    r={4.2}
+                    fill={palette.accent}
+                  />
+                  <line
+                    x1={primaryKeyAnnotation.lineStartX}
+                    y1={primaryKeyAnnotation.lineStartY}
+                    x2={primaryKeyAnnotation.lineEndX}
+                    y2={primaryKeyAnnotation.lineEndY}
+                    stroke={palette.textSecondary}
+                    strokeWidth="1"
+                  />
                   <text
-                    key={`key-ms-line-${lineIdx}`}
                     x={primaryKeyAnnotation.textX}
-                    y={
-                      primaryKeyAnnotation.subY +
-                      lineIdx * primaryKeyAnnotation.subLineHeight
-                    }
+                    y={primaryKeyAnnotation.titleY}
                     textAnchor={primaryKeyAnnotation.anchor}
-                    fill={palette.textSecondary}
+                    fill={palette.textPrimary}
                     stroke={palette.bg}
                     strokeWidth="3.5"
                     paintOrder="stroke"
-                    fontSize={isMobile ? "9.8" : "10.8"}
+                    fontSize={isMobile ? "10.5" : "11.5"}
+                    fontWeight="600"
                   >
-                    {line}
+                    {primaryKeyAnnotation.timeLabel}
                   </text>
-                ))}
+                  {primaryKeyAnnotation.milestoneLines.map((line, lineIdx) => (
+                    <text
+                      key={`key-ms-line-${lineIdx}`}
+                      x={primaryKeyAnnotation.textX}
+                      y={
+                        primaryKeyAnnotation.subY +
+                        lineIdx * primaryKeyAnnotation.subLineHeight
+                      }
+                      textAnchor={primaryKeyAnnotation.anchor}
+                      fill={palette.textSecondary}
+                      stroke={palette.bg}
+                      strokeWidth="3.5"
+                      paintOrder="stroke"
+                      fontSize={isMobile ? "9.8" : "10.8"}
+                    >
+                      {line}
+                    </text>
+                  ))}
+                </g>
+              )
+            )}
+
+            {/* Live Replay Year Counter Pill (visible while replaying animation) */}
+            {replayYearLabel && (
+              <g pointerEvents="none">
+                <rect
+                  x={plotLeft + 8}
+                  y={plotTop + 8}
+                  width={Math.max(66, replayYearLabel.length * 8 + 20)}
+                  height={24}
+                  rx={12}
+                  fill={palette.surface}
+                  stroke={palette.accent}
+                  strokeWidth="1.2"
+                />
+                <text
+                  x={plotLeft + 8 + Math.max(66, replayYearLabel.length * 8 + 20) / 2}
+                  y={plotTop + 23.5}
+                  textAnchor="middle"
+                  fill={palette.accent}
+                  fontSize="11"
+                  fontWeight="700"
+                  className="font-mono-num"
+                >
+                  {replayYearLabel}
+                </text>
               </g>
             )}
 
-            {/* Direct Inline Right-Edge Endpoint Values (WP10: collision-relaxed vertical spacing) */}
-            <g className="endpoint-badges" opacity={logChromeOpacity}>
+            {/* Direct Inline Right-Edge Endpoint Values + Subtle Pulsing Endpoint Dot on Primary Curve */}
+            <g
+              className="endpoint-badges"
+              opacity={
+                replayDrawProgress !== null
+                  ? Math.max(0, (replayDrawProgress - 0.88) / 0.12) * logChromeOpacity
+                  : logChromeOpacity
+              }
+            >
               {seriesPaths.map(({ trend, pts }, seriesIdx) => {
                 const latest = pts[pts.length - 1];
                 if (!latest) return null;
@@ -1881,21 +2264,41 @@ export function LogChartSVG({
                       ? formatCompactEndpoint(latest.pt.value, trend.shortUnit)
                       : formatValueHuman(latest.pt.value, trend.shortUnit);
                 return (
-                  <text
-                    key={`inline-end-${trend.id}`}
-                    x={labelX}
-                    y={labelY}
-                    textAnchor={labelAnchor}
-                    fill={seriesColor}
-                    stroke={palette.bg}
-                    strokeWidth="4"
-                    paintOrder="stroke"
-                    fontSize={isMobile ? "10" : "11"}
-                    fontWeight={seriesIdx === 0 ? "600" : "500"}
-                    className="font-mono-num"
-                  >
-                    <SvgPowerText text={labelText} />
-                  </text>
+                  <g key={`inline-end-${trend.id}`}>
+                    {seriesIdx === 0 && (
+                      <>
+                        <circle
+                          cx={latest.x}
+                          cy={latest.y}
+                          r={8}
+                          fill={palette.accent}
+                          className="endpoint-pulse-ring"
+                        />
+                        <circle
+                          cx={latest.x}
+                          cy={latest.y}
+                          r={3.8}
+                          fill={palette.accent}
+                          stroke={palette.bg}
+                          strokeWidth="1.4"
+                        />
+                      </>
+                    )}
+                    <text
+                      x={labelX}
+                      y={labelY}
+                      textAnchor={labelAnchor}
+                      fill={seriesColor}
+                      stroke={palette.bg}
+                      strokeWidth="4"
+                      paintOrder="stroke"
+                      fontSize={isMobile ? "10" : "11"}
+                      fontWeight={seriesIdx === 0 ? "600" : "500"}
+                      className="font-mono-num"
+                    >
+                      <SvgPowerText text={labelText} />
+                    </text>
+                  </g>
                 );
               })}
             </g>

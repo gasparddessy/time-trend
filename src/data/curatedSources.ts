@@ -107,6 +107,26 @@ export const CURATED_TREND_SOURCES: Record<string, readonly TrendSource[]> = {
       url: "https://data.worldbank.org/indicator/NY.GDP.MKTP.PP.KD",
     },
   ],
+  erdos_lean_proofs: [
+    {
+      title: "Erdős Problems Database (Thomas Bloom & Terence Tao) — problems.yaml",
+      url: "https://github.com/teorth/erdosproblems/blob/main/data/problems.yaml",
+    },
+    {
+      title: "Erdős Problems Portal — Live Open & Solved Tracker",
+      url: "https://www.erdosproblems.com/",
+    },
+  ],
+  cve_vulnerabilities: [
+    {
+      title: "CVE Program — Official Published Record Metrics (1999–2026)",
+      url: "https://www.cve.org/About/Metrics",
+    },
+    {
+      title: "CISA — Known Exploited Vulnerabilities (KEV) Catalog",
+      url: "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+    },
+  ],
 };
 
 export function getTrendSources(trend: Pick<Trend, "id" | "sources">): TrendSource[] {

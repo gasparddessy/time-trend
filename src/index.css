@@ -14,14 +14,14 @@
 }
 
 [data-theme="dark"] {
-  --hc-bg: #0B0E14;
-  --hc-surface: #111622;
-  --hc-subtle: #161C2B;
-  --hc-text: #F4F5F7;
-  --hc-text-secondary: #A3A8AF;
-  --hc-rule: #232938;
-  --hc-grid: #1A202E;
-  --hc-accent: #EA580C;
+  --hc-bg: #0D1017;
+  --hc-surface: #121620;
+  --hc-subtle: #171C28;
+  --hc-text: #F4F6F9;
+  --hc-text-secondary: #A7B0BE;
+  --hc-rule: #232A3A;
+  --hc-grid: #1B2130;
+  --hc-accent: #F97316;
   --hc-secondary-curve: #64748B;
   --hc-data-checked: #34D399;
 }
@@ -94,17 +94,66 @@
   }
 }
 
+@keyframes areaFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes stemPopIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes endpointPulse {
+  0%, 100% {
+    opacity: 0.34;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.1;
+    transform: scale(1.65);
+  }
+}
+
 .curve-path-draw {
   stroke-dasharray: 1;
   stroke-dashoffset: 0;
-  animation: curveDrawIn 1.15s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: curveDrawIn 1.05s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.curve-area-fade {
+  animation: areaFadeIn 0.85s ease-out 0.25s both;
+}
+
+.stem-pop-in {
+  animation: stemPopIn 0.35s ease-out both;
+}
+
+.endpoint-pulse-ring {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: endpointPulse 2.6s ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .curve-path-draw {
+  .curve-path-draw,
+  .curve-area-fade,
+  .stem-pop-in,
+  .endpoint-pulse-ring {
     animation: none;
     stroke-dasharray: none;
     stroke-dashoffset: 0;
+    opacity: 1;
   }
 }
 
