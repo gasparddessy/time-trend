@@ -9,6 +9,7 @@ import {
   findMatchingStory,
   getStoryPresetById,
   orderTrendsForStory,
+  STORY_PRESETS,
   type StoryPreset,
 } from "../data/stories";
 import type {
@@ -26,6 +27,15 @@ import { setAnalyticsStoryContext, trackEvent } from "../utils/analytics";
 import { recordComboClientEvent } from "../utils/comboTracker";
 import { MAX_PINNED_RAILS } from "../utils/scales";
 import type { PublicRankedItem } from "../utils/cardMetrics";
+import {
+  advanceFeedToIndex,
+  applyLateRankingsToFeed,
+  createInitialFeedBatch,
+  filterApprovedCommunityCards,
+  setApprovedCommunityCards,
+  type FeedBatchState,
+  type RawPublicCommunityStory,
+} from "../utils/feedBatches";
 import {
   readLastStoryId,
   readSeenStoryMap,
@@ -90,9 +100,16 @@ export function useTrendsStore() {
     });
   }
 
-  const [carouselOrder, setCarouselOrder] = useState<StoryPreset[]>(
-    () => sessionPlanRef.current!.carouselOrder
+  // Phase 17 Part G: Stable endless feed starting with 8 cards; never inserts or reorders at/before current position
+  const [feedState, setFeedState] = useState<FeedBatchState>(() =>
+    createInitialFeedBatch({
+      directSlug: initialUrlRef.current?.presetId ?? null,
+      seenMap: readSeenStoryMap(),
+      lastStoryId: readLastStoryId(),
+      seed: readSeedParam(),
+    })
   );
+  const carouselOrder = feedState.loaded;
   const [continueStory, setContinueStory] = useState<StoryPreset | null>(
     () => sessionPlanRef.current!.continueStory
   );
@@ -1027,28 +1044,31 @@ export function useTrendsStore() {
   }, []);
 
   // WP14.2: Apply server ranking & Curve of the Week to carousel order (and opener for fresh visits before interaction)
+  // Phase 17 Part G: Late-arriving rankings NEVER mutate the current card or already-loaded cards;
+  // they apply strictly to the next batch of 8.
   const applyRankingsToSession = useCallback(
     (rankedCards: readonly PublicRankedItem[]) => {
       if (!rankedCards || rankedCards.length === 0) return;
-      const nextPlan = selectSessionStories({
-        rankedCards,
-        directSlug: initialUrlRef.current?.presetId ?? null,
-        seenMap: readSeenStoryMap(),
-        lastStoryId: readLastStoryId(),
-        seed: readSeedParam(),
-      });
-      setCarouselOrder(nextPlan.carouselOrder);
-      if (
-        !hasUserNavigated &&
-        !initialUrlRef.current?.presetId &&
-        !initialUrlRef.current?.trendIds &&
-        nextPlan.situation === "first_visit" &&
-        nextPlan.openingStory.id !== activeStoryPreset?.id
-      ) {
-        applyStoryPreset(nextPlan.openingStory);
+      setFeedState((prev) => applyLateRankingsToFeed(prev, rankedCards));
+    },
+    []
+  );
+
+  const advanceFeedIndex = useCallback((nextIdx: number) => {
+    setFeedState((prev) => advanceFeedToIndex(prev, nextIdx));
+  }, []);
+
+  const loadApprovedCommunityIntoFeed = useCallback(
+    (rows: readonly RawPublicCommunityStory[]) => {
+      if (!rows || rows.length === 0) return;
+      const validIds = new Set(trends.map((t) => t.id));
+      const curatedIds = new Set(STORY_PRESETS.map((s) => s.id));
+      const approved = filterApprovedCommunityCards(rows, validIds, curatedIds);
+      if (approved.length > 0) {
+        setFeedState((prev) => setApprovedCommunityCards(prev, approved));
       }
     },
-    [hasUserNavigated, activeStoryPreset?.id, applyStoryPreset]
+    [trends]
   );
 
   const dismissContinueStory = useCallback(() => {
@@ -1058,6 +1078,10 @@ export function useTrendsStore() {
   return {
     trends,
     carouselOrder,
+    feedCurrentIndex: feedState.currentIndex,
+    feedBatchCount: feedState.batchLoadsAfterInitial,
+    advanceFeedIndex,
+    loadApprovedCommunityIntoFeed,
     continueStory,
     dismissContinueStory,
     applyRankingsToSession,

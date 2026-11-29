@@ -107,18 +107,25 @@ export default function App() {
   const [datasetRankings, setDatasetRankings] = useState<PublicRankedItem[]>([]);
   const [cardRankings, setCardRankings] = useState<PublicRankedItem[]>([]);
 
-  // Fetch cached 10-min popularity + editorial rankings on mount
+  // Fetch cached 10-min popularity + editorial rankings & admin-approved community cards on mount
+  // (Phase 17 Part G: applies strictly to subsequent batches, never mutates the currently shown card)
   useEffect(() => {
     let cancelled = false;
     void Promise.all([
       fetchEntityRankings("dataset"),
       fetchEntityRankings("card"),
-    ]).then(([dsRanks, cRanks]) => {
+      fetch("/api/stories?sort=trending")
+        .then((r) => (r.ok ? r.json() : null))
+        .catch(() => null),
+    ]).then(([dsRanks, cRanks, storiesResp]) => {
       if (cancelled) return;
       if (dsRanks.length > 0) setDatasetRankings(dsRanks);
       if (cRanks.length > 0) {
         setCardRankings(cRanks);
         store.applyRankingsToSession(cRanks);
+      }
+      if (storiesResp && Array.isArray(storiesResp.stories)) {
+        store.loadApprovedCommunityIntoFeed(storiesResp.stories);
       }
     });
     return () => {
@@ -691,6 +698,8 @@ export default function App() {
               activeTrends={store.activeTrends}
               allTrends={store.trends}
               carouselPresets={store.carouselOrder}
+              feedCurrentIndex={store.feedCurrentIndex}
+              onAdvanceFeedIndex={store.advanceFeedIndex}
               curveOfTheWeek={curveOfTheWeek}
               continueStory={store.continueStory}
               onDismissContinue={store.dismissContinueStory}

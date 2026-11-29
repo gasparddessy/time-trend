@@ -149,6 +149,8 @@ interface LogChartSVGProps {
   onSaveCard?: () => void;
   externalShareTrigger?: number;
   carouselPresets?: readonly StoryPreset[];
+  feedCurrentIndex?: number;
+  onAdvanceFeedIndex?: (nextIdx: number) => void;
   curveOfTheWeek?: StoryPreset | null;
   continueStory?: StoryPreset | null;
   onDismissContinue?: () => void;
@@ -218,6 +220,8 @@ export function LogChartSVG({
   onSaveCard,
   externalShareTrigger = 0,
   carouselPresets = STORY_PRESETS,
+  feedCurrentIndex,
+  onAdvanceFeedIndex,
   curveOfTheWeek = null,
   continueStory = null,
   onDismissContinue,
@@ -416,6 +420,14 @@ export function LogChartSVG({
       );
       if (fIdx >= 0) return carouselPresets.length + fIdx;
     }
+    if (
+      typeof feedCurrentIndex === "number" &&
+      feedCurrentIndex >= 0 &&
+      feedCurrentIndex < carouselPresets.length &&
+      carouselPresets[feedCurrentIndex]?.id === (activeStory?.id ?? currentStory.id)
+    ) {
+      return feedCurrentIndex;
+    }
     const idx = carouselPresets.findIndex((s) => s.id === activeStory?.id);
     return idx >= 0 ? idx : 0;
   }, [
@@ -555,6 +567,7 @@ export function LogChartSVG({
       setActiveFeaturedTakeId(null);
       const targetStory = carouselPresets[clamped];
       if (!targetStory) return;
+      onAdvanceFeedIndex?.(clamped);
       onSelectStory(targetStory);
       // Phase 17 Part D: New card immediately starts the unified 6s cardTimeline animation from 0ms
       setTapPaused(false);
@@ -563,6 +576,7 @@ export function LogChartSVG({
       carouselPresets,
       carouselFeaturedSlides,
       carouselSlides,
+      onAdvanceFeedIndex,
       onSelectStory,
     ]
   );
@@ -1305,8 +1319,10 @@ export function LogChartSVG({
   ).toUpperCase();
 
   const hasPendingUnverified = useMemo(
-    () => activeTrends.some((t) => t.status === "pending"),
-    [activeTrends]
+    () =>
+      activeTrends.some((t) => t.status === "pending" || t.isCustom) ||
+      currentStory.source === "ai",
+    [activeTrends, currentStory.source]
   );
 
   // Phase 11: Community takes + 1-tap AI suggestions cycle
