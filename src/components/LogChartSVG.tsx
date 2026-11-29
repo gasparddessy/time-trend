@@ -212,6 +212,7 @@ export function LogChartSVG({
   const [mobileShareOpen, setMobileShareOpen] = useState(false);
   const [adjustOpen, setAdjustOpen] = useState(false);
   const [playMenuOpen, setPlayMenuOpen] = useState(false);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [showEraBands, setShowEraBands] = useState(false);
   const [lifetimeOpen, setLifetimeOpen] = useState(false);
   const [lifetimeBirthYear, setLifetimeBirthYear] = useState<number | null>(null);
@@ -1029,6 +1030,14 @@ export function LogChartSVG({
     if (!match) return cardTakes;
     return [match, ...cardTakes.filter((t) => t.id !== sharedTakeIdFromUrl)];
   }, [cardTakes, sharedTakeIdFromUrl]);
+  const heroTake = useMemo(() => {
+    if (orderedCardTakes.length === 0) return null;
+    return (
+      orderedCardTakes.find(
+        (t) => t.id.startsWith("opening_") || Boolean(t.featuredInCarousel)
+      ) ?? orderedCardTakes[0]
+    );
+  }, [orderedCardTakes]);
   const opposingTakesPair = useMemo(() => findOpposingTakesPair(cardTakes), [cardTakes]);
 
   useEffect(() => {
@@ -1161,6 +1170,7 @@ export function LogChartSVG({
                   mobileShareOpen ||
                   adjustOpen ||
                   playMenuOpen ||
+                  moreMenuOpen ||
                   lifetimeOpen ||
                   guessOpen ||
                   takeModalOpen ||
@@ -2008,6 +2018,30 @@ export function LogChartSVG({
               </div>
             )}
 
+            {/* WP14.3: Signed Opening / Featured Take Hero Quote above Hook (max 2 lines, tap -> scroll to takes) */}
+            {!isClassroom && !isEmbed && heroTake && !editingHeader && (
+              <button
+                type="button"
+                data-first-screen-action="hero-take"
+                onClick={() => {
+                  markFirstInteraction("hero_take_tap");
+                  document
+                    .getElementById("takes-section")
+                    ?.scrollIntoView({ behavior: "smooth", block: "start" });
+                }}
+                className="w-full text-left px-3 py-1.5 rounded-xl bg-[var(--hc-subtle)] border border-[var(--hc-rule)] hover:border-[var(--hc-accent)] transition-colors cursor-pointer"
+                title="Jump to takes on this curve"
+              >
+                <p className="font-editorial italic text-[14px] sm:text-[15px] text-[var(--hc-text)] leading-snug line-clamp-2">
+                  &ldquo;{heroTake.text}&rdquo;
+                </p>
+                <div className="text-[11px] text-[var(--hc-text-secondary)] mt-0.5 truncate">
+                  — {heroTake.authorName}
+                  {heroTake.authorHandle ? ` @${heroTake.authorHandle}` : ""}
+                </div>
+              </button>
+            )}
+
             {editingHeader && !isClassroom && !isEmbed ? (
               <div className="p-3 rounded-xl bg-[var(--hc-subtle)] border border-[var(--hc-rule)] space-y-2">
                 <textarea
@@ -2118,6 +2152,7 @@ export function LogChartSVG({
             <div className="grid grid-cols-2 gap-2.5">
               <button
                 type="button"
+                data-first-screen-action="hope"
                 disabled={Boolean(userReaction)}
                 onClick={() => void handleVoteReaction("hope")}
                 className={`ui-btn min-h-[42px] px-4 py-1.5 rounded-full border text-sm font-medium cursor-pointer transition-colors ${
@@ -2136,6 +2171,7 @@ export function LogChartSVG({
               </button>
               <button
                 type="button"
+                data-first-screen-action="worry"
                 disabled={Boolean(userReaction)}
                 onClick={() => void handleVoteReaction("worry")}
                 className={`ui-btn min-h-[42px] px-4 py-1.5 rounded-full border text-sm font-medium cursor-pointer transition-colors ${
@@ -2190,6 +2226,7 @@ export function LogChartSVG({
           <div className="grid grid-cols-[1.55fr_1fr] gap-2.5">
             <button
               type="button"
+              data-first-screen-action="take"
               onClick={() => {
                 markFirstInteraction("take_open");
                 setShareTargetTake(null);
@@ -2209,6 +2246,7 @@ export function LogChartSVG({
             </button>
             <button
               type="button"
+              data-first-screen-action="share"
               onClick={() => {
                 markFirstInteraction("share");
                 if (typeof window !== "undefined" && window.innerWidth < 768) {
@@ -2238,9 +2276,38 @@ export function LogChartSVG({
             </button>
           </div>
 
-          {/* Community Takes List + 1-Tap Share-a-Take + Suggest Improvement */}
+          {/* WP14.3: Calm secondary row — "Next story →" + single "More" menu (<= 7 actions on first screen) */}
+          <div className="flex items-center justify-between gap-2 pt-0.5">
+            <button
+              type="button"
+              data-first-screen-action="next-story"
+              onClick={() => {
+                const nextIdx = (carouselIndex + 1) % Math.max(1, carouselPresets.length);
+                handleSelectCarouselIndex(nextIdx, "manual");
+              }}
+              className="ui-btn min-h-[40px] px-3 py-1.5 rounded-xl text-[13px] font-semibold text-[var(--hc-text)] hover:bg-[var(--hc-subtle)] inline-flex items-center gap-1 cursor-pointer"
+            >
+              <span>Next story</span>
+              <span aria-hidden="true">→</span>
+            </button>
+            <button
+              type="button"
+              data-first-screen-action="more"
+              onClick={() => {
+                markFirstInteraction("more_menu");
+                setMoreMenuOpen(true);
+              }}
+              className="ui-btn min-h-[40px] px-3 py-1.5 rounded-xl text-[13px] font-medium text-[var(--hc-text-secondary)] hover:text-[var(--hc-text)] hover:bg-[var(--hc-subtle)] inline-flex items-center gap-1 cursor-pointer"
+              aria-haspopup="dialog"
+            >
+              <span>More</span>
+              <span aria-hidden="true">···</span>
+            </button>
+          </div>
+
+          {/* Community Takes List + 1-Tap Share-a-Take */}
           {cardTakes.length > 0 && (
-            <div className="pt-2 space-y-2">
+            <div id="takes-section" className="pt-2 space-y-2">
               <div className="flex items-center justify-between gap-2 text-xs flex-wrap">
                 <span className="font-semibold text-[var(--hc-text)]">
                   {cardTakes.length} {cardTakes.length === 1 ? "take" : "takes"} on this curve
@@ -2327,60 +2394,120 @@ export function LogChartSVG({
             </div>
           )}
 
-          <div className="flex items-center justify-center pt-0.5">
-            <button
-              type="button"
-              onClick={() => {
-                markFirstInteraction("suggest_improvement");
-                setShareTargetTake(null);
-                setTakeModalMode("improve");
-                setTakeModalOpen(true);
-              }}
-              className="text-xs text-[var(--hc-text-secondary)] hover:text-[var(--hc-text)] underline underline-offset-2 cursor-pointer"
-            >
-              Suggest an improvement or data correction
-            </button>
-          </div>
-
-          <div className="grid grid-cols-3 gap-2 pt-1">
-            <button
-              type="button"
-              onClick={() => {
-                markFirstInteraction("play_menu");
-                setPlayMenuOpen(true);
-              }}
-              className="ui-btn min-h-[44px] px-2 py-2 rounded-xl text-[14px] font-medium text-[var(--hc-text)] hover:bg-[var(--hc-subtle)] cursor-pointer text-center"
-            >
-              Play
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                markFirstInteraction("make_your_own");
-                if (onOpenExplorer) onOpenExplorer();
-                else handleOpenRemix();
-              }}
-              className="ui-btn min-h-[44px] px-2 py-2 rounded-xl text-[14px] font-medium text-[var(--hc-text)] hover:bg-[var(--hc-subtle)] cursor-pointer text-center leading-tight"
-            >
-              Make your own
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                markFirstInteraction("adjust");
-                markExploreCombo();
-                trackEvent("adjust_opened", { storyId: currentStory.id });
-                setAdjustOpen(true);
-              }}
-              className="ui-btn min-h-[44px] px-2 py-2 rounded-xl text-[14px] font-medium text-[var(--hc-text)] hover:bg-[var(--hc-subtle)] cursor-pointer text-center"
-            >
-              Adjust
-            </button>
-          </div>
+          {/* WP14.3: Play, Make your own, Adjust, and Suggest improvement live under the calm "More" sheet */}
         </div>
       )}
         </div>
       </div>
+
+      {/* WP14.3: Calm "More" Sheet (Play, Make your own, Adjust, Suggest an improvement) */}
+      {moreMenuOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/40 backdrop-blur-[2px] flex items-end md:items-center md:justify-center md:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="More options"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setMoreMenuOpen(false);
+          }}
+        >
+          <div className="w-full max-w-md bg-[var(--hc-surface)] text-[var(--hc-text)] rounded-t-3xl md:rounded-2xl shadow-2xl px-5 pt-3 pb-6 space-y-2">
+            <div className="flex flex-col items-center gap-2">
+              <span className="w-10 h-1 rounded-full bg-[var(--hc-rule)] md:hidden" aria-hidden="true" />
+              <div className="w-full flex items-center justify-between">
+                <h3 className="text-[16px] font-semibold text-[var(--hc-text)]">More</h3>
+                <button
+                  type="button"
+                  onClick={() => setMoreMenuOpen(false)}
+                  className="ui-btn w-9 h-9 rounded-xl text-[var(--hc-text-secondary)] hover:text-[var(--hc-text)] hover:bg-[var(--hc-subtle)] flex items-center justify-center cursor-pointer"
+                  aria-label="Close"
+                >
+                  ✕
+                </button>
+              </div>
+            </div>
+
+            <div className="divide-y divide-[var(--hc-rule)]">
+              <button
+                type="button"
+                onClick={() => {
+                  setMoreMenuOpen(false);
+                  markFirstInteraction("play_menu");
+                  setPlayMenuOpen(true);
+                }}
+                className="w-full text-left py-3 flex items-center justify-between gap-3 hover:text-[var(--hc-accent)] cursor-pointer"
+              >
+                <div>
+                  <div className="text-[14px] font-semibold">Play</div>
+                  <div className="text-[12px] text-[var(--hc-text-secondary)]">
+                    Why log?, Your lifetime, Guess the curve, Scroll history
+                  </div>
+                </div>
+                <span className="text-[var(--hc-text-secondary)]">→</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMoreMenuOpen(false);
+                  markFirstInteraction("make_your_own");
+                  if (onOpenExplorer) onOpenExplorer();
+                  else handleOpenRemix();
+                }}
+                className="w-full text-left py-3 flex items-center justify-between gap-3 hover:text-[var(--hc-accent)] cursor-pointer"
+              >
+                <div>
+                  <div className="text-[14px] font-semibold">Make your own</div>
+                  <div className="text-[12px] text-[var(--hc-text-secondary)]">
+                    Combine datasets or research a new curve with AI
+                  </div>
+                </div>
+                <span className="text-[var(--hc-text-secondary)]">→</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMoreMenuOpen(false);
+                  markFirstInteraction("adjust");
+                  markExploreCombo();
+                  trackEvent("adjust_opened", { storyId: currentStory.id });
+                  setAdjustOpen(true);
+                }}
+                className="w-full text-left py-3 flex items-center justify-between gap-3 hover:text-[var(--hc-accent)] cursor-pointer"
+              >
+                <div>
+                  <div className="text-[14px] font-semibold">Adjust</div>
+                  <div className="text-[12px] text-[var(--hc-text-secondary)]">
+                    Time window, scale mode, and axis proportions
+                  </div>
+                </div>
+                <span className="text-[var(--hc-text-secondary)]">→</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMoreMenuOpen(false);
+                  markFirstInteraction("suggest_improvement");
+                  setShareTargetTake(null);
+                  setTakeModalMode("improve");
+                  setTakeModalOpen(true);
+                }}
+                className="w-full text-left py-3 flex items-center justify-between gap-3 hover:text-[var(--hc-accent)] cursor-pointer"
+              >
+                <div>
+                  <div className="text-[14px] font-semibold">Suggest an improvement</div>
+                  <div className="text-[12px] text-[var(--hc-text-secondary)]">
+                    Propose a better hook, pairing, or sourced data correction
+                  </div>
+                </div>
+                <span className="text-[var(--hc-text-secondary)]">→</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Calm Play Menu Sheet (Why log?, Your lifetime, Guess the curve, Scroll, Surprise me) */}
       {playMenuOpen && (
