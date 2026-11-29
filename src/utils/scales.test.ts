@@ -324,7 +324,7 @@ describe("Formatters, sanitization, export & rate limiting", () => {
       "global_population"
     );
     expect(findSimilarTrend({ name: "Computing per $ (FLOPS/$)", unit: "FLOPS/$" }, library)?.id).toBe(
-      computePerDollar.id
+      "compute_per_dollar"
     );
     expect(findSimilarTrend({ name: "Weapon Power" }, library)?.id).toBe("weapon_power");
 
@@ -453,8 +453,9 @@ describe("Formatters, sanitization, export & rate limiting", () => {
       "great_acceleration",
       "livestock_people",
       "speed",
+      "compute",
     ]);
-    expect(getStoryPresetById("compute")?.hidden).toBe(true);
+    expect(getStoryPresetById("compute")?.hidden).toBeFalsy();
     const ids = new Set(BUILTIN_TRENDS.map((t) => t.id));
     for (const story of STORY_PRESETS) {
       for (const tid of story.trendIds) {

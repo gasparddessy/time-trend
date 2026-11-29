@@ -59,10 +59,10 @@ describe("Phase 13 — Brand, Design-Token & Routing Guardrails", () => {
     expect(offenders).toEqual([]);
   });
 
-  it("keeps #4 Compute hidden until verified and ensures every visible preset has a valid accentTrendId", () => {
+  it("includes verified Compute and ensures every visible preset has a valid accentTrendId", () => {
     const compute = ALL_STORY_PRESETS.find((s) => s.id === "compute");
-    expect(compute?.hidden).toBe(true);
-    expect(STORY_PRESETS.some((s) => s.id === "compute")).toBe(false);
+    expect(compute?.hidden).toBeFalsy();
+    expect(STORY_PRESETS.some((s) => s.id === "compute")).toBe(true);
 
     for (const preset of STORY_PRESETS) {
       expect(preset.accentTrendId).toBeTruthy();

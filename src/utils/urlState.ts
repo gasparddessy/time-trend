@@ -273,6 +273,28 @@ export function buildStoryShareUrl(
 }
 
 /**
+ * P0: Builds the canonical rich-preview share URL for a specific take:
+ * `/s/<slug>?take=<takeId>` (never `/?s=`), so WhatsApp, LinkedIn, and X
+ * render the server-built preview with the take's quote and curve.
+ */
+export function buildTakeShareUrl(
+  story: Story,
+  takeId: string,
+  origin: string = APP_PUBLIC_URL
+): string {
+  const baseOrigin = origin.replace(/\/+$/, "");
+  const slug = (story.presetId || story.id || "weapons").trim().toLowerCase();
+  const params = new URLSearchParams();
+
+  if (!story.presetId) {
+    const customParams = new URLSearchParams(encodeStoryQuery(story).replace(/^\?/, ""));
+    customParams.forEach((v, k) => params.set(k, v));
+  }
+  params.set("take", takeId.trim());
+  return `${baseOrigin}/s/${encodeURIComponent(slug)}?${params.toString()}`;
+}
+
+/**
  * Generates a responsive iframe embed snippet for Substack, Notion, blogs, and articles.
  */
 export function buildStoryEmbedCode(story: Story): string {

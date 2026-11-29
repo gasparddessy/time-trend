@@ -233,4 +233,70 @@ describe("Phase 13 — React Component & Critical User Flow Tests", () => {
     );
     expect(screen.getByRole("button", { name: /pause stories/i }).textContent).toContain("Pause");
   });
+
+  it("shows 'Sent for review' for a held take while still letting the author save their card", async () => {
+    const onPublished = vi.fn();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init?: RequestInit) => {
+        const body = init?.body ? JSON.parse(String(init.body)) : {};
+        if (body.action === "create") {
+          return {
+            ok: true,
+            json: async () => ({
+              ok: true,
+              take: {
+                id: "take_held_1",
+                cardKey: "weapons",
+                text: "Check my essay at https://example.com about 1945.",
+                authorName: "Claire",
+                stance: "worried",
+                dataChecked: false,
+                likes: 0,
+                status: "held",
+                holdReason: "Links and URLs are not allowed.",
+                createdAt: new Date().toISOString(),
+              },
+              moderation: {
+                allowed: false,
+                status: "held",
+                reasons: ["Links and URLs are not allowed."],
+                dataChecked: false,
+              },
+            }),
+          };
+        }
+        return {
+          ok: true,
+          json: async () => ({ angles: [] }),
+        };
+      })
+    );
+
+    render(
+      <TakeComposerModal
+        open={true}
+        onClose={() => {}}
+        story={weaponsStory}
+        trends={allTrends}
+        activeTrends={weaponsActive}
+        hasPendingDataset={false}
+        onTakePublished={onPublished}
+        onOpenTerms={() => {}}
+      />
+    );
+
+    fireEvent.change(screen.getByPlaceholderText(/what does this curve make you think/i), {
+      target: { value: "Check my essay at https://example.com about 1945." },
+    });
+    fireEvent.change(screen.getByPlaceholderText(/your name/i), {
+      target: { value: "Claire" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /publish take/i }));
+
+    expect(await screen.findByText(/sent for review/i)).toBeTruthy();
+    expect(screen.getByRole("button", { name: /save card/i })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /copy \/ send link/i })).toBeNull();
+    expect(onPublished).not.toHaveBeenCalled();
+  });
 });

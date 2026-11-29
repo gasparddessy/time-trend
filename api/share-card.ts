@@ -87,7 +87,7 @@ export default async function handler(
     const hash = typeof body.hash === "string" ? body.hash.trim().toLowerCase() : "";
     const pngBase64 = typeof body.pngBase64 === "string" ? body.pngBase64.trim() : "";
 
-    if (!/^[a-z0-9_-]{4,32}$/.test(hash)) {
+    if (!/^[a-z0-9_-]{4,48}$/.test(hash)) {
       res.statusCode = 400;
       res.end(JSON.stringify({ ok: false, error: "Invalid story hash" }));
       return;

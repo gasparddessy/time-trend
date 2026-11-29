@@ -38,6 +38,6 @@ describe("Phase 12 WP3 — Story Accent Curve & Ordering", () => {
     const orderedLight = orderTrendsForStory(rawLight, light);
     expect(orderedLight[0].id).toBe("artificial_light");
 
-    expect(STORY_PRESETS.length).toBe(7);
+    expect(STORY_PRESETS.length).toBe(8);
   });
 });

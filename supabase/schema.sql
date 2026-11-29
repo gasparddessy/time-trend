@@ -514,3 +514,277 @@ CREATE TABLE IF NOT EXISTS public.card_improvements (
   ai_precheck_note text,
   created_at timestamptz NOT NULL DEFAULT now()
 );
+
+-- ============================================================================
+-- P0 Anti-Gaming: Persistent Likes, Votes, Distinct-IP Reports & Shared Limits
+-- ============================================================================
+
+CREATE TABLE IF NOT EXISTS public.take_likes (
+  take_id text NOT NULL REFERENCES public.takes(id) ON DELETE CASCADE,
+  actor_key text NOT NULL,
+  ip_hash text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (take_id, actor_key)
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_take_likes_take_ip
+  ON public.take_likes (take_id, ip_hash);
+
+ALTER TABLE public.take_likes ENABLE ROW LEVEL SECURITY;
+
+CREATE TABLE IF NOT EXISTS public.card_votes (
+  card_key text NOT NULL,
+  actor_key text NOT NULL,
+  ip_hash text NOT NULL,
+  reaction text NOT NULL CHECK (reaction IN ('hope', 'worry')),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (card_key, actor_key)
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_card_votes_card_ip
+  ON public.card_votes (card_key, ip_hash);
+
+ALTER TABLE public.card_votes ENABLE ROW LEVEL SECURITY;
+
+CREATE TABLE IF NOT EXISTS public.take_reports (
+  take_id text NOT NULL REFERENCES public.takes(id) ON DELETE CASCADE,
+  ip_hash text NOT NULL,
+  actor_key text NOT NULL,
+  reason text,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (take_id, ip_hash)
+);
+
+ALTER TABLE public.take_reports ENABLE ROW LEVEL SECURITY;
+
+-- Shared atomic rate limiter across all Vercel serverless instances
+CREATE OR REPLACE FUNCTION public.consume_action_rate_limit(
+  p_bucket_key text,
+  p_max integer,
+  p_window_seconds integer DEFAULT 3600
+)
+RETURNS TABLE (
+  allowed boolean,
+  remaining integer,
+  retry_after_seconds integer
+)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_now timestamptz := now();
+  v_window interval := make_interval(secs => greatest(1, coalesce(p_window_seconds, 3600)));
+  v_count integer := 0;
+  v_reset timestamptz := v_now + v_window;
+BEGIN
+  INSERT INTO public.api_rate_limits (bucket_key, count, reset_at)
+  VALUES (p_bucket_key, 0, v_reset)
+  ON CONFLICT (bucket_key) DO NOTHING;
+
+  SELECT r.count, r.reset_at
+  INTO v_count, v_reset
+  FROM public.api_rate_limits r
+  WHERE r.bucket_key = p_bucket_key
+  FOR UPDATE;
+
+  IF v_reset <= v_now THEN
+    v_count := 0;
+    v_reset := v_now + v_window;
+  END IF;
+
+  IF v_count >= p_max THEN
+    RETURN QUERY SELECT
+      false,
+      0,
+      greatest(1, ceil(extract(epoch FROM (v_reset - v_now)))::integer);
+    RETURN;
+  END IF;
+
+  UPDATE public.api_rate_limits
+    SET count = v_count + 1, reset_at = v_reset
+    WHERE bucket_key = p_bucket_key;
+
+  RETURN QUERY SELECT
+    true,
+    greatest(0, p_max - (v_count + 1)),
+    0;
+END;
+$$;
+
+-- Atomic one-like-per-person-per-take (deduped by actor_key AND ip_hash)
+CREATE OR REPLACE FUNCTION public.record_take_like(
+  p_take_id text,
+  p_actor_key text,
+  p_ip_hash text
+)
+RETURNS TABLE (
+  found boolean,
+  likes integer,
+  deduplicated boolean
+)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_likes integer;
+BEGIN
+  SELECT t.likes INTO v_likes
+  FROM public.takes t
+  WHERE t.id = p_take_id AND t.status = 'published'
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RETURN QUERY SELECT false, 0, false;
+    RETURN;
+  END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM public.take_likes l
+    WHERE l.take_id = p_take_id
+      AND (l.actor_key = p_actor_key OR l.ip_hash = p_ip_hash)
+  ) THEN
+    RETURN QUERY SELECT true, v_likes, true;
+    RETURN;
+  END IF;
+
+  INSERT INTO public.take_likes (take_id, actor_key, ip_hash)
+  VALUES (p_take_id, p_actor_key, p_ip_hash)
+  ON CONFLICT DO NOTHING;
+
+  IF NOT FOUND THEN
+    RETURN QUERY SELECT true, v_likes, true;
+    RETURN;
+  END IF;
+
+  UPDATE public.takes
+    SET likes = v_likes + 1
+    WHERE id = p_take_id;
+
+  RETURN QUERY SELECT true, v_likes + 1, false;
+END;
+$$;
+
+-- Atomic one-vote-per-person-per-card (deduped by actor_key AND ip_hash)
+CREATE OR REPLACE FUNCTION public.record_card_vote(
+  p_card_key text,
+  p_reaction text,
+  p_actor_key text,
+  p_ip_hash text
+)
+RETURNS TABLE (
+  hope_count integer,
+  worry_count integer,
+  deduplicated boolean
+)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_hope integer := 0;
+  v_worry integer := 0;
+BEGIN
+  INSERT INTO public.card_reactions (card_key, hope_count, worry_count, updated_at)
+  VALUES (p_card_key, 0, 0, now())
+  ON CONFLICT (card_key) DO NOTHING;
+
+  SELECT r.hope_count, r.worry_count
+  INTO v_hope, v_worry
+  FROM public.card_reactions r
+  WHERE r.card_key = p_card_key
+  FOR UPDATE;
+
+  IF EXISTS (
+    SELECT 1 FROM public.card_votes v
+    WHERE v.card_key = p_card_key
+      AND (v.actor_key = p_actor_key OR v.ip_hash = p_ip_hash)
+  ) THEN
+    RETURN QUERY SELECT v_hope, v_worry, true;
+    RETURN;
+  END IF;
+
+  INSERT INTO public.card_votes (card_key, actor_key, ip_hash, reaction)
+  VALUES (p_card_key, p_actor_key, p_ip_hash, p_reaction)
+  ON CONFLICT DO NOTHING;
+
+  IF NOT FOUND THEN
+    RETURN QUERY SELECT v_hope, v_worry, true;
+    RETURN;
+  END IF;
+
+  IF p_reaction = 'worry' THEN
+    v_worry := v_worry + 1;
+  ELSE
+    v_hope := v_hope + 1;
+  END IF;
+
+  UPDATE public.card_reactions
+    SET hope_count = v_hope,
+        worry_count = v_worry,
+        updated_at = now()
+    WHERE card_key = p_card_key;
+
+  RETURN QUERY SELECT v_hope, v_worry, false;
+END;
+$$;
+
+-- Atomic distinct-IP report tracking (holds take only at >= p_threshold distinct IPs)
+CREATE OR REPLACE FUNCTION public.record_take_report(
+  p_take_id text,
+  p_ip_hash text,
+  p_actor_key text,
+  p_reason text DEFAULT 'Reported by community member',
+  p_threshold integer DEFAULT 3
+)
+RETURNS TABLE (
+  found boolean,
+  held boolean,
+  report_count integer,
+  already_reported boolean
+)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_inserted integer := 0;
+  v_count integer := 0;
+  v_should_hold boolean := false;
+  v_note text;
+BEGIN
+  PERFORM 1 FROM public.takes t WHERE t.id = p_take_id FOR UPDATE;
+  IF NOT FOUND THEN
+    RETURN QUERY SELECT false, false, 0, false;
+    RETURN;
+  END IF;
+
+  INSERT INTO public.take_reports (take_id, ip_hash, actor_key, reason)
+  VALUES (p_take_id, p_ip_hash, p_actor_key, coalesce(nullif(trim(p_reason), ''), 'Reported by community member'))
+  ON CONFLICT (take_id, ip_hash) DO NOTHING;
+
+  GET DIAGNOSTICS v_inserted = ROW_COUNT;
+
+  SELECT count(DISTINCT tr.ip_hash)::integer
+  INTO v_count
+  FROM public.take_reports tr
+  WHERE tr.take_id = p_take_id;
+
+  v_should_hold := v_count >= greatest(1, coalesce(p_threshold, 3));
+
+  IF v_inserted > 0 THEN
+    v_note := CASE
+      WHEN v_should_hold THEN 'Held after ' || v_count || ' reports: ' || coalesce(nullif(trim(p_reason), ''), 'Reported by community member')
+      ELSE 'Reported (' || v_count || '/' || greatest(1, coalesce(p_threshold, 3)) || ') — queued for admin review: ' || coalesce(nullif(trim(p_reason), ''), 'Reported by community member')
+    END;
+
+    UPDATE public.takes
+      SET hold_reason = v_note,
+          status = CASE WHEN v_should_hold THEN 'held' ELSE status END
+      WHERE id = p_take_id;
+  END IF;
+
+  RETURN QUERY SELECT true, v_should_hold, v_count, (v_inserted = 0);
+END;
+$$;
