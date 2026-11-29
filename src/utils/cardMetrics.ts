@@ -32,6 +32,7 @@ export interface RankedItem extends PublicRankedItem {
   linkOpens14d: number;
   linkOpensPerShare: number;
   remixes14d: number;
+  takeLikes14d?: number;
   popularityScore: number;
   finalScore: number;
   sparkline: number[];

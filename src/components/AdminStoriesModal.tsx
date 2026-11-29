@@ -76,6 +76,16 @@ function MiniSparkline({ values }: { values: number[] }) {
   );
 }
 
+interface AdminHeadlineMetrics {
+  takesPer100Visitors: number;
+  votesPer100Visitors: number;
+  sharesPer100Visitors: number;
+  takes14d: number;
+  votes14d: number;
+  shares14d: number;
+  visitors14d: number;
+}
+
 export function AdminStoriesModal({
   open,
   onClose,
@@ -84,6 +94,7 @@ export function AdminStoriesModal({
   const [tab, setTab] = useState<"takes" | "performance" | "stories" | "rising">("takes");
   const [perfType, setPerfType] = useState<"card" | "dataset">("card");
   const [rankings, setRankings] = useState<RankedItem[]>([]);
+  const [headlineMetrics, setHeadlineMetrics] = useState<AdminHeadlineMetrics | null>(null);
   const [takes, setTakes] = useState<AdminTakeRow[]>([]);
   const [improvements, setImprovements] = useState<AdminImprovementRow[]>([]);
   const [stories, setStories] = useState<AdminStoryRow[]>([]);
@@ -120,8 +131,14 @@ export function AdminStoriesModal({
       setCombos(Array.isArray(data.combos) ? data.combos : []);
 
       if (rankRes.ok) {
-        const rankData = (await rankRes.json()) as { rankings?: RankedItem[] };
+        const rankData = (await rankRes.json()) as {
+          rankings?: RankedItem[];
+          headlineMetrics?: AdminHeadlineMetrics;
+        };
         setRankings(Array.isArray(rankData.rankings) ? rankData.rankings : []);
+        if (rankData.headlineMetrics) {
+          setHeadlineMetrics(rankData.headlineMetrics);
+        }
       }
       if (takesRes.ok) {
         const takesData = (await takesRes.json()) as {
@@ -556,17 +573,64 @@ export function AdminStoriesModal({
                   </button>
                 </div>
                 <span className="text-[11px] text-[var(--hc-text-secondary)] font-mono-num">
-                  Takes / 100 visitors:{" "}
-                  <strong className="text-[#1F7A4D]">
-                    {(() => {
-                      const totalImp = rankings.reduce((s, r) => s + r.impressions14d, 0);
-                      return totalImp > 0
-                        ? ((takes.length / totalImp) * 100).toFixed(1)
-                        : "0.0";
-                    })()}
-                  </strong>{" "}
-                  · 14d window
+                  14-day window
                 </span>
+              </div>
+
+              {/* WP16.3: Headline metrics per 100 visitors over last 14 days */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                {(() => {
+                  const totalImp =
+                    headlineMetrics?.visitors14d ??
+                    rankings.reduce((s, r) => s + r.impressions14d, 0);
+                  const totalShares =
+                    headlineMetrics?.shares14d ??
+                    rankings.reduce((s, r) => s + r.shares14d, 0);
+                  const takesPer100 =
+                    headlineMetrics?.takesPer100Visitors ??
+                    (totalImp > 0 ? Number(((takes.length / totalImp) * 100).toFixed(1)) : 0);
+                  const votesPer100 = headlineMetrics?.votesPer100Visitors ?? 0;
+                  const sharesPer100 =
+                    headlineMetrics?.sharesPer100Visitors ??
+                    (totalImp > 0 ? Number(((totalShares / totalImp) * 100).toFixed(1)) : 0);
+                  return (
+                    <>
+                      <div className="p-3 rounded-xl bg-[var(--hc-subtle)] border border-[var(--hc-accent)]/40">
+                        <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--hc-accent)]">
+                          Takes per 100 visitors
+                        </div>
+                        <div className="text-xl font-mono-num font-bold text-[var(--hc-text)] mt-0.5">
+                          {takesPer100.toFixed(1)}
+                        </div>
+                        <div className="text-[11px] text-[var(--hc-text-secondary)] font-mono-num">
+                          {headlineMetrics?.takes14d ?? takes.length} takes / {totalImp} visitors (14d)
+                        </div>
+                      </div>
+                      <div className="p-3 rounded-xl bg-[var(--hc-subtle)] border border-[var(--hc-rule)]">
+                        <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--hc-text-secondary)]">
+                          Votes per 100 visitors
+                        </div>
+                        <div className="text-xl font-mono-num font-bold text-[var(--hc-text)] mt-0.5">
+                          {votesPer100.toFixed(1)}
+                        </div>
+                        <div className="text-[11px] text-[var(--hc-text-secondary)] font-mono-num">
+                          {headlineMetrics?.votes14d ?? 0} votes (14d)
+                        </div>
+                      </div>
+                      <div className="p-3 rounded-xl bg-[var(--hc-subtle)] border border-[var(--hc-rule)]">
+                        <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--hc-text-secondary)]">
+                          Shares per 100 visitors
+                        </div>
+                        <div className="text-xl font-mono-num font-bold text-[var(--hc-text)] mt-0.5">
+                          {sharesPer100.toFixed(1)}
+                        </div>
+                        <div className="text-[11px] text-[var(--hc-text-secondary)] font-mono-num">
+                          {totalShares} shares (14d)
+                        </div>
+                      </div>
+                    </>
+                  );
+                })()}
               </div>
 
               <div className="space-y-2">
@@ -617,6 +681,9 @@ export function AdminStoriesModal({
                           <span>{(item.shareRate * 100).toFixed(1)}% share</span>
                           <span>{item.linkOpensPerShare} opens/sh</span>
                           <span>{item.remixes14d} remixes</span>
+                          {perfType === "card" && (
+                            <span>{item.takeLikes14d ?? 0} take likes</span>
+                          )}
                         </div>
                       </div>
 

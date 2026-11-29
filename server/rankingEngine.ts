@@ -64,6 +64,23 @@ export interface EditorialControl {
   isNewcomer?: boolean;
 }
 
+export interface TakeLikeSignal {
+  cardKey: string;
+  takeId?: string;
+  actorKey: string;
+  createdAt: string; // ISO timestamp or YYYY-MM-DD
+}
+
+export interface AdminHeadlineMetrics14d {
+  takesPer100Visitors: number;
+  votesPer100Visitors: number;
+  sharesPer100Visitors: number;
+  takes14d: number;
+  votes14d: number;
+  shares14d: number;
+  visitors14d: number;
+}
+
 export interface RankedEntitySummary {
   id: string;
   rank: number;
@@ -79,6 +96,7 @@ export interface RankedEntitySummary {
   linkOpens14d: number;
   linkOpensPerShare: number;
   remixes14d: number;
+  takeLikes14d: number;
   popularityScore: number;
   finalScore: number;
   /** 7-day daily engagement sparkline (oldest -> newest) */
@@ -111,6 +129,9 @@ const VIRTUAL_IMPRESSIONS = 50;
 const BLEND_K = 200;
 const HALF_LIFE_DAYS = 7;
 const MAX_DWELL_PER_VIEW_S = 120;
+/** WP16.3: Cap decayed deduped take likes per card so take likes boost ranking without drowning out views/shares. */
+export const MAX_TAKE_LIKES_PER_CARD = 40;
+const TAKE_LIKE_WEIGHT = 6;
 
 function utcDayString(nowMs = Date.now()): string {
   return new Date(nowMs).toISOString().slice(0, 10);
@@ -150,15 +171,51 @@ function rowWeightedEngagement(r: DailyMetricRow): number {
 export function computeEntityRankings(params: {
   entities: EditorialControl[];
   dailyRows: DailyMetricRow[];
+  takeLikeSignals?: TakeLikeSignal[];
   nowMs?: number;
   includeHidden?: boolean;
 }): RankedEntitySummary[] {
-  const { entities, dailyRows, nowMs = Date.now(), includeHidden = false } = params;
+  const {
+    entities,
+    dailyRows,
+    takeLikeSignals = [],
+    nowMs = Date.now(),
+    includeHidden = false,
+  } = params;
   const visibleEntities = includeHidden
     ? entities
     : entities.filter((e) => !e.hidden);
 
   if (visibleEntities.length === 0) return [];
+
+  // WP16.3: Deduplicate take likes per (cardKey, takeId, actorKey) & decay over 14-day window (7d half-life), capped per card
+  const takeLikesByCard = new Map<string, { raw14d: number; decayedCapped: number }>();
+  if (takeLikeSignals.length > 0) {
+    const seenActorKeys = new Set<string>();
+    const rawDecayed = new Map<string, { raw14d: number; decayed: number }>();
+    for (const sig of takeLikeSignals) {
+      if (!sig.cardKey || !sig.actorKey) continue;
+      const dedupeKey = `${sig.cardKey}:${sig.takeId || "any"}:${sig.actorKey}`;
+      if (seenActorKeys.has(dedupeKey)) continue;
+      seenActorKeys.add(dedupeKey);
+      const ts = Date.parse(sig.createdAt);
+      const ageDays = Number.isFinite(ts)
+        ? Math.max(0, (nowMs - ts) / (1000 * 60 * 60 * 24))
+        : daysAgo(sig.createdAt.slice(0, 10), nowMs);
+      if (ageDays > 14.5) continue;
+      const decay = Math.pow(0.5, ageDays / HALF_LIFE_DAYS);
+      const prev = rawDecayed.get(sig.cardKey) ?? { raw14d: 0, decayed: 0 };
+      prev.raw14d += 1;
+      prev.decayed += decay;
+      rawDecayed.set(sig.cardKey, prev);
+    }
+    for (const [cardKey, agg] of rawDecayed.entries()) {
+      takeLikesByCard.set(cardKey, {
+        raw14d: agg.raw14d,
+        decayedCapped: Math.min(MAX_TAKE_LIKES_PER_CARD, agg.decayed),
+      });
+    }
+  }
 
   // Build 7-day bucket labels for sparkline
   const sparkDays: string[] = [];
@@ -190,6 +247,7 @@ export function computeEntityRankings(params: {
     shares14d: number;
     linkOpens14d: number;
     remixes14d: number;
+    takeLikes14d: number;
     sparkline: number[];
   }
 
@@ -227,6 +285,12 @@ export function computeEntityRankings(params: {
       sparkMap.set(r.day, (sparkMap.get(r.day) ?? 0) + Math.round(eng));
     }
 
+    const likeAgg = takeLikesByCard.get(entity.entityId);
+    const takeLikes14d = likeAgg?.raw14d ?? 0;
+    if (likeAgg && likeAgg.decayedCapped > 0) {
+      decayedEng += likeAgg.decayedCapped * TAKE_LIKE_WEIGHT;
+    }
+
     siteDecayedImp += decayedImp;
     siteDecayedEng += decayedEng;
 
@@ -240,6 +304,7 @@ export function computeEntityRankings(params: {
       shares14d,
       linkOpens14d,
       remixes14d,
+      takeLikes14d,
       sparkline: sparkDays.map((d) => sparkMap.get(d) ?? 0),
     };
   });
@@ -295,6 +360,7 @@ export function computeEntityRankings(params: {
           ? Number((a.linkOpens14d / a.shares14d).toFixed(2))
           : 0,
       remixes14d: a.remixes14d,
+      takeLikes14d: a.takeLikes14d,
       popularityScore: Number(rawPop.toFixed(4)),
       finalScore: Number(finalScore.toFixed(5)),
       sparkline: a.sparkline,
@@ -583,4 +649,130 @@ export async function saveEditorialControl(
     }
   }
   return { ok: true };
+}
+
+/**
+ * WP16.3: Pure helper computing the 3 Admin 14-day headline metrics per 100 visitors.
+ */
+export function computeAdminHeadlineMetrics(params: {
+  visitors14d: number;
+  takes14d: number;
+  votes14d: number;
+  shares14d: number;
+}): AdminHeadlineMetrics14d {
+  const denom = Math.max(0, params.visitors14d);
+  const per100 = (n: number) =>
+    denom > 0 ? Number(((Math.max(0, n) / denom) * 100).toFixed(1)) : 0;
+  return {
+    takesPer100Visitors: per100(params.takes14d),
+    votesPer100Visitors: per100(params.votes14d),
+    sharesPer100Visitors: per100(params.shares14d),
+    takes14d: Math.max(0, params.takes14d),
+    votes14d: Math.max(0, params.votes14d),
+    shares14d: Math.max(0, params.shares14d),
+    visitors14d: denom,
+  };
+}
+
+/**
+ * WP16.3: Fetches 14-day deduplicated per-actor take likes from Supabase (`take_likes` + `takes`)
+ * so liked takes feed into card ranking cleanly.
+ */
+export async function fetchCardTakeLikeSignals(
+  supabase: SupabaseConfig,
+  nowMs = Date.now()
+): Promise<TakeLikeSignal[]> {
+  if (!supabase.url || !supabase.apiKey) return [];
+  const cutoffIso = new Date(nowMs - 14 * 24 * 60 * 60 * 1000).toISOString();
+  const baseUrl = supabase.url.replace(/\/+$/, "");
+  const headers = {
+    apikey: supabase.apiKey,
+    Authorization: `Bearer ${supabase.apiKey}`,
+  };
+  try {
+    const [likesRes, takesRes] = await Promise.all([
+      fetch(
+        `${baseUrl}/rest/v1/take_likes?created_at=gte.${encodeURIComponent(cutoffIso)}&select=take_id,actor_key,created_at&limit=5000`,
+        { headers }
+      ),
+      fetch(
+        `${baseUrl}/rest/v1/takes?status=eq.published&select=id,card_key&limit=2000`,
+        { headers }
+      ),
+    ]);
+    if (!likesRes.ok || !takesRes.ok) return [];
+    const likeRows = (await likesRes.json()) as Array<Record<string, unknown>>;
+    const takeRows = (await takesRes.json()) as Array<Record<string, unknown>>;
+    const cardByTakeId = new Map<string, string>();
+    for (const t of takeRows) {
+      if (t.id && t.card_key) cardByTakeId.set(String(t.id), String(t.card_key));
+    }
+    const signals: TakeLikeSignal[] = [];
+    for (const r of likeRows) {
+      const takeId = String(r.take_id ?? "");
+      const cardKey = cardByTakeId.get(takeId);
+      if (!cardKey) continue;
+      signals.push({
+        cardKey,
+        takeId,
+        actorKey: String(r.actor_key ?? ""),
+        createdAt: String(r.created_at ?? new Date(nowMs).toISOString()),
+      });
+    }
+    return signals;
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * WP16.3: Fetches 14-day Admin headline metrics (takes, votes, and shares per 100 visitors).
+ */
+export async function fetchAdmin14dHeadlineMetrics(
+  supabase: SupabaseConfig,
+  rankings: RankedEntitySummary[],
+  nowMs = Date.now()
+): Promise<AdminHeadlineMetrics14d> {
+  const visitors14d = rankings.reduce((sum, r) => sum + r.impressions14d, 0);
+  const shares14d = rankings.reduce((sum, r) => sum + r.shares14d, 0);
+  let takes14d = 0;
+  let votes14d = 0;
+
+  if (supabase.url && supabase.apiKey) {
+    const cutoffIso = new Date(nowMs - 14 * 24 * 60 * 60 * 1000).toISOString();
+    const baseUrl = supabase.url.replace(/\/+$/, "");
+    const headers = {
+      apikey: supabase.apiKey,
+      Authorization: `Bearer ${supabase.apiKey}`,
+    };
+    try {
+      const [takesRes, votesRes] = await Promise.all([
+        fetch(
+          `${baseUrl}/rest/v1/takes?created_at=gte.${encodeURIComponent(cutoffIso)}&status=eq.published&select=id&limit=5000`,
+          { headers }
+        ),
+        fetch(
+          `${baseUrl}/rest/v1/card_votes?created_at=gte.${encodeURIComponent(cutoffIso)}&select=card_key&limit=10000`,
+          { headers }
+        ),
+      ]);
+      if (takesRes.ok) {
+        const rows = (await takesRes.json()) as unknown[];
+        if (Array.isArray(rows)) takes14d = rows.length;
+      }
+      if (votesRes.ok) {
+        const rows = (await votesRes.json()) as unknown[];
+        if (Array.isArray(rows)) votes14d = rows.length;
+      }
+    } catch {
+      // Graceful zero fallback
+    }
+  }
+
+  return computeAdminHeadlineMetrics({
+    visitors14d,
+    takes14d,
+    votes14d,
+    shares14d,
+  });
 }

@@ -74,8 +74,8 @@ describe("Phase 13 — Vercel Serverless API Contract Tests", () => {
     const pubData = pub.getJson();
     const pubList = pubData.rankings as Array<Record<string, unknown>>;
     expect(Array.isArray(pubList)).toBe(true);
-    expect(pubList.length).toBe(7); // #4 Compute stays hidden
-    expect(pubList.some((r) => r.id === "compute")).toBe(false);
+    expect(pubList.length).toBe(8); // All 8 published stories (including unhidden Compute)
+    expect(pubList.some((r) => r.id === "compute")).toBe(true);
     expect(Object.keys(pubList[0]).sort()).toEqual([
       "id",
       "isNewcomerSlot",

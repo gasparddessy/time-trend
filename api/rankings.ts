@@ -2,6 +2,8 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { verifyAdminToken } from "../server/adminAuth.js";
 import {
   computeEntityRankings,
+  fetchAdmin14dHeadlineMetrics,
+  fetchCardTakeLikeSignals,
   fetchDailyMetricRows,
   fetchEditorialOverrides,
   saveEditorialControl,
@@ -23,7 +25,7 @@ const DEFAULT_STORY_EDITORIAL: ReadonlyArray<{
   { id: "great_acceleration", order: 5 },
   { id: "livestock_people", order: 6 },
   { id: "speed", order: 7 },
-  { id: "compute", order: 8, hidden: true },
+  { id: "compute", order: 8 },
 ];
 
 type ServerlessRequest = IncomingMessage & { body?: unknown };
@@ -80,9 +82,10 @@ export default async function handler(
     const type: "card" | "dataset" = rawType === "dataset" ? "dataset" : "card";
     const includeHidden = url.searchParams.get("includeHidden") === "1" && isAdmin;
 
-    const [dailyRows, overrides] = await Promise.all([
+    const [dailyRows, overrides, takeLikeSignals] = await Promise.all([
       fetchDailyMetricRows(supabase, type),
       fetchEditorialOverrides(supabase, type),
+      type === "card" ? fetchCardTakeLikeSignals(supabase) : Promise.resolve([]),
     ]);
 
     const entities: EditorialControl[] = [];
@@ -136,8 +139,13 @@ export default async function handler(
     const rankings = computeEntityRankings({
       entities,
       dailyRows,
+      takeLikeSignals,
       includeHidden,
     });
+
+    const headlineMetrics = isAdmin
+      ? await fetchAdmin14dHeadlineMetrics(supabase, rankings)
+      : undefined;
 
     const payloadRankings = isAdmin
       ? rankings
@@ -157,6 +165,7 @@ export default async function handler(
       JSON.stringify({
         type,
         rankings: payloadRankings,
+        ...(headlineMetrics ? { headlineMetrics } : {}),
         generatedAt: new Date().toISOString(),
       })
     );
