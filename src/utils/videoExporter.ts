@@ -4,6 +4,12 @@ import { getTimeWindow, yearsSinceYear } from "../data/builtinTrends";
 import { orderTrendsForStory } from "../data/stories";
 import type { GuessCardOverlay, SharePlatform, Story, Trend } from "../types/trend";
 import { formatValueHuman } from "./formatters";
+import {
+  CARD_ANIMATION_MS,
+  CARD_EXPORT_HOLD_MS,
+  CARD_EXPORT_TOTAL_MS,
+  computeCardTimelineFrame,
+} from "./cardTimeline";
 import { easeInOutCubic, getStoryKeyYear, lerp, resolveSmartScaleProfile } from "./scales";
 import {
   drawStoryCardOnCanvas,
@@ -30,7 +36,12 @@ export const ANIMATION_TEMPLATE_LABELS: Record<AnimationTemplateId, string> = {
   you_vs_history: "You vs history",
 };
 
-export type VideoAnimationStyle = "draw_spike" | "scale_shock" | "reveal" | "powers_zoom";
+export type VideoAnimationStyle =
+  | "timeline"
+  | "draw_spike"
+  | "scale_shock"
+  | "reveal"
+  | "powers_zoom";
 export type VideoFormat = "portrait" | "story" | "landscape";
 
 /**
@@ -468,7 +479,81 @@ async function encodeCanvasWithWebCodecsMp4(params: {
 }
 
 /**
- * Records a crisp 30fps H.264 `.mp4` video in 4:5 (`portrait`) or 9:16 (`story`):
+ * Phase 17 Part D: Pure frame planner for the unified app+share card timeline.
+ * Plays the exact 6.0s app sequence, followed by a 2.0s hold on the final frame (8.0s total)
+ * with `hucurve.com/s/<slug>` (or remix id) and `"Unverified data"` on every frame when applicable.
+ */
+export function computeTimelineExportFrameOptions(params: {
+  story: Story;
+  trends: Trend[];
+  format: VideoFormat;
+  platform?: SharePlatform;
+  elapsedMs: number;
+  takeOverlay?: TakeCardOverlay | null;
+  takeId?: string | null;
+}): RenderStoryCardOptions {
+  const {
+    story,
+    trends,
+    format,
+    platform = "x",
+    elapsedMs,
+    takeOverlay = null,
+    takeId = null,
+  } = params;
+  const dims = VIDEO_FORMAT_DIMENSIONS[format];
+  const shareUrlLabel = buildVideoFooterUrlLabel(story, takeId);
+  const orderedActive = orderTrendsForStory(
+    trends.filter((t) => story.trendIds.includes(t.id)),
+    story
+  );
+  const timelineFrame = computeCardTimelineFrame({
+    story,
+    activeTrends: orderedActive,
+    elapsedMs: Math.min(CARD_ANIMATION_MS, Math.max(0, elapsedMs)),
+    reducedMotion: false,
+  });
+
+  return {
+    story,
+    trends,
+    format,
+    platform,
+    morphT: 1,
+    drawProgress: timelineFrame.mainDrawProgress,
+    yearCounterLabel: timelineFrame.tipYearLabel,
+    yearCounterHighlight: timelineFrame.keyMomentReached && timelineFrame.tipYearLabel !== null,
+    shareUrlLabel,
+    takeOverlay,
+    overrideWidth: dims.width,
+    overrideHeight: dims.height,
+    timelineFrame,
+  };
+}
+
+/**
+ * Phase 17 Part D: GIF frame schedule for the unified 6.0s card timeline + 2.0s final hold.
+ * Runs at 12fps through the 4.5s active motion + breathing pulse, then holds the crisp final frame for 2.0s.
+ */
+export function buildTimelineGifFrameSchedule(): Array<{
+  elapsedMs: number;
+  delayMs: number;
+}> {
+  const stepMs = Math.round(1000 / GIF_EXPORT_SPEC.fps); // ~83ms
+  const schedule: Array<{ elapsedMs: number; delayMs: number }> = [];
+  for (let t = 0; t < CARD_ANIMATION_MS; t += stepMs) {
+    schedule.push({ elapsedMs: t, delayMs: stepMs });
+  }
+  schedule.push({
+    elapsedMs: CARD_ANIMATION_MS,
+    delayMs: CARD_EXPORT_HOLD_MS,
+  });
+  return schedule;
+}
+
+/**
+ * Records a crisp 30fps H.264 `.mp4` video in 4:5 (`portrait`), 9:16 (`story`), or 16:9 (`landscape`):
+ * - Defaults to the unified Phase 17 Part D timeline (6.0s animation + 2.0s final hold = 8.0s).
  * - Uses native MP4 MediaRecorder when available, otherwise WebCodecs VideoEncoder + mp4-muxer.
  * - NEVER emits `.webm`.
  * - Draws `hucurve.com/s/<slug>` on every frame while strictly preserving attribution rules.
@@ -488,7 +573,7 @@ export async function recordRevealVideo(params: {
     trends,
     format = "portrait",
     platform = "instagram",
-    animationStyle = "draw_spike",
+    animationStyle = "timeline",
     takeOverlay = null,
     takeId = null,
     onProgress,
@@ -524,11 +609,29 @@ export async function recordRevealVideo(params: {
   );
 
   const TOTAL_MS =
-    animationStyle === "draw_spike" || animationStyle === "scale_shock"
-      ? DRAW_SPIKE_TOTAL_MS
-      : 6500;
+    animationStyle === "timeline"
+      ? CARD_EXPORT_TOTAL_MS
+      : animationStyle === "draw_spike" || animationStyle === "scale_shock"
+        ? DRAW_SPIKE_TOTAL_MS
+        : 6500;
 
   const drawFrameAt = (elapsed: number) => {
+    if (animationStyle === "timeline") {
+      drawStoryCardOnCanvas(
+        canvas,
+        computeTimelineExportFrameOptions({
+          story,
+          trends,
+          format,
+          platform,
+          elapsedMs: elapsed,
+          takeOverlay,
+          takeId,
+        })
+      );
+      return;
+    }
+
     if (animationStyle === "scale_shock") {
       const frame = computeScaleShockFrame({
         elapsedMs: elapsed,
@@ -784,7 +887,7 @@ export async function recordRevealGif(params: {
     story,
     trends,
     platform = "x",
-    animationStyle = "scale_shock",
+    animationStyle = "timeline",
     takeOverlay = null,
     takeId = null,
     onProgress,
@@ -823,46 +926,64 @@ export async function recordRevealGif(params: {
     orderedActive.slice(1)
   );
 
-  const schedule = buildGifFrameSchedule();
+  const schedule =
+    animationStyle === "timeline"
+      ? buildTimelineGifFrameSchedule()
+      : buildGifFrameSchedule();
   const captured: Array<{ rgba: Uint8ClampedArray; delayMs: number }> = [];
 
   for (let i = 0; i < schedule.length; i++) {
     const item = schedule[i];
-    const shockFrame =
-      animationStyle === "scale_shock"
-        ? computeScaleShockFrame({
-            elapsedMs: item.elapsedMs,
-            story,
-            primaryTrend: orderedActive[0],
-            maxYbp: targetMaxYbp,
-            keyYearYbp: keyYear?.ybp,
-            keyYearLabel: keyYear?.label,
-          })
-        : null;
-    const frame =
-      shockFrame ??
-      computeDrawSpikeFrame({
-        elapsedMs: item.elapsedMs,
-        maxYbp: targetMaxYbp,
-        p: story.p,
-        keyYearYbp: keyYear?.ybp,
-        keyYearLabel: keyYear?.label,
+    if (animationStyle === "timeline") {
+      drawStoryCardOnCanvas(
+        hiCanvas,
+        computeTimelineExportFrameOptions({
+          story,
+          trends,
+          format: "portrait",
+          platform,
+          elapsedMs: item.elapsedMs,
+          takeOverlay,
+          takeId,
+        })
+      );
+    } else {
+      const shockFrame =
+        animationStyle === "scale_shock"
+          ? computeScaleShockFrame({
+              elapsedMs: item.elapsedMs,
+              story,
+              primaryTrend: orderedActive[0],
+              maxYbp: targetMaxYbp,
+              keyYearYbp: keyYear?.ybp,
+              keyYearLabel: keyYear?.label,
+            })
+          : null;
+      const frame =
+        shockFrame ??
+        computeDrawSpikeFrame({
+          elapsedMs: item.elapsedMs,
+          maxYbp: targetMaxYbp,
+          p: story.p,
+          keyYearYbp: keyYear?.ybp,
+          keyYearLabel: keyYear?.label,
+        });
+      drawStoryCardOnCanvas(hiCanvas, {
+        story,
+        trends,
+        format: "portrait",
+        platform,
+        morphT: 1,
+        drawProgress: frame.drawProgress,
+        yearCounterLabel: frame.yearCounterLabel,
+        yearCounterHighlight: frame.yearCounterHighlight,
+        overrideYMax: shockFrame?.overrideYMax ?? null,
+        shareUrlLabel,
+        takeOverlay,
+        overrideWidth: hiDims.width,
+        overrideHeight: hiDims.height,
       });
-    drawStoryCardOnCanvas(hiCanvas, {
-      story,
-      trends,
-      format: "portrait",
-      platform,
-      morphT: 1,
-      drawProgress: frame.drawProgress,
-      yearCounterLabel: frame.yearCounterLabel,
-      yearCounterHighlight: frame.yearCounterHighlight,
-      overrideYMax: shockFrame?.overrideYMax ?? null,
-      shareUrlLabel,
-      takeOverlay,
-      overrideWidth: hiDims.width,
-      overrideHeight: hiDims.height,
-    });
+    }
 
     gifCtx.clearRect(0, 0, GIF_EXPORT_SPEC.width, GIF_EXPORT_SPEC.height);
     gifCtx.drawImage(

@@ -11,6 +11,13 @@ import type {
 import { APP_DISPLAY_DOMAIN } from "./urlState";
 import { getCalmSeriesColor, getEditorialPalette } from "./designTokens";
 import { computeHookMotionFrame } from "./hookMotion";
+import {
+  CARD_ANIMATION_MS,
+  computeCardTimelineFrame,
+  formatAnimatedEndValue,
+  type CardTimelineFrame,
+  type CardVisibleElement,
+} from "./cardTimeline";
 import { formatCanonicalMultiplier } from "./multiplierMath";
 import { formatValueHuman } from "./formatters";
 import {
@@ -424,6 +431,35 @@ export interface RenderStoryCardOptions {
   guessMorphT?: number;
   /** Phase B "Scale Shock": dynamic Y-axis ceiling that zooms out as the spike hits */
   overrideYMax?: number | null;
+  /** Phase 17 Part D: unified animation timeline frame shared with live SVG */
+  timelineFrame?: CardTimelineFrame | null;
+}
+
+/**
+ * Phase 17 Part D: Returns the canonical visible-element list that `drawStoryCardOnCanvas`
+ * renders for a given set of options (used to prove 1:1 SVG <-> Canvas timeline parity).
+ */
+export function resolveCanvasVisibleElements(
+  opts: Pick<RenderStoryCardOptions, "story" | "trends" | "timelineFrame">
+): CardVisibleElement[] {
+  if (opts.timelineFrame) {
+    return [...opts.timelineFrame.visibleElements];
+  }
+  const orderedIds = opts.story.accentTrendId
+    ? [
+        opts.story.accentTrendId,
+        ...opts.story.trendIds.filter((id) => id !== opts.story.accentTrendId),
+      ]
+    : opts.story.trendIds;
+  const activeTrends = orderedIds
+    .map((id) => opts.trends.find((t) => t.id === id))
+    .filter((t): t is Trend => Boolean(t));
+  return computeCardTimelineFrame({
+    story: opts.story,
+    activeTrends,
+    elapsedMs: CARD_ANIMATION_MS,
+    reducedMotion: true,
+  }).visibleElements;
 }
 
 /**
@@ -458,6 +494,7 @@ export function drawStoryCardOnCanvas(
     crossoverPulse = null,
     guessMorphT,
     overrideYMax = null,
+    timelineFrame = null,
   } = opts;
   const spec = SHARE_FORMAT_SPECS[format];
   const W = overrideWidth ?? spec.width;
@@ -698,7 +735,30 @@ export function drawStoryCardOnCanvas(
   }
 
   const hookLineH = Math.round(hookFontSize * 1.16);
-  if (typeof hookElapsedMs === "number") {
+  if (timelineFrame && !takeOverlay && !splitTakeOverlay) {
+    // Phase 17 Part D: Word-by-word fade + key-number count-up driven by cardTimeline.ts
+    ctx.textAlign = "left";
+    ctx.font = `${hookFontStyle} ${hookFontSize}px ${SERIF}`;
+    const spaceW = ctx.measureText(" ").width;
+    let wx = contentX;
+    let wy = cursorY + hookLineH;
+    for (const w of timelineFrame.headlineWords) {
+      const ww = ctx.measureText(w.text).width;
+      if (wx + ww > contentX + contentW && wx > contentX) {
+        wx = contentX;
+        wy += hookLineH;
+      }
+      if (w.opacity > 0.01) {
+        ctx.save();
+        ctx.globalAlpha = w.opacity;
+        ctx.fillStyle = palette.textPrimary;
+        ctx.fillText(w.text, wx, wy);
+        ctx.restore();
+      }
+      wx += ww + spaceW;
+    }
+    cursorY = wy;
+  } else if (typeof hookElapsedMs === "number") {
     // Word-by-word fade + 4px rise + multiplier count-up + accent underline
     const motion = computeHookMotionFrame(displayHookText, hookElapsedMs, false);
     ctx.textAlign = "left";
@@ -857,22 +917,14 @@ export function drawStoryCardOnCanvas(
             keyMoment?.label ?? null
           );
 
-    // Subtle Scale Signifier above top-left of exported plot (Log vs Linear + X-axis)
-    if (logAlpha > 0.01) {
-      ctx.save();
-      ctx.globalAlpha = logAlpha * 0.85;
-      ctx.font = `500 ${isWide ? 14 : 17}px ${MONO}`;
-      ctx.fillStyle = palette.textSecondary;
-      ctx.textAlign = "left";
-      ctx.fillText(scaleProfile.badgeText, plotLeft, plotTop - (isWide ? 10 : 12));
-      ctx.restore();
-    }
+    const tlAxesAlpha = timelineFrame ? timelineFrame.axesOpacity : 1;
+    const tlAxisLabelsAlpha = timelineFrame ? timelineFrame.axisLabelsOpacity : 1;
 
     // Subtle logarithmic minor gridlines when Y-axis is logarithmic
-    if (scales.yAxisKind === "log" && scales.minorGridYs.length > 0) {
+    if (tlAxesAlpha > 0.01 && scales.yAxisKind === "log" && scales.minorGridYs.length > 0) {
       ctx.save();
       ctx.strokeStyle = palette.gridRule;
-      ctx.globalAlpha = 0.35;
+      ctx.globalAlpha = 0.35 * tlAxesAlpha;
       ctx.lineWidth = 1;
       ctx.setLineDash([4, 5]);
       for (const my of scales.minorGridYs) {
@@ -885,24 +937,30 @@ export function drawStoryCardOnCanvas(
     }
 
     // Calm Horizontal Hairline Grid (era bands & red Last 100 Years band removed per Part D)
-    for (const tk of scales.gridLines) {
+    if (tlAxesAlpha > 0.01) {
+      for (const tk of scales.gridLines) {
+        ctx.save();
+        ctx.globalAlpha = tlAxesAlpha;
+        ctx.strokeStyle = palette.gridRule;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(plotLeft, oy + tk.y);
+        ctx.lineTo(plotRight, oy + tk.y);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Bottom X-axis baseline rule
       ctx.save();
-      ctx.strokeStyle = palette.gridRule;
-      ctx.lineWidth = 1.5;
+      ctx.globalAlpha = tlAxesAlpha;
+      ctx.strokeStyle = palette.cardBorder;
+      ctx.lineWidth = 1.8;
       ctx.beginPath();
-      ctx.moveTo(plotLeft, oy + tk.y);
-      ctx.lineTo(plotRight, oy + tk.y);
+      ctx.moveTo(plotLeft, plotBottom);
+      ctx.lineTo(plotRight, plotBottom);
       ctx.stroke();
       ctx.restore();
     }
-
-    // Bottom X-axis baseline rule
-    ctx.strokeStyle = palette.cardBorder;
-    ctx.lineWidth = 1.8;
-    ctx.beginPath();
-    ctx.moveTo(plotLeft, plotBottom);
-    ctx.lineTo(plotRight, plotBottom);
-    ctx.stroke();
 
     // Optional Phase 8 "Your lifetime" subtle band when active
     if (logAlpha > 0.01 && lifetimeBirthYear && lifetimeBirthYear >= 1900) {
@@ -941,10 +999,10 @@ export function drawStoryCardOnCanvas(
       ctx.restore();
     }
 
-    // Calm Left Y-Axis Labels (primary rail only, matching v1-card.png)
-    if (logAlpha > 0.01) {
+    // Calm Left Y-Axis Labels (primary rail only; hidden during 0.4–0.8s axes-only fade)
+    if (logAlpha * tlAxisLabelsAlpha > 0.01) {
       ctx.save();
-      ctx.globalAlpha = logAlpha;
+      ctx.globalAlpha = logAlpha * tlAxisLabelsAlpha;
       if (story.yMode === "multi") {
         const primaryRail = scales.leftRails[0];
         if (primaryRail) {
@@ -987,9 +1045,9 @@ export function drawStoryCardOnCanvas(
     }
 
     // X-Axis ticks (Log scale) — always marks the canonical story key year
-    if (logAlpha > 0.01) {
+    if (logAlpha * tlAxisLabelsAlpha > 0.01) {
       ctx.save();
-      ctx.globalAlpha = logAlpha;
+      ctx.globalAlpha = logAlpha * tlAxisLabelsAlpha;
 
       const cardTicks = [...xTicks];
       if (keyMoment && scaleProfile.xAxisKind !== "linear") {
@@ -1023,6 +1081,12 @@ export function drawStoryCardOnCanvas(
       // Priority pass: anchor ticks (first, key highlight, Present) reserve their horizontal spans first
       const reservedRanges: Array<[number, number]> = [];
       const drawTick = (tk: (typeof cardTicks)[number], force: boolean) => {
+        if (timelineFrame && !timelineFrame.reducedMotion) {
+          const tickFrac = Math.max(0, Math.min(1, (ox + tk.tx - plotLeft) / Math.max(1, plotW)));
+          if (!timelineFrame.mainCurveVisible || timelineFrame.mainDrawProgress < tickFrac) {
+            return;
+          }
+        }
         const isLast = tk.label === "Present";
         ctx.font = `${tk.isHighlight || isLast ? "700" : "500"} ${axisFontSize}px ${MONO}`;
         const halfW = ctx.measureText(tk.label).width / 2;
@@ -1141,10 +1205,22 @@ export function drawStoryCardOnCanvas(
       return { trend, pts };
     });
 
-    // Draw calm editorial curves (with optional Phase A area gradient, vertical inflection divider & regime color shift)
-    const clampedDraw = Math.max(0, Math.min(1, drawProgress));
+    // Draw calm editorial curves (with optional Phase A area gradient, vertical inflection divider & Phase 17 Part D timeline)
+    const effectiveMainDraw = timelineFrame
+      ? timelineFrame.mainCurveVisible
+        ? timelineFrame.mainDrawProgress
+        : 0
+      : Math.max(0, Math.min(1, drawProgress));
+    const effectiveSecondaryDraw = timelineFrame
+      ? timelineFrame.secondaryVisible
+        ? timelineFrame.secondaryDrawProgress
+        : 0
+      : effectiveMainDraw;
+    const clampedDraw = effectiveMainDraw;
     const drawHeadX = plotLeft + clampedDraw * plotW;
-    const isDrawingPhase = clampedDraw < 0.999;
+    const isDrawingPhase = timelineFrame
+      ? !timelineFrame.reducedMotion && timelineFrame.mainCurveVisible && clampedDraw < 0.999
+      : clampedDraw < 0.999;
     const inflection = story.inflection ?? null;
     const inflectionX =
       inflection && logAlpha > 0.01
@@ -1155,6 +1231,7 @@ export function drawStoryCardOnCanvas(
       inflectionX !== null &&
       inflectionX > plotLeft + 16 &&
       inflectionX < plotRight - 10 &&
+      (!timelineFrame || timelineFrame.keyMomentReached) &&
       (!isDrawingPhase || drawHeadX >= inflectionX - 4);
 
     let inflectionExcludeBox: { x: number; y: number; w: number; h: number } | null = null;
@@ -1199,17 +1276,16 @@ export function drawStoryCardOnCanvas(
       ctx.restore();
     }
 
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(
-      plotLeft - 12,
-      plotTop - 12,
-      isDrawingPhase ? Math.max(6, drawHeadX - plotLeft + 14) : plotW + 24,
-      plotH + 24
-    );
-    ctx.clip();
-
     seriesPaths.forEach(({ pts }, seriesIdx) => {
+      const seriesDraw = seriesIdx === 0 ? effectiveMainDraw : effectiveSecondaryDraw;
+      if (seriesDraw <= 0.001) return;
+      const seriesClipW =
+        seriesDraw < 0.999 ? Math.max(4, seriesDraw * plotW + 10) : plotW + 24;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(plotLeft - 12, plotTop - 12, seriesClipW, plotH + 24);
+      ctx.clip();
+
       const seriesColor = getCalmSeriesColor(seriesIdx, isLight ? "light" : "dark");
       const useAreaFill =
         seriesIdx === 0 && (Boolean(story.showAreaFill) || !isLight) && pts.length >= 2;
@@ -1293,10 +1369,20 @@ export function drawStoryCardOnCanvas(
         ctx.stroke();
         ctx.restore();
       }
+      ctx.restore();
     });
 
     // Optional Phase 8 + WP16.1 "Guess the curve" prediction dashed line morphing into truth
     if (guessOverlay && guessOverlay.guessPoints.length >= 2) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(
+        plotLeft - 12,
+        plotTop - 12,
+        isDrawingPhase ? Math.max(6, drawHeadX - plotLeft + 14) : plotW + 24,
+        plotH + 24
+      );
+      ctx.clip();
       const yFn = scales.yMapByTrend.get(guessOverlay.trendId);
       const targetTrend = activeTrends.find((t) => t.id === guessOverlay.trendId);
       const mT =
@@ -1360,8 +1446,8 @@ export function drawStoryCardOnCanvas(
         );
         ctx.restore();
       }
+      ctx.restore();
     }
-    ctx.restore();
 
     // WP16.1 Crossover template: vermilion pulse ring & badge at overtake/highlight year
     if (crossoverPulse && crossoverPulse.pulseT > 0.01 && seriesPaths[0]) {
@@ -1624,7 +1710,9 @@ export function drawStoryCardOnCanvas(
           if (bestPt) {
             const px = ox + bestPt.x;
             const py = oy + bestPt.y;
-            const showKeyCallout = !isDrawingPhase || drawHeadX >= px - 6;
+            const showKeyCallout = timelineFrame
+              ? timelineFrame.keyMomentReached
+              : !isDrawingPhase || drawHeadX >= px - 6;
             if (showKeyCallout) {
               const placed = placeKeyAnnotation({
                 px: bestPt.x,
@@ -1636,64 +1724,90 @@ export function drawStoryCardOnCanvas(
                 layout,
                 isMobile: isWide,
               });
+              const dotScale = timelineFrame ? timelineFrame.keyMomentDotScale : 1;
+              const labelAlpha = timelineFrame ? timelineFrame.keyMomentLabelOpacity : 1;
 
-              ctx.fillStyle = palette.accent;
-              ctx.beginPath();
-              ctx.arc(px, py, isWide ? 6.5 : 8, 0, Math.PI * 2);
-              ctx.fill();
+              if (dotScale > 0.01) {
+                ctx.fillStyle = palette.accent;
+                ctx.beginPath();
+                ctx.arc(px, py, (isWide ? 6.5 : 8) * dotScale, 0, Math.PI * 2);
+                ctx.fill();
+              }
 
-              ctx.strokeStyle = palette.textSecondary;
-              ctx.lineWidth = 1.6;
-              ctx.beginPath();
-              ctx.moveTo(ox + placed.lineStartX, oy + placed.lineStartY);
-              ctx.lineTo(ox + placed.lineEndX, oy + placed.lineEndY);
-              ctx.stroke();
+              if (labelAlpha > 0.01) {
+                ctx.save();
+                ctx.globalAlpha = logAlpha * labelAlpha;
+                ctx.strokeStyle = palette.textSecondary;
+                ctx.lineWidth = 1.6;
+                ctx.beginPath();
+                ctx.moveTo(ox + placed.lineStartX, oy + placed.lineStartY);
+                ctx.lineTo(ox + placed.lineEndX, oy + placed.lineEndY);
+                ctx.stroke();
 
-              const titleFontSize = isWide ? 18 : 24;
-              const subFontSize = isWide ? 16 : 22;
-              const subLineStep = isWide ? 20 : 26;
-              const drawTextX = ox + placed.textX;
-              const drawTitleY = oy + placed.box.y + titleFontSize * 0.85;
+                const titleFontSize = isWide ? 18 : 24;
+                const subFontSize = isWide ? 16 : 22;
+                const subLineStep = isWide ? 20 : 26;
+                const drawTextX = ox + placed.textX;
+                const drawTitleY = oy + placed.box.y + titleFontSize * 0.85;
 
-              ctx.textAlign = placed.anchor === "end" ? "right" : "left";
-              ctx.fillStyle = palette.textPrimary;
-              ctx.font = `700 ${titleFontSize}px ${SANS}`;
-              ctx.fillText(placed.timeLabel, drawTextX, drawTitleY);
+                ctx.textAlign = placed.anchor === "end" ? "right" : "left";
+                ctx.fillStyle = palette.textPrimary;
+                ctx.font = `700 ${titleFontSize}px ${SANS}`;
+                ctx.fillText(placed.timeLabel, drawTextX, drawTitleY);
 
-              ctx.fillStyle = palette.textSecondary;
-              ctx.font = `400 ${subFontSize}px ${SANS}`;
-              placed.milestoneLines.forEach((line, lIdx) => {
-                ctx.fillText(
-                  line,
-                  drawTextX,
-                  drawTitleY + subLineStep * (lIdx + 1)
-                );
-              });
+                ctx.fillStyle = palette.textSecondary;
+                ctx.font = `400 ${subFontSize}px ${SANS}`;
+                placed.milestoneLines.forEach((line, lIdx) => {
+                  ctx.fillText(
+                    line,
+                    drawTextX,
+                    drawTitleY + subLineStep * (lIdx + 1)
+                  );
+                });
+                ctx.restore();
+              }
             }
           }
         }
       }
 
       // Direct Inline Endpoint Labels + Primary Glowing Endpoint Dot
-      const endpointAlpha = isDrawingPhase
-        ? Math.max(0, Math.min(1, (clampedDraw - 0.92) / 0.08))
-        : 1;
+      const endpointAlpha = timelineFrame
+        ? timelineFrame.mainEndDotVisible
+          ? 1
+          : 0
+        : isDrawingPhase
+          ? Math.max(0, Math.min(1, (clampedDraw - 0.92) / 0.08))
+          : 1;
       if (endpointAlpha > 0.01) {
         ctx.save();
         ctx.globalAlpha = logAlpha * endpointAlpha;
         seriesPaths.forEach(({ trend, pts }, seriesIdx) => {
+          if (timelineFrame && seriesIdx > 0 && !timelineFrame.secondaryEndValueVisible) {
+            return;
+          }
           const latest = pts[pts.length - 1];
           if (!latest) return;
 
           if (seriesIdx === 0) {
             const ex = ox + latest.x;
             const ey = oy + latest.y;
-            // Subtle ambient glow ring on dark editorial or highlighted endpoints
+            const pulse = timelineFrame ? timelineFrame.endDotPulse : 0;
+            // Gentle breathing pulse ring during 4.0–6.0s hold (or subtle ambient halo on still)
             ctx.save();
             ctx.fillStyle = palette.accent;
-            ctx.globalAlpha = logAlpha * endpointAlpha * (isLight ? 0.18 : 0.3);
+            ctx.globalAlpha =
+              logAlpha *
+              endpointAlpha *
+              (pulse > 0.01 ? 0.14 + pulse * 0.24 : isLight ? 0.16 : 0.28);
             ctx.beginPath();
-            ctx.arc(ex, ey, isWide ? 12 : 15, 0, Math.PI * 2);
+            ctx.arc(
+              ex,
+              ey,
+              (isWide ? 11 : 14) + pulse * (isWide ? 7 : 10),
+              0,
+              Math.PI * 2
+            );
             ctx.fill();
             ctx.globalAlpha = logAlpha * endpointAlpha;
             ctx.beginPath();
@@ -1706,12 +1820,18 @@ export function drawStoryCardOnCanvas(
           }
 
           const label =
-            story.yMode === "relative"
-              ? formatGrowthMultiplier(
-                  trend.points[0].value,
-                  trend.points[trend.points.length - 1].value
-                )
-              : formatValueHuman(latest.pt.value, trend.shortUnit);
+            timelineFrame && seriesIdx === 0
+              ? formatAnimatedEndValue({
+                  trend,
+                  yMode: story.yMode,
+                  progress: timelineFrame.mainEndValueProgress,
+                })
+              : story.yMode === "relative"
+                ? formatGrowthMultiplier(
+                    trend.points[0].value,
+                    trend.points[trend.points.length - 1].value
+                  )
+                : formatValueHuman(latest.pt.value, trend.shortUnit);
           const prevPt = pts.length >= 2 ? pts[pts.length - 2] : null;
           const isFallingAtEnd = Boolean(prevPt && latest.y > prevPt.y + 6);
           const nearBottom = oy + latest.y > plotBottom - 36;
@@ -1739,16 +1859,20 @@ export function drawStoryCardOnCanvas(
     }
   }
 
-  // P0 Draw & Spike / Scale Shock: Live Year Counter pill while drawing
-  if (yearCounterLabel) {
+  // Phase 17 Part D / P0 Draw & Spike: Live Year Counter pill following tip while drawing
+  const activeTipYear = timelineFrame ? timelineFrame.tipYearLabel : yearCounterLabel;
+  if (activeTipYear) {
     ctx.save();
-    const ycFont = isWide ? 22 : 30;
+    const ycFont = isWide ? 19 : 25;
     ctx.font = `700 ${ycFont}px ${MONO}`;
-    const labelW = ctx.measureText(yearCounterLabel).width;
-    const pillW = Math.max(isWide ? 120 : 164, labelW + (isWide ? 36 : 48));
-    const pillH = isWide ? 42 : 56;
-    const pillX = plotLeft + 10;
-    const pillY = plotTop + 10;
+    const labelW = ctx.measureText(activeTipYear).width;
+    const pillW = Math.max(isWide ? 96 : 124, labelW + (isWide ? 28 : 38));
+    const pillH = isWide ? 36 : 46;
+    const tipX = timelineFrame
+      ? plotLeft + timelineFrame.tipXFrac * plotW
+      : plotLeft + 10 + pillW / 2;
+    const pillX = Math.max(plotLeft + 6, Math.min(plotRight - pillW - 6, tipX - pillW / 2));
+    const pillY = plotTop + 8;
     drawRoundedRect(ctx, pillX, pillY, pillW, pillH, pillH / 2);
     ctx.fillStyle = yearCounterHighlight
       ? isLight
@@ -1756,12 +1880,12 @@ export function drawStoryCardOnCanvas(
         : "rgba(249, 115, 22, 0.18)"
       : palette.cardBg;
     ctx.fill();
-    ctx.strokeStyle = yearCounterHighlight ? palette.accent : palette.cardBorder;
+    ctx.strokeStyle = yearCounterHighlight || timelineFrame ? palette.accent : palette.cardBorder;
     ctx.lineWidth = yearCounterHighlight ? 2.5 : 1.6;
     ctx.stroke();
     ctx.textAlign = "center";
-    ctx.fillStyle = yearCounterHighlight ? palette.accent : palette.textPrimary;
-    ctx.fillText(yearCounterLabel, pillX + pillW / 2, pillY + pillH * 0.68);
+    ctx.fillStyle = yearCounterHighlight || timelineFrame ? palette.accent : palette.textPrimary;
+    ctx.fillText(activeTipYear, pillX + pillW / 2, pillY + pillH * 0.68);
     ctx.restore();
   }
 
@@ -1795,13 +1919,17 @@ export function drawStoryCardOnCanvas(
     ctx.lineTo(contentX + contentW, footerTop);
     ctx.stroke();
 
-    // Calm line-dash legend matching docs/design/v1-card.png (primary #C2410C, secondary #A3A8AF)
+    // Calm line-dash legend matching docs/design/v1-card.png (fades in at 4.0s during timeline playback)
+    const tlLegendAlpha = timelineFrame ? timelineFrame.legendOpacity : 1;
     let lx = contentX;
     let ly = footerTop + (isWide ? 36 : 38);
     const legSize = isWide ? 15 : 20;
     const legRowH = isStory916 ? 30 : 28;
     let legRows = 1;
-    activeTrends.slice(0, 4).forEach((t, tIdx) => {
+    if (tlLegendAlpha > 0.01) {
+      ctx.save();
+      ctx.globalAlpha = tlLegendAlpha;
+      activeTrends.slice(0, 4).forEach((t, tIdx) => {
       const first = Math.max(1e-12, t.points[0].value);
       const last = Math.max(1e-12, t.points[t.points.length - 1].value);
       const mult = formatGrowthMultiplier(first, last);
@@ -1846,7 +1974,9 @@ export function drawStoryCardOnCanvas(
         MONO
       );
       lx += totalW + 28;
-    });
+      });
+      ctx.restore();
+    }
 
     // WP1b + WP11 + P0: Strict footer attribution + permanent video URL + real time-span footnote
     const { creditText, disclaimer } = resolveCardFooterCredit({
