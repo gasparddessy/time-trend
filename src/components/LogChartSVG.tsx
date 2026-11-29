@@ -65,6 +65,7 @@ import {
   SHARE_FORMAT_SPECS,
 } from "../utils/storyCardRenderer";
 import { AnimatedHookText } from "./AnimatedHookText";
+import { SourcesSheet } from "./SourcesSheet";
 import {
   StoryCarouselBar,
   type CarouselSlideItem,
@@ -213,6 +214,7 @@ export function LogChartSVG({
   const [adjustOpen, setAdjustOpen] = useState(false);
   const [playMenuOpen, setPlayMenuOpen] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const [sourcesOpen, setSourcesOpen] = useState(false);
   const [showEraBands, setShowEraBands] = useState(false);
   const [lifetimeOpen, setLifetimeOpen] = useState(false);
   const [lifetimeBirthYear, setLifetimeBirthYear] = useState<number | null>(null);
@@ -1171,6 +1173,7 @@ export function LogChartSVG({
                   adjustOpen ||
                   playMenuOpen ||
                   moreMenuOpen ||
+                  sourcesOpen ||
                   lifetimeOpen ||
                   guessOpen ||
                   takeModalOpen ||
@@ -2136,6 +2139,19 @@ export function LogChartSVG({
                     </span>
                   )}
                   <span>{chartHeadline}</span>
+                  {!isEmbed && !isClassroom && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        markFirstInteraction("sources_sheet");
+                        setSourcesOpen(true);
+                      }}
+                      className="ml-1.5 text-[12px] font-medium text-[var(--hc-text-secondary)] underline underline-offset-2 hover:text-[var(--hc-text)] cursor-pointer"
+                    >
+                      Sources
+                    </button>
+                  )}
                 </p>
               </div>
             )}
@@ -2399,6 +2415,14 @@ export function LogChartSVG({
       )}
         </div>
       </div>
+
+      {/* WP14.4: One-tap Sources Sheet */}
+      <SourcesSheet
+        open={sourcesOpen}
+        onClose={() => setSourcesOpen(false)}
+        activeTrends={activeTrends}
+        hasPendingDataset={hasPendingUnverified}
+      />
 
       {/* WP14.3: Calm "More" Sheet (Play, Make your own, Adjust, Suggest an improvement) */}
       {moreMenuOpen && (
