@@ -297,6 +297,39 @@ export const BUILTIN_TRENDS: readonly Trend[] = [
       { yearsBeforePresent: 1, timeLabel: "Present", era: "Modern Era", milestone: "~$160 Trillion World GDP", value: 1.6e14, note: "Over 100× larger than 1820 (+5.2 OoM since Neolithic dawn)." },
     ],
   },
+  {
+    id: "compute_per_dollar",
+    name: "Compute per Dollar (FLOPS/$)",
+    unit: "FLOPS per 2024 USD",
+    shortUnit: "FLOPS/$",
+    description: "Floating-point operations per second purchasable per inflation-adjusted US dollar (Nordhaus & Epoch AI)",
+    color: "#38BDF8",
+    marker: "circle",
+    isCustom: false,
+    active: false,
+    sources: [
+      {
+        title: "Nordhaus (2007) — Two Centuries of Productivity Growth in Computing",
+        url: "https://www.nber.org/papers/w8359",
+      },
+      {
+        title: "Epoch AI — Trends in GPU Price-Performance",
+        url: "https://epoch.ai/blog/trends-in-gpu-price-performance",
+      },
+    ],
+    points: [
+      { yearsBeforePresent: yearsSinceYear(1890), timeLabel: "1890", era: "Mechanical Era", milestone: "Hollerith Tabulator", value: 1e-12, note: "Early electromechanical punch-card machines used for the US Census." },
+      { yearsBeforePresent: yearsSinceYear(1944), timeLabel: "1944", era: "Electromechanical", milestone: "Harvard Mark I", value: 1e-8, note: "Early programmable automatic digital calculator." },
+      { yearsBeforePresent: yearsSinceYear(1946), timeLabel: "1946", era: "Vacuum Tubes", milestone: "ENIAC", value: 1e-4, note: "First general-purpose electronic digital computer." },
+      { yearsBeforePresent: yearsSinceYear(1964), timeLabel: "1964", era: "Mainframes", milestone: "CDC 6600", value: 0.37, note: "First commercial silicon-transistor supercomputer." },
+      { yearsBeforePresent: yearsSinceYear(1976), timeLabel: "1976", era: "Supercomputing", milestone: "Cray-1", value: 20, note: "Vector supercomputing breakthrough." },
+      { yearsBeforePresent: yearsSinceYear(1991), timeLabel: "1991", era: "Microprocessor Era", milestone: "Intel 80486DX", value: 2000, note: "Integrated floating-point math coprocessor on consumer chips." },
+      { yearsBeforePresent: yearsSinceYear(2000), timeLabel: "2000", era: "PC Revolution", milestone: "Pentium 4", value: 1e6, note: "Mainstream consumer computing reaches megaflops per dollar." },
+      { yearsBeforePresent: yearsSinceYear(2008), timeLabel: "2008", era: "GPU Era", milestone: "NVIDIA GTX 280", value: 3e8, note: "Massively parallel general-purpose GPU computing arrives." },
+      { yearsBeforePresent: yearsSinceYear(2017), timeLabel: "2017", era: "Deep Learning Era", milestone: "NVIDIA GTX 1080 Ti", value: 1.5e10, note: "Consumer GPUs fuel the modern deep-learning wave." },
+      { yearsBeforePresent: 1, timeLabel: "Present", era: "AI Scaling Era", milestone: "NVIDIA RTX 4090 / AI Clusters", value: 8e10, note: "Roughly 10²²–10²³× more compute per dollar than 1890." },
+    ],
+  },
 ];
 
 export function cloneBuiltinTrends(): Trend[] {

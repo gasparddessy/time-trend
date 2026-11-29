@@ -34,6 +34,7 @@ import {
   isRevealVideoSupported,
   recordRevealVideo,
   type VideoAnimationStyle,
+  type VideoFormat,
 } from "../utils/videoExporter";
 import { StoryCardPreview } from "./StoryCardPreview";
 
@@ -183,7 +184,7 @@ export function ShareModal({
   const [draftMode, setDraftMode] = useState<"post" | "poll">("post");
   const [hookStyle, setHookStyle] = useState<HookStyle>("shocking");
   const [themeManuallyChosen, setThemeManuallyChosen] = useState(false);
-  const [videoStyle, setVideoStyle] = useState<VideoAnimationStyle>("reveal");
+  const [videoStyle, setVideoStyle] = useState<VideoAnimationStyle>("draw_spike");
   const [aiSuggesting, setAiSuggesting] = useState(false);
   const [aiBadge, setAiBadge] = useState<string | null>(null);
   const [videoExportProgress, setVideoExportProgress] = useState<number | null>(
@@ -417,31 +418,34 @@ export function ShareModal({
     );
   };
 
-  const handleExportRevealVideo = async () => {
+  const handleExportRevealVideo = async (videoFormat: VideoFormat) => {
     if (videoExportProgress !== null || activeTrends.length === 0) return;
     setVideoExportProgress(0.02);
     try {
       const result = await recordRevealVideo({
         story,
         trends,
+        format: videoFormat,
         platform,
         animationStyle: videoStyle,
         onProgress: (frac) => setVideoExportProgress(frac),
       });
-      const videoName = `hucurve-${story.id}-${videoStyle}.${result.ext}`;
+      const ratioTag = videoFormat === "story" ? "9x16" : "4x5";
+      const videoName = `hucurve-${story.id}-${ratioTag}-${videoStyle}.${result.ext}`;
       triggerDownload(result.blob, videoName, result.mimeType);
       trackEvent("video_exported", {
         storyId: story.id,
         ext: result.ext,
+        format: videoFormat,
         style: videoStyle,
       });
       flashFeedback(
-        `Saved 9:16 ${videoStyle === "powers_zoom" ? "time-zoom" : "reveal"} video (${videoName})!`,
+        `Saved ${videoFormat === "story" ? "9:16" : "4:5"} video (${videoName})!`,
         true
       );
     } catch (err) {
       flashFeedback(
-        err instanceof Error ? err.message : "Could not export reveal video."
+        err instanceof Error ? err.message : "Could not export video."
       );
     } finally {
       setVideoExportProgress(null);
@@ -740,26 +744,43 @@ export function ShareModal({
                     type="button"
                     onClick={() =>
                       setVideoStyle((s) =>
-                        s === "reveal" ? "powers_zoom" : "reveal"
+                        s === "draw_spike"
+                          ? "reveal"
+                          : s === "reveal"
+                            ? "powers_zoom"
+                            : "draw_spike"
                       )
                     }
                     className="px-2 py-1.5 text-[10px] font-semibold text-[var(--hc-accent)] border-r border-[var(--hc-accent)]/25 hover:bg-[var(--hc-accent)]/15 cursor-pointer"
-                    title="Switch 9:16 video style between Normal→Log Reveal and Powers-of-Time Zoom"
+                    title="Switch animation: Draw & Spike, Normal→Log Reveal, or Time Zoom"
                   >
-                    {videoStyle === "powers_zoom" ? "Time Zoom" : "Reveal"}
+                    {videoStyle === "draw_spike"
+                      ? "Draw & Spike"
+                      : videoStyle === "powers_zoom"
+                        ? "Time Zoom"
+                        : "Reveal"}
                   </button>
                   <button
                     type="button"
                     disabled={videoExportProgress !== null || activeTrends.length === 0}
-                    onClick={() => void handleExportRevealVideo()}
-                    className="ui-btn inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-[var(--hc-accent)] hover:bg-[var(--hc-accent)]/15 disabled:opacity-60 cursor-pointer"
-                    title="Record a 6.5s 9:16 video in your browser"
+                    onClick={() => void handleExportRevealVideo("portrait")}
+                    className="ui-btn inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-[var(--hc-accent)] border-r border-[var(--hc-accent)]/25 hover:bg-[var(--hc-accent)]/15 disabled:opacity-60 cursor-pointer"
+                    title="Record a 4:5 Feed video (LinkedIn, X, Instagram)"
                   >
                     <span>
                       {videoExportProgress !== null
-                        ? `Recording ${Math.round(videoExportProgress * 100)}%…`
-                        : "▶ 9:16 Video"}
+                        ? `${Math.round(videoExportProgress * 100)}%…`
+                        : "▶ 4:5 Video"}
                     </span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={videoExportProgress !== null || activeTrends.length === 0}
+                    onClick={() => void handleExportRevealVideo("story")}
+                    className="ui-btn inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-[var(--hc-accent)] hover:bg-[var(--hc-accent)]/15 disabled:opacity-60 cursor-pointer"
+                    title="Record a 9:16 vertical video (Reels, TikTok, Shorts)"
+                  >
+                    <span>▶ 9:16 Video</span>
                   </button>
                 </div>
               )}

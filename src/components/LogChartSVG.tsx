@@ -996,6 +996,17 @@ export function LogChartSVG({
     worry: UiCommunityTake;
   } | null>(null);
   const [likedTakeIds, setLikedTakeIds] = useState<Set<string>>(new Set());
+  const sharedTakeIdFromUrl = useMemo(() => {
+    if (typeof window === "undefined") return null;
+    const raw = new URLSearchParams(window.location.search).get("take")?.trim();
+    return raw && /^[a-z0-9_-]{4,64}$/i.test(raw) ? raw : null;
+  }, []);
+  const orderedCardTakes = useMemo(() => {
+    if (!sharedTakeIdFromUrl) return cardTakes;
+    const match = cardTakes.find((t) => t.id === sharedTakeIdFromUrl);
+    if (!match) return cardTakes;
+    return [match, ...cardTakes.filter((t) => t.id !== sharedTakeIdFromUrl)];
+  }, [cardTakes, sharedTakeIdFromUrl]);
   const opposingTakesPair = useMemo(() => findOpposingTakesPair(cardTakes), [cardTakes]);
 
   useEffect(() => {
@@ -2204,11 +2215,22 @@ export function LogChartSVG({
                   </span>
                 </div>
               </div>
-              {cardTakes.slice(0, 4).map((tk) => (
+              {orderedCardTakes.slice(0, 4).map((tk) => {
+                const isSharedHighlight = sharedTakeIdFromUrl === tk.id;
+                return (
                 <div
                   key={tk.id}
-                  className="p-3 rounded-xl bg-[var(--hc-subtle)] border border-[var(--hc-rule)] space-y-1.5"
+                  className={
+                    isSharedHighlight
+                      ? "p-3 rounded-xl bg-[var(--hc-subtle)] border border-[var(--hc-accent)] space-y-1.5"
+                      : "p-3 rounded-xl bg-[var(--hc-subtle)] border border-[var(--hc-rule)] space-y-1.5"
+                  }
                 >
+                  {isSharedHighlight && (
+                    <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--hc-accent)]">
+                      Shared take
+                    </div>
+                  )}
                   <p className="font-editorial italic text-[15px] text-[var(--hc-text)] leading-snug">
                     &ldquo;{tk.text}&rdquo;
                   </p>
@@ -2249,7 +2271,8 @@ export function LogChartSVG({
                     </div>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
 

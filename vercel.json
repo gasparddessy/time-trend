@@ -4,6 +4,9 @@
   "functions": {
     "api/research-trend.ts": {
       "maxDuration": 60
+    },
+    "api/take-og.ts": {
+      "includeFiles": "server/fonts/**"
     }
   },
   "redirects": [

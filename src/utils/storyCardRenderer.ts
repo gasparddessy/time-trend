@@ -254,32 +254,36 @@ export function resolveCardFooterCredit(params: {
   platform: SharePlatform;
   takeOverlay?: TakeCardOverlay | null;
   splitTakeOverlay?: SplitTakeCardOverlay | null;
+  /** Optional permanent short URL (e.g. `hucurve.com/s/weapons`) used on every video frame */
+  shareUrlLabel?: string | null;
 }): { creditText: string; disclaimer: string | null } {
-  const { story, platform, takeOverlay, splitTakeOverlay } = params;
+  const { story, platform, takeOverlay, splitTakeOverlay, shareUrlLabel } = params;
+  const domainLabel = (shareUrlLabel || "").trim() || APP_DISPLAY_DOMAIN;
+
   if (splitTakeOverlay) {
     return {
-      creditText: `${APP_DISPLAY_DOMAIN} · Two takes`,
+      creditText: `${domainLabel} · Two takes`,
       disclaimer: "Takes are their authors' own.",
     };
   }
   if (takeOverlay) {
     const author = takeOverlay.authorName.trim() || "Reader";
     return {
-      creditText: `${APP_DISPLAY_DOMAIN} · Take by ${author}`,
+      creditText: `${domainLabel} · Take by ${author}`,
       disclaimer: "Takes are their authors' own.",
     };
   }
   if (!story.presetId) {
     return {
-      creditText: APP_DISPLAY_DOMAIN,
+      creditText: domainLabel,
       disclaimer: null,
     };
   }
   const creditText = story.showCredit
     ? platform === "x" || platform === "threads"
-      ? `${APP_DISPLAY_DOMAIN} · by @GaspardBelgium`
-      : `${APP_DISPLAY_DOMAIN} · by Gaspard Dessy`
-    : APP_DISPLAY_DOMAIN;
+      ? `${domainLabel} · by @GaspardBelgium`
+      : `${domainLabel} · by Gaspard Dessy`
+    : domainLabel;
   return { creditText, disclaimer: null };
 }
 
@@ -380,6 +384,14 @@ export interface RenderStoryCardOptions {
   takeOverlay?: TakeCardOverlay | null;
   /** Optional Phase 11 split card (2 opposing takes on 1 chart in 4:5 or 16:9) */
   splitTakeOverlay?: SplitTakeCardOverlay | null;
+  /** P0 Draw & Spike video: 0..1 fraction of plot width revealed (default 1 = complete curve) */
+  drawProgress?: number;
+  /** P0 Draw & Spike video: live year counter pill shown while drawing */
+  yearCounterLabel?: string | null;
+  /** P0 Draw & Spike video: highlight ring & accent badge during key-year pause */
+  yearCounterHighlight?: boolean;
+  /** P0 video: permanent `hucurve.com/s/<slug>` URL drawn in the footer on every frame */
+  shareUrlLabel?: string | null;
 }
 
 /**
@@ -404,6 +416,10 @@ export function drawStoryCardOnCanvas(
     hookElapsedMs,
     takeOverlay = null,
     splitTakeOverlay = null,
+    drawProgress = 1,
+    yearCounterLabel = null,
+    yearCounterHighlight = false,
+    shareUrlLabel = null,
   } = opts;
   const spec = SHARE_FORMAT_SPECS[format];
   const W = spec.width;
@@ -1025,9 +1041,18 @@ export function drawStoryCardOnCanvas(
     });
 
     // Draw calm editorial curves (primary in #C2410C accent, secondary in #A3A8AF grey, zero glow)
+    const clampedDraw = Math.max(0, Math.min(1, drawProgress));
+    const drawHeadX = plotLeft + clampedDraw * plotW;
+    const isDrawingPhase = clampedDraw < 0.999;
+
     ctx.save();
     ctx.beginPath();
-    ctx.rect(plotLeft - 12, plotTop - 12, plotW + 24, plotH + 24);
+    ctx.rect(
+      plotLeft - 12,
+      plotTop - 12,
+      isDrawingPhase ? Math.max(6, drawHeadX - plotLeft + 14) : plotW + 24,
+      plotH + 24
+    );
     ctx.clip();
 
     seriesPaths.forEach(({ pts }, seriesIdx) => {
@@ -1082,6 +1107,47 @@ export function drawStoryCardOnCanvas(
     }
     ctx.restore();
 
+    // P0 Draw & Spike: live active tip dot + key-year pulse ring while drawing
+    if (isDrawingPhase && seriesPaths[0] && seriesPaths[0].pts.length >= 2) {
+      const primaryPts = seriesPaths[0].pts;
+      let headY: number | null = null;
+      for (let i = 1; i < primaryPts.length; i++) {
+        const a = primaryPts[i - 1];
+        const b = primaryPts[i];
+        const ax = ox + a.x;
+        const bx = ox + b.x;
+        if (drawHeadX >= ax && drawHeadX <= bx) {
+          const segT = bx > ax ? (drawHeadX - ax) / (bx - ax) : 0;
+          headY = lerp(oy + a.y, oy + b.y, segT);
+          break;
+        }
+      }
+      if (headY === null) {
+        const first = primaryPts[0];
+        const last = primaryPts[primaryPts.length - 1];
+        headY = drawHeadX <= ox + first.x ? oy + first.y : oy + last.y;
+      }
+
+      ctx.save();
+      if (yearCounterHighlight) {
+        ctx.strokeStyle = palette.accent;
+        ctx.globalAlpha = 0.28;
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(drawHeadX, headY, isWide ? 16 : 22, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = palette.accent;
+      ctx.beginPath();
+      ctx.arc(drawHeadX, headY, isWide ? 7 : 9, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = palette.cardBg;
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      ctx.restore();
+    }
+
     // Calm editorial cards omit the old "On a normal chart" inset box (matching docs/design/v1-card.png)
     // so the key-moment callout (e.g. Aug 1945 / Atomic Bomb) has generous breathing room.
     const drawnCalloutRects: Array<{ x: number; y: number; w: number; h: number }> = [];
@@ -1097,7 +1163,7 @@ export function drawStoryCardOnCanvas(
         const iconic = primarySeries.pts.find(
           (pt) =>
             pt.pt.yearsBeforePresent <= maxYbp * 1.001 &&
-            /\b(atomic bomb|fat man|vostok|apollo 10|voyager 1|white led|incandescent|gutenberg)\b/i.test(
+            /\b(atomic bomb|fat man|vostok|apollo 10|voyager 1|white led|incandescent|gutenberg|eniac)\b/i.test(
               pt.pt.milestone
             )
         );
@@ -1119,82 +1185,117 @@ export function drawStoryCardOnCanvas(
         }
         const px = ox + bestPt.x;
         const py = oy + bestPt.y;
-        ctx.fillStyle = palette.accent;
-        ctx.beginPath();
-        ctx.arc(px, py, isWide ? 6.5 : 8, 0, Math.PI * 2);
-        ctx.fill();
+        const showKeyCallout = !isDrawingPhase || drawHeadX >= px - 6;
+        if (showKeyCallout) {
+          ctx.fillStyle = palette.accent;
+          ctx.beginPath();
+          ctx.arc(px, py, isWide ? 6.5 : 8, 0, Math.PI * 2);
+          ctx.fill();
 
-        const placeLeft = px > plotLeft + plotW * 0.35;
-        const lineEndX = placeLeft
-          ? Math.max(plotLeft + 160, px - (isWide ? 64 : 84))
-          : Math.min(plotRight - 160, px + (isWide ? 64 : 84));
-        const textX = placeLeft ? lineEndX - 12 : lineEndX + 12;
+          const placeLeft = px > plotLeft + plotW * 0.35;
+          const lineEndX = placeLeft
+            ? Math.max(plotLeft + 160, px - (isWide ? 64 : 84))
+            : Math.min(plotRight - 160, px + (isWide ? 64 : 84));
+          const textX = placeLeft ? lineEndX - 12 : lineEndX + 12;
 
-        ctx.strokeStyle = palette.textSecondary;
-        ctx.lineWidth = 1.6;
-        ctx.beginPath();
-        ctx.moveTo(px + (placeLeft ? -11 : 11), py);
-        ctx.lineTo(lineEndX, py);
-        ctx.stroke();
+          ctx.strokeStyle = palette.textSecondary;
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.moveTo(px + (placeLeft ? -11 : 11), py);
+          ctx.lineTo(lineEndX, py);
+          ctx.stroke();
 
-        const shortTitle = bestPt.pt.milestone
-          .replace(/\s*\([^)]*\)/g, "")
-          .replace(/^Fat Man\s+/i, "")
-          .replace(/^Grand Slam\s+/i, "")
-          .slice(0, 22);
+          const shortTitle = bestPt.pt.milestone
+            .replace(/\s*\([^)]*\)/g, "")
+            .replace(/^Fat Man\s+/i, "")
+            .replace(/^Grand Slam\s+/i, "")
+            .slice(0, 22);
 
-        ctx.textAlign = placeLeft ? "right" : "left";
-        ctx.fillStyle = palette.textPrimary;
-        ctx.font = `700 ${isWide ? 18 : 24}px ${SANS}`;
-        ctx.fillText(bestPt.pt.timeLabel, textX, py - 4);
-        ctx.fillStyle = palette.textSecondary;
-        ctx.font = `400 ${isWide ? 16 : 22}px ${SANS}`;
-        ctx.fillText(shortTitle, textX, py + (isWide ? 18 : 25));
+          ctx.textAlign = placeLeft ? "right" : "left";
+          ctx.fillStyle = palette.textPrimary;
+          ctx.font = `700 ${isWide ? 18 : 24}px ${SANS}`;
+          ctx.fillText(bestPt.pt.timeLabel, textX, py - 4);
+          ctx.fillStyle = palette.textSecondary;
+          ctx.font = `400 ${isWide ? 16 : 22}px ${SANS}`;
+          ctx.fillText(shortTitle, textX, py + (isWide ? 18 : 25));
+        }
       }
 
-      // Direct Inline Endpoint Labels above curve ends (zero boxed pills)
-      seriesPaths.forEach(({ trend, pts }, seriesIdx) => {
-        const latest = pts[pts.length - 1];
-        if (!latest) return;
-        const label =
-          story.yMode === "relative"
-            ? formatGrowthMultiplier(
-                trend.points[0].value,
-                trend.points[trend.points.length - 1].value
-              )
-            : formatValueHuman(latest.pt.value, trend.shortUnit);
-        ctx.fillStyle = seriesIdx === 0 ? palette.accent : palette.textSecondary;
-        drawPowerText(
-          ctx,
-          label,
-          plotRight,
-          Math.max(plotTop + badgeFontSize, oy + latest.y - (isWide ? 12 : 16)),
-          "right",
-          isWide ? 17 : 22,
-          seriesIdx === 0 ? "600" : "400",
-          MONO
-        );
-      });
+      // Direct Inline Endpoint Labels above curve ends (fade in once curve finishes spiking)
+      const endpointAlpha = isDrawingPhase
+        ? Math.max(0, Math.min(1, (clampedDraw - 0.92) / 0.08))
+        : 1;
+      if (endpointAlpha > 0.01) {
+        ctx.save();
+        ctx.globalAlpha = logAlpha * endpointAlpha;
+        seriesPaths.forEach(({ trend, pts }, seriesIdx) => {
+          const latest = pts[pts.length - 1];
+          if (!latest) return;
+          const label =
+            story.yMode === "relative"
+              ? formatGrowthMultiplier(
+                  trend.points[0].value,
+                  trend.points[trend.points.length - 1].value
+                )
+              : formatValueHuman(latest.pt.value, trend.shortUnit);
+          ctx.fillStyle = seriesIdx === 0 ? palette.accent : palette.textSecondary;
+          drawPowerText(
+            ctx,
+            label,
+            plotRight,
+            Math.max(plotTop + badgeFontSize, oy + latest.y - (isWide ? 12 : 16)),
+            "right",
+            isWide ? 17 : 22,
+            seriesIdx === 0 ? "600" : "400",
+            MONO
+          );
+        });
+        ctx.restore();
+      }
       ctx.restore();
     }
   }
 
-  // Optional in-card caption pill (used during Phase 6 video recording of the reveal!)
+  // P0 Draw & Spike: Calm light-editorial live Year Counter pill while drawing
+  if (yearCounterLabel) {
+    ctx.save();
+    const ycFont = isWide ? 22 : 30;
+    ctx.font = `700 ${ycFont}px ${MONO}`;
+    const labelW = ctx.measureText(yearCounterLabel).width;
+    const pillW = Math.max(isWide ? 120 : 164, labelW + (isWide ? 36 : 48));
+    const pillH = isWide ? 42 : 56;
+    const pillX = plotLeft + 10;
+    const pillY = plotTop + 10;
+    drawRoundedRect(ctx, pillX, pillY, pillW, pillH, pillH / 2);
+    ctx.fillStyle = yearCounterHighlight ? "#FFF5F0" : palette.cardBg;
+    ctx.fill();
+    ctx.strokeStyle = yearCounterHighlight ? palette.accent : palette.cardBorder;
+    ctx.lineWidth = yearCounterHighlight ? 2.5 : 1.6;
+    ctx.stroke();
+    ctx.textAlign = "center";
+    ctx.fillStyle = yearCounterHighlight ? palette.accent : palette.textPrimary;
+    ctx.fillText(yearCounterLabel, pillX + pillW / 2, pillY + pillH * 0.68);
+    ctx.restore();
+  }
+
+  // Optional calm light-editorial caption pill (used during reveal/zoom video recording)
   if (overrideCaption) {
+    ctx.save();
     ctx.font = `600 ${isWide ? 18 : 24}px ${SANS}`;
     const cw = Math.min(contentW - 40, ctx.measureText(overrideCaption).width + 44);
     const ch = isWide ? 42 : 52;
     const cx = contentX + (contentW - cw) / 2;
     const cy = plotTop + 12;
     drawRoundedRect(ctx, cx, cy, cw, ch, ch / 2);
-    ctx.fillStyle = "rgba(7, 12, 24, 0.92)";
+    ctx.fillStyle = palette.cardBg;
     ctx.fill();
-    ctx.strokeStyle = "#38BDF8";
+    ctx.strokeStyle = palette.accent;
     ctx.lineWidth = 1.8;
     ctx.stroke();
     ctx.textAlign = "center";
-    ctx.fillStyle = "#F8FAFC";
+    ctx.fillStyle = palette.textPrimary;
     ctx.fillText(overrideCaption, cx + cw / 2, cy + ch * 0.65);
+    ctx.restore();
   }
 
   // 5. Footer (Legend + Frame Line + Author Credit; omitted on minimal OG link preview)
@@ -1260,12 +1361,13 @@ export function drawStoryCardOnCanvas(
       lx += totalW + 28;
     });
 
-    // WP1b + WP11: Strict footer attribution + real time-span footnote
+    // WP1b + WP11 + P0: Strict footer attribution + permanent video URL + real time-span footnote
     const { creditText, disclaimer } = resolveCardFooterCredit({
       story,
       platform,
       takeOverlay,
       splitTakeOverlay,
+      shareUrlLabel,
     });
     const dynamicSpanLine = buildCardTimeSpanFootnote(activeTrends, maxYbp);
 

@@ -4,6 +4,12 @@ import { triggerDownload } from "../utils/exporters";
 import { renderStoryCardBlob } from "../utils/storyCardRenderer";
 import { getClientDeviceId } from "../utils/deviceId";
 import { applyCoachMultiplierFix } from "../utils/voteDisplay";
+import { buildTakeShareUrl } from "../utils/urlState";
+import {
+  isRevealVideoSupported,
+  recordRevealVideo,
+  type VideoFormat,
+} from "../utils/videoExporter";
 
 export interface UiCommunityTake {
   id: string;
@@ -70,6 +76,8 @@ export function TakeComposerModal({
   const [cardBlob, setCardBlob] = useState<Blob | null>(null);
   const [cardFormat, setCardFormat] = useState<ShareFormat>("portrait");
   const [draftPreviewUrl, setDraftPreviewUrl] = useState<string | null>(null);
+  const [videoProgress, setVideoProgress] = useState<number | null>(null);
+  const videoSupported = useMemo(() => isRevealVideoSupported(), []);
 
   // WP1a: Live 4:5 card preview as the user types (debounced 220ms)
   useEffect(() => {
@@ -281,15 +289,81 @@ export function TakeComposerModal({
         return;
       }
       if (data.take.status === "held") {
-        setFeedback(
-          `Held for review: ${data.moderation?.reasons?.[0] || "Flagged by automated screening."}`
-        );
+        // P0: Held takes show as "Sent for review", and the author can still view & save their card
+        setPublishedTake(data.take);
+        setFeedback(null);
         return;
       }
       setPublishedTake(data.take);
       onTakePublished(data.take);
+
+      // P0: Best-effort upload of 1200×630 OG PNG for instant rich link previews (/api/take-og is automatic fallback)
+      const createdTake = data.take;
+      const sourceLine = activeTrends[0]?.sources?.[0]?.title || "Curated historical records";
+      void renderStoryCardBlob({
+        story,
+        trends,
+        format: "og",
+        platform: "x",
+        takeOverlay: {
+          quote: createdTake.text,
+          authorName: createdTake.authorName,
+          authorHandle: createdTake.authorHandle,
+          dataChecked: createdTake.dataChecked,
+          factLine: story.headline,
+          sourceLine,
+        },
+      })
+        .then(async (blob) => {
+          const buf = await blob.arrayBuffer();
+          const bytes = new Uint8Array(buf);
+          let bin = "";
+          for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+          const pngBase64 = btoa(bin);
+          await fetch("/api/share-card", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ hash: createdTake.id, pngBase64 }),
+          });
+        })
+        .catch(() => {});
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleExportTakeVideo = async (videoFormat: VideoFormat) => {
+    if (!publishedTake || videoProgress !== null) return;
+    setVideoProgress(0.03);
+    try {
+      const sourceLine = activeTrends[0]?.sources?.[0]?.title || "Curated historical records";
+      const result = await recordRevealVideo({
+        story,
+        trends,
+        format: videoFormat,
+        platform: videoFormat === "story" ? "instagram" : "linkedin",
+        animationStyle: "draw_spike",
+        takeOverlay: {
+          quote: publishedTake.text,
+          authorName: publishedTake.authorName,
+          authorHandle: publishedTake.authorHandle,
+          dataChecked: publishedTake.dataChecked,
+          factLine: story.headline,
+          sourceLine,
+        },
+        onProgress: (frac) => setVideoProgress(frac),
+      });
+      const ratioTag = videoFormat === "story" ? "9x16" : "4x5";
+      triggerDownload(
+        result.blob,
+        `hucurve-take-${story.id}-${ratioTag}.${result.ext}`,
+        result.mimeType
+      );
+      setFeedback(`Saved ${videoFormat === "story" ? "9:16" : "4:5"} video!`);
+    } catch {
+      setFeedback("Video export isn't supported in this browser.");
+    } finally {
+      setVideoProgress(null);
     }
   };
 
@@ -387,13 +461,22 @@ export function TakeComposerModal({
         {mode === "take" ? (
           publishedTake || initialSplitPair ? (
             <div className="space-y-3">
-              <div className="text-xs font-semibold text-[#1F7A4D]">
-                {initialSplitPair && !publishedTake
-                  ? "Two opposing takes on one curve (Hope vs. Worry)"
-                  : initialShareTake
-                    ? `Share take by ${publishedTake!.authorName}`
-                    : "Your take is live! Share your signed take card:"}
-              </div>
+              {publishedTake?.status === "held" ? (
+                <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-xs space-y-1">
+                  <div className="font-semibold">Sent for review</div>
+                  <div>
+                    Your take will appear on the page once reviewed. You can still save your card below.
+                  </div>
+                </div>
+              ) : (
+                <div className="text-xs font-semibold text-[#1F7A4D]">
+                  {initialSplitPair && !publishedTake
+                    ? "Two opposing takes on one curve (Hope vs. Worry)"
+                    : initialShareTake
+                      ? `Share take by ${publishedTake!.authorName}`
+                      : "Your take is live! Share your signed take card:"}
+                </div>
+              )}
               {cardUrl && (
                 <img
                   src={cardUrl}
@@ -420,30 +503,36 @@ export function TakeComposerModal({
                   </button>
                 ))}
               </div>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const shareUrl = publishedTake
-                      ? `${window.location.origin}/?s=${encodeURIComponent(story.presetId || story.id)}&take=${encodeURIComponent(publishedTake.id)}`
-                      : `${window.location.origin}/?s=${encodeURIComponent(story.presetId || story.id)}`;
-                    const caption = publishedTake
-                      ? `“${publishedTake.text}” — ${publishedTake.authorName}`
-                      : `Two takes on ${story.label}: Hope vs. Worry`;
-                    const textLine = `${caption}\n${shareUrl}`;
-                    if (typeof navigator !== "undefined" && navigator.share) {
-                      void navigator
-                        .share({ title: story.label, text: caption, url: shareUrl })
-                        .catch(() => {});
-                    } else if (navigator.clipboard?.writeText) {
-                      void navigator.clipboard.writeText(textLine);
-                      setFeedback("Link copied!");
-                    }
-                  }}
-                  className="ui-btn py-2.5 rounded-xl text-sm font-semibold border border-[var(--hc-text)] text-[var(--hc-text)] cursor-pointer"
-                >
-                  Copy / Send link
-                </button>
+              <div className={publishedTake?.status === "held" ? "grid grid-cols-1 gap-2" : "grid grid-cols-2 gap-2"}>
+                {publishedTake?.status !== "held" && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const origin =
+                        typeof window !== "undefined" && window.location.origin
+                          ? window.location.origin
+                          : "https://www.hucurve.com";
+                      const shareUrl = publishedTake
+                        ? buildTakeShareUrl(story, publishedTake.id, origin)
+                        : `${origin}/s/${encodeURIComponent(story.presetId || story.id)}`;
+                      const caption = publishedTake
+                        ? `“${publishedTake.text}” — ${publishedTake.authorName}`
+                        : `Two takes on ${story.label}: Hope vs. Worry`;
+                      const textLine = `${caption}\n${shareUrl}`;
+                      if (typeof navigator !== "undefined" && navigator.share) {
+                        void navigator
+                          .share({ title: story.label, text: caption, url: shareUrl })
+                          .catch(() => {});
+                      } else if (navigator.clipboard?.writeText) {
+                        void navigator.clipboard.writeText(textLine);
+                        setFeedback("Link copied!");
+                      }
+                    }}
+                    className="ui-btn py-2.5 rounded-xl text-sm font-semibold border border-[var(--hc-text)] text-[var(--hc-text)] cursor-pointer"
+                  >
+                    Copy / Send link
+                  </button>
+                )}
                 <button
                   type="button"
                   disabled={!cardBlob}
@@ -458,6 +547,30 @@ export function TakeComposerModal({
                   {initialSplitPair && !publishedTake ? "Save split card" : "Save card"}
                 </button>
               </div>
+              {publishedTake && videoSupported && (
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    disabled={videoProgress !== null}
+                    onClick={() => void handleExportTakeVideo("portrait")}
+                    className="ui-btn py-2 rounded-xl text-xs font-semibold border border-[var(--hc-rule)] text-[var(--hc-text)] hover:border-[var(--hc-accent)] hover:text-[var(--hc-accent)] disabled:opacity-50 cursor-pointer"
+                  >
+                    {videoProgress !== null
+                      ? `Recording ${Math.round(videoProgress * 100)}%…`
+                      : "▶ 4:5 Video"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={videoProgress !== null}
+                    onClick={() => void handleExportTakeVideo("story")}
+                    className="ui-btn py-2 rounded-xl text-xs font-semibold border border-[var(--hc-rule)] text-[var(--hc-text)] hover:border-[var(--hc-accent)] hover:text-[var(--hc-accent)] disabled:opacity-50 cursor-pointer"
+                  >
+                    {videoProgress !== null
+                      ? `Recording ${Math.round(videoProgress * 100)}%…`
+                      : "▶ 9:16 Video"}
+                  </button>
+                </div>
+              )}
               {feedback && (
                 <div className="text-center text-xs font-medium text-[#1F7A4D]">
                   {feedback}

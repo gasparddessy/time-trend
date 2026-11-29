@@ -12,7 +12,7 @@ import {
 } from "../../server/sourceQuality";
 
 describe("Phase 10 Part B — Focus & Trust", () => {
-  it("uses the exact Part B starting editorial order and keeps Compute hidden", () => {
+  it("uses the starting editorial order including unhidden Compute", () => {
     expect(STORY_PRESETS.map((s) => s.id)).toEqual([
       "weapons",
       "information",
@@ -21,9 +21,10 @@ describe("Phase 10 Part B — Focus & Trust", () => {
       "great_acceleration",
       "livestock_people",
       "speed",
+      "compute",
     ]);
     const compute = getStoryPresetById("compute");
-    expect(compute?.hidden).toBe(true);
+    expect(compute?.hidden).toBeFalsy();
   });
 
   it("formats multipliers consistently with one rounding policy and catches mismatched claims", () => {

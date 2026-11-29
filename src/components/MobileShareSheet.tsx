@@ -285,21 +285,32 @@ export function MobileShareSheet({
   const handleExportVideo = async () => {
     if (videoProgress !== null) return;
     setVideoProgress(0.03);
+    const videoFormat = format === "story" ? "story" : "portrait";
+    const ratioLabel = videoFormat === "story" ? "9:16" : "4:5";
+    const ratioTag = videoFormat === "story" ? "9x16" : "4x5";
     try {
       const res = await recordRevealVideo({
         story,
         trends,
-        platform: "instagram",
+        format: videoFormat,
+        platform: videoFormat === "story" ? "instagram" : "linkedin",
+        animationStyle: "draw_spike",
         onProgress: (f) => setVideoProgress(f),
       });
-      triggerDownload(res.blob, `hucurve-${story.id}-reveal.${res.ext}`, res.mimeType);
+      triggerDownload(res.blob, `hucurve-${story.id}-${ratioTag}.${res.ext}`, res.mimeType);
       sendCardMetric({
         cardKey: story.id,
         trendIds: story.trendIds,
         event: "video",
       });
-      trackEvent("video_exported", { storyId: story.id, ext: res.ext, source: "mobile_sheet" });
-      showStatus("Saved 9:16 reveal video.", true);
+      trackEvent("video_exported", {
+        storyId: story.id,
+        ext: res.ext,
+        format: videoFormat,
+        style: "draw_spike",
+        source: "mobile_sheet",
+      });
+      showStatus(`Saved ${ratioLabel} video.`, true);
     } catch {
       showStatus("Video export isn't supported in this browser.");
     } finally {
@@ -480,7 +491,9 @@ export function MobileShareSheet({
           >
             {videoProgress !== null
               ? `${Math.round(videoProgress * 100)}%`
-              : "Video"}
+              : format === "story"
+                ? "9:16 Video"
+                : "4:5 Video"}
           </button>
           <button
             type="button"

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { GoogleGenAI } from "@google/genai";
 import type { SupabaseConfig } from "./comboStats.js";
 import {
@@ -123,21 +124,20 @@ export function takeContainsNumber(text: string): boolean {
 }
 
 /**
- * WP4b: Feature flag — hold a new device's first take for admin review until trusted.
- * Defaults to `true` in production (`HOLD_FIRST_TAKE_FOR_REVIEW !== "false"`).
+ * P0: Feature flag — hold a new device's first take for admin review.
+ * Defaults to `false` so clean takes publish immediately (only AI-flagged or link takes are held).
  */
 export function isHoldFirstTakeEnabled(override?: boolean): boolean {
   if (typeof override === "boolean") return override;
-  return process.env.HOLD_FIRST_TAKE_FOR_REVIEW !== "false";
+  return process.env.HOLD_FIRST_TAKE_FOR_REVIEW === "true";
 }
 
 /**
- * Pure Phase 11 + WP4 safety & data-check screening before publishing any take.
+ * Pure Phase 11 + P0 safety & data-check screening before publishing any take.
  * - Enforces <= 280 chars (matching WP1 4:5 card floor)
- * - Screens hate, harassment, personal attacks, calls to violence
- * - Blocks URLs/links, @mentions, email addresses, and phone numbers in text & authorName
- * - Verifies any numbers/multipliers against computed dataset ratios
+ * - Holds takes containing links/URLs, emails, @mentions, phone numbers, or abusive patterns
  * - Grants Data-checked seal ONLY when !hasPendingDataset AND take contains >= 1 verified number
+ *   (a mismatched multiplier strips the seal instead of holding the take)
  */
 export function screenTakeBeforePublish(params: {
   text: string;
@@ -188,24 +188,12 @@ export function screenTakeBeforePublish(params: {
   }
 
   const multCheck = verifyTextMultipliers(clean, params.computedRatios);
-  if (!multCheck.ok) {
-    const first = multCheck.mismatches[0];
-    return {
-      allowed: false,
-      status: "held",
-      reasons: [
-        `Number check flagged "${first.claimed}×" — it does not match the plotted dataset values.`,
-      ],
-      dataChecked: false,
-    };
-  }
-
   const hasNumber = takeContainsNumber(clean);
   return {
     allowed: true,
     status: "published",
     reasons: [],
-    dataChecked: !params.hasPendingDataset && hasNumber,
+    dataChecked: !params.hasPendingDataset && hasNumber && multCheck.ok,
   };
 }
 
@@ -526,15 +514,30 @@ const memoryReactions = new Map<string, { hope: number; worry: number }>();
 const memoryImprovements: CardImprovementSuggestion[] = [];
 const ipAbuseStrikes = new Map<string, number>();
 
-// WP4: Per-actor dedupe, 3-report tracking, first-take trust, and sliding rate limits
+// P0: Per-actor & per-IP in-memory mirrors (used when offline / in unit tests; Supabase is primary in prod)
 const likedTakeActors = new Set<string>(); // `${actorKey}|${takeId}`
+const likedTakeIps = new Set<string>(); // `${ipHash}|${takeId}`
 const reactedCardActors = new Set<string>(); // `${actorKey}|${cardKey}`
-const takeReporters = new Map<string, Set<string>>(); // takeId -> Set<actorKey>
+const reactedCardIps = new Set<string>(); // `${ipHash}|${cardKey}`
+const takeReporterIps = new Map<string, Set<string>>(); // takeId -> Set<ipHash> (distinct IPs only)
 const takeActorOwner = new Map<string, string>(); // takeId -> actorKey
 const trustedTakeActors = new Set<string>(); // actorKey trusted after admin approval
 const actionRateBuckets = new Map<string, { count: number; resetAt: number }>();
 
 const RATE_WINDOW_MS = 60 * 60 * 1000; // 1 hour
+const RATE_WINDOW_SECONDS = 3600;
+
+export function hashIdentifier(raw: string): string {
+  const clean = (raw || "unknown").trim().toLowerCase() || "unknown";
+  return createHash("sha256").update(`hc_v1:${clean}`).digest("hex").slice(0, 32);
+}
+
+export function extractIpFromActorKey(actorKey?: string, explicitIp?: string): string {
+  if (explicitIp && explicitIp.trim()) return explicitIp.trim().slice(0, 64);
+  if (!actorKey || !actorKey.trim()) return "unknown";
+  const pipeIdx = actorKey.indexOf("|");
+  return (pipeIdx >= 0 ? actorKey.slice(0, pipeIdx) : actorKey).trim().slice(0, 64) || "unknown";
+}
 
 export function buildActorKey(ip: string, deviceId?: string): string {
   const cleanIp = (ip || "unknown").trim().slice(0, 64);
@@ -547,7 +550,8 @@ export function checkTakesRateLimit(
   action: "create" | "like" | "react" | "report" | "improve",
   maxPerHour: number
 ): boolean {
-  const key = `${action}|${actorKey}`;
+  const ipHash = hashIdentifier(extractIpFromActorKey(actorKey));
+  const key = `${action}|${ipHash}`;
   const now = Date.now();
   const bucket = actionRateBuckets.get(key);
   if (bucket && bucket.resetAt > now) {
@@ -560,6 +564,46 @@ export function checkTakesRateLimit(
 }
 
 /**
+ * P0: Shared serverless rate limiter backed by Supabase `consume_action_rate_limit` RPC.
+ * Keyed by hashed IP so rotating X-Device-Id or cold starts cannot bypass limits.
+ * Falls back cleanly to in-memory sliding buckets when Supabase is not configured.
+ */
+export async function consumeSharedActionRateLimit(
+  supabase: SupabaseConfig | undefined,
+  actorKey: string,
+  action: "create" | "like" | "react" | "report" | "improve",
+  maxPerHour: number,
+  explicitIp?: string
+): Promise<boolean> {
+  const ipHash = hashIdentifier(extractIpFromActorKey(actorKey, explicitIp));
+  if (hasSupabase(supabase)) {
+    try {
+      const res = await fetch(
+        `${supabase.url.replace(/\/+$/, "")}/rest/v1/rpc/consume_action_rate_limit`,
+        {
+          method: "POST",
+          headers: sbHeaders(supabase),
+          body: JSON.stringify({
+            p_bucket_key: `takes:${action}:${ipHash}`,
+            p_max: maxPerHour,
+            p_window_seconds: RATE_WINDOW_SECONDS,
+          }),
+        }
+      );
+      if (res.ok) {
+        const rows = (await res.json()) as Array<{ allowed?: boolean }>;
+        if (Array.isArray(rows) && rows.length > 0 && typeof rows[0].allowed === "boolean") {
+          return rows[0].allowed;
+        }
+      }
+    } catch {
+      // Fall through to in-memory limiter if RPC is unreachable
+    }
+  }
+  return checkTakesRateLimit(explicitIp || actorKey, action, maxPerHour);
+}
+
+/**
  * Clears in-memory state for deterministic unit tests.
  */
 export function resetTakesEngineMemoryForTests() {
@@ -568,8 +612,10 @@ export function resetTakesEngineMemoryForTests() {
   memoryImprovements.length = 0;
   ipAbuseStrikes.clear();
   likedTakeActors.clear();
+  likedTakeIps.clear();
   reactedCardActors.clear();
-  takeReporters.clear();
+  reactedCardIps.clear();
+  takeReporterIps.clear();
   takeActorOwner.clear();
   trustedTakeActors.clear();
   actionRateBuckets.clear();
@@ -615,6 +661,44 @@ function mapDbTake(r: Record<string, unknown>): CommunityTake {
     featuredInCarousel: Boolean(r.featured_in_carousel),
     createdAt: String(r.created_at ?? new Date().toISOString()),
   };
+}
+
+export async function getTakeById(
+  supabase: SupabaseConfig,
+  takeId: string,
+  includeHeld = false
+): Promise<CommunityTake | null> {
+  const cleanId = (takeId || "").trim();
+  if (!cleanId || !/^[a-z0-9_-]{4,64}$/i.test(cleanId)) return null;
+
+  if (hasSupabase(supabase)) {
+    try {
+      const base = `${supabase.url.replace(/\/+$/, "")}/rest/v1/takes`;
+      const params = new URLSearchParams();
+      params.set("select", "*");
+      params.set("id", `eq.${cleanId}`);
+      params.set("limit", "1");
+      if (!includeHeld) params.set("status", "eq.published");
+
+      const res = await fetch(`${base}?${params.toString()}`, {
+        headers: sbHeaders(supabase),
+      });
+      if (res.ok) {
+        const rows = (await res.json()) as Array<Record<string, unknown>>;
+        if (Array.isArray(rows) && rows.length > 0) {
+          return mapDbTake(rows[0]);
+        }
+        return null;
+      }
+    } catch {
+      // Fall back cleanly to memory
+    }
+  }
+
+  const mem = memoryTakes.find(
+    (t) => t.id === cleanId && (includeHeld ? t.status !== "rejected" : t.status === "published")
+  );
+  return mem ?? null;
 }
 
 export async function listTakesForCard(
@@ -707,44 +791,77 @@ export async function recordCardReaction(
   supabase: SupabaseConfig,
   cardKey: string,
   reaction: ReactionKind,
-  actorKey?: string
+  actorKey?: string,
+  explicitIp?: string
 ): Promise<CardReactionSummary & { deduplicated?: boolean; rateLimited?: boolean }> {
-  const existing = await getCardReactions(supabase, cardKey);
-  if (actorKey) {
-    const dedupeKey = `${actorKey}|${cardKey}`;
-    if (reactedCardActors.has(dedupeKey)) {
-      return { ...existing, deduplicated: true };
-    }
-    if (!checkTakesRateLimit(actorKey, "react", 30)) {
+  const effectiveActor = actorKey || explicitIp || `anon_${Date.now()}_${Math.random()}`;
+  const actorHash = hashIdentifier(effectiveActor);
+  const ipHash = hashIdentifier(extractIpFromActorKey(actorKey, explicitIp));
+
+  if (actorKey || explicitIp) {
+    const allowed = await consumeSharedActionRateLimit(
+      supabase,
+      effectiveActor,
+      "react",
+      30,
+      explicitIp
+    );
+    if (!allowed) {
+      const existing = await getCardReactions(supabase, cardKey);
       return { ...existing, rateLimited: true };
     }
-    reactedCardActors.add(dedupeKey);
+  }
+
+  if (hasSupabase(supabase) && cardKey) {
+    try {
+      const res = await fetch(
+        `${supabase.url.replace(/\/+$/, "")}/rest/v1/rpc/record_card_vote`,
+        {
+          method: "POST",
+          headers: sbHeaders(supabase),
+          body: JSON.stringify({
+            p_card_key: cardKey,
+            p_reaction: reaction,
+            p_actor_key: actorHash,
+            p_ip_hash: ipHash,
+          }),
+        }
+      );
+      if (res.ok) {
+        const rows = (await res.json()) as Array<{
+          hope_count?: number;
+          worry_count?: number;
+          deduplicated?: boolean;
+        }>;
+        if (Array.isArray(rows) && rows.length > 0) {
+          const hope = Number(rows[0].hope_count ?? 0);
+          const worry = Number(rows[0].worry_count ?? 0);
+          memoryReactions.set(cardKey, { hope, worry });
+          return {
+            ...buildReactionSummary(cardKey, hope, worry),
+            deduplicated: Boolean(rows[0].deduplicated),
+          };
+        }
+      }
+    } catch {
+      // Fall back cleanly to in-memory
+    }
+  }
+
+  const existing = await getCardReactions(supabase, cardKey);
+  if (actorKey || explicitIp) {
+    const actorDedupe = `${actorHash}|${cardKey}`;
+    const ipDedupe = `${ipHash}|${cardKey}`;
+    if (reactedCardActors.has(actorDedupe) || reactedCardIps.has(ipDedupe)) {
+      return { ...existing, deduplicated: true };
+    }
+    reactedCardActors.add(actorDedupe);
+    reactedCardIps.add(ipDedupe);
   }
 
   const nextHope = existing.hope + (reaction === "hope" ? 1 : 0);
   const nextWorry = existing.worry + (reaction === "worry" ? 1 : 0);
   memoryReactions.set(cardKey, { hope: nextHope, worry: nextWorry });
-
-  if (hasSupabase(supabase) && cardKey) {
-    try {
-      await fetch(
-        `${supabase.url.replace(/\/+$/, "")}/rest/v1/card_reactions?on_conflict=card_key`,
-        {
-          method: "POST",
-          headers: sbHeaders(supabase, { Prefer: "resolution=merge-duplicates" }),
-          body: JSON.stringify({
-            card_key: cardKey,
-            hope_count: nextHope,
-            worry_count: nextWorry,
-            updated_at: new Date().toISOString(),
-          }),
-        }
-      );
-    } catch {
-      // Graceful fallback
-    }
-  }
-
   return buildReactionSummary(cardKey, nextHope, nextWorry);
 }
 
@@ -783,7 +900,7 @@ export async function createCommunityTake(params: {
     };
   }
 
-  if (!checkTakesRateLimit(actorKey, "create", 10)) {
+  if (!(await consumeSharedActionRateLimit(params.supabase, actorKey, "create", 10, params.ip))) {
     return {
       ok: false,
       rateLimited: true,
@@ -896,53 +1013,78 @@ export async function createCommunityTake(params: {
 export async function likeCommunityTake(
   supabase: SupabaseConfig,
   takeId: string,
-  actorKey?: string
+  actorKey?: string,
+  explicitIp?: string
 ): Promise<{
   ok: boolean;
   likes?: number;
   deduplicated?: boolean;
   rateLimited?: boolean;
 }> {
-  const mem = memoryTakes.find((t) => t.id === takeId && t.status === "published");
+  const effectiveActor = actorKey || explicitIp || `anon_${Date.now()}_${Math.random()}`;
+  const actorHash = hashIdentifier(effectiveActor);
+  const ipHash = hashIdentifier(extractIpFromActorKey(actorKey, explicitIp));
 
-  if (actorKey) {
-    const dedupeKey = `${actorKey}|${takeId}`;
-    if (likedTakeActors.has(dedupeKey)) {
-      return { ok: true, likes: mem?.likes, deduplicated: true };
-    }
-    if (!checkTakesRateLimit(actorKey, "like", 60)) {
+  if (actorKey || explicitIp) {
+    const allowed = await consumeSharedActionRateLimit(
+      supabase,
+      effectiveActor,
+      "like",
+      60,
+      explicitIp
+    );
+    if (!allowed) {
       return { ok: false, rateLimited: true };
     }
-    likedTakeActors.add(dedupeKey);
   }
-
-  if (mem) mem.likes += 1;
 
   if (hasSupabase(supabase) && takeId) {
     try {
-      const base = `${supabase.url.replace(/\/+$/, "")}/rest/v1/takes`;
-      const getRes = await fetch(
-        `${base}?id=eq.${encodeURIComponent(takeId)}&status=eq.published&select=likes`,
-        { headers: sbHeaders(supabase) }
+      const res = await fetch(
+        `${supabase.url.replace(/\/+$/, "")}/rest/v1/rpc/record_take_like`,
+        {
+          method: "POST",
+          headers: sbHeaders(supabase),
+          body: JSON.stringify({
+            p_take_id: takeId,
+            p_actor_key: actorHash,
+            p_ip_hash: ipHash,
+          }),
+        }
       );
-      if (getRes.ok) {
-        const rows = (await getRes.json()) as Array<{ likes?: number }>;
+      if (res.ok) {
+        const rows = (await res.json()) as Array<{
+          found?: boolean;
+          likes?: number;
+          deduplicated?: boolean;
+        }>;
         if (Array.isArray(rows) && rows.length > 0) {
-          const nextLikes = Number(rows[0].likes ?? 0) + 1;
-          await fetch(`${base}?id=eq.${encodeURIComponent(takeId)}`, {
-            method: "PATCH",
-            headers: sbHeaders(supabase),
-            body: JSON.stringify({ likes: nextLikes }),
-          });
-          return { ok: true, likes: nextLikes };
+          if (!rows[0].found) return { ok: false };
+          return {
+            ok: true,
+            likes: Number(rows[0].likes ?? 0),
+            deduplicated: Boolean(rows[0].deduplicated),
+          };
         }
       }
     } catch {
-      // Fall through
+      // Fall through to memory
     }
   }
 
+  const mem = memoryTakes.find((t) => t.id === takeId && t.status === "published");
+  if (actorKey || explicitIp) {
+    const actorDedupe = `${actorHash}|${takeId}`;
+    const ipDedupe = `${ipHash}|${takeId}`;
+    if (likedTakeActors.has(actorDedupe) || likedTakeIps.has(ipDedupe)) {
+      return { ok: Boolean(mem), likes: mem?.likes, deduplicated: true };
+    }
+    likedTakeActors.add(actorDedupe);
+    likedTakeIps.add(ipDedupe);
+  }
+
   if (!mem) return { ok: false };
+  mem.likes += 1;
   return { ok: true, likes: mem.likes };
 }
 
@@ -950,7 +1092,8 @@ export async function reportCommunityTake(
   supabase: SupabaseConfig,
   takeId: string,
   reason?: string,
-  actorKey?: string
+  actorKey?: string,
+  explicitIp?: string
 ): Promise<{
   ok: boolean;
   held?: boolean;
@@ -960,10 +1103,64 @@ export async function reportCommunityTake(
 }> {
   const cleanReason =
     reason?.trim().slice(0, 120) || "Reported by community member";
-  const reporter = actorKey || `anon_${Date.now()}_${Math.random()}`;
+  const effectiveActor = actorKey || explicitIp || `anon_${Date.now()}_${Math.random()}`;
+  const actorHash = hashIdentifier(effectiveActor);
+  const ipHash = hashIdentifier(extractIpFromActorKey(actorKey, explicitIp));
 
-  const reporters = takeReporters.get(takeId) ?? new Set<string>();
-  if (actorKey && reporters.has(reporter)) {
+  if (actorKey || explicitIp) {
+    const allowed = await consumeSharedActionRateLimit(
+      supabase,
+      effectiveActor,
+      "report",
+      15,
+      explicitIp
+    );
+    if (!allowed) {
+      return { ok: false, rateLimited: true };
+    }
+  }
+
+  if (hasSupabase(supabase) && takeId) {
+    try {
+      const res = await fetch(
+        `${supabase.url.replace(/\/+$/, "")}/rest/v1/rpc/record_take_report`,
+        {
+          method: "POST",
+          headers: sbHeaders(supabase),
+          body: JSON.stringify({
+            p_take_id: takeId,
+            p_ip_hash: ipHash,
+            p_actor_key: actorHash,
+            p_reason: cleanReason,
+            p_threshold: REPORT_HOLD_THRESHOLD,
+          }),
+        }
+      );
+      if (res.ok) {
+        const rows = (await res.json()) as Array<{
+          found?: boolean;
+          held?: boolean;
+          report_count?: number;
+          already_reported?: boolean;
+        }>;
+        if (Array.isArray(rows) && rows.length > 0) {
+          if (!rows[0].found) return { ok: false };
+          return {
+            ok: true,
+            held: Boolean(rows[0].held),
+            reportCount: Number(rows[0].report_count ?? 0),
+            alreadyReported: Boolean(rows[0].already_reported),
+          };
+        }
+      }
+    } catch {
+      // Fall through to memory
+    }
+  }
+
+  // Strictly count reports by distinct IP (ipHash)
+  const reporters = takeReporterIps.get(takeId) ?? new Set<string>();
+  if ((actorKey || explicitIp) && reporters.has(ipHash)) {
     const alreadyHeld = reporters.size >= REPORT_HOLD_THRESHOLD;
     return {
       ok: true,
@@ -972,12 +1169,9 @@ export async function reportCommunityTake(
       alreadyReported: true,
     };
   }
-  if (actorKey && !checkTakesRateLimit(actorKey, "report", 15)) {
-    return { ok: false, rateLimited: true };
-  }
 
-  reporters.add(reporter);
-  takeReporters.set(takeId, reporters);
+  reporters.add(ipHash);
+  takeReporterIps.set(takeId, reporters);
   const reportCount = reporters.size;
   const shouldHold = reportCount >= REPORT_HOLD_THRESHOLD;
 
@@ -989,24 +1183,6 @@ export async function reportCommunityTake(
   if (mem) {
     if (shouldHold) mem.status = "held";
     mem.holdReason = queueNote;
-  }
-
-  if (hasSupabase(supabase) && takeId) {
-    try {
-      const patchPayload: Record<string, unknown> = { hold_reason: queueNote };
-      if (shouldHold) patchPayload.status = "held";
-      const res = await fetch(
-        `${supabase.url.replace(/\/+$/, "")}/rest/v1/takes?id=eq.${encodeURIComponent(takeId)}`,
-        {
-          method: "PATCH",
-          headers: sbHeaders(supabase),
-          body: JSON.stringify(patchPayload),
-        }
-      );
-      if (res.ok) return { ok: true, held: shouldHold, reportCount };
-    } catch {
-      // Fall through
-    }
   }
 
   return { ok: Boolean(mem), held: shouldHold, reportCount };
@@ -1024,7 +1200,7 @@ export async function moderateCommunityTake(
       mem.status = status;
       if (status === "published") {
         mem.holdReason = undefined;
-        takeReporters.delete(takeId);
+        takeReporterIps.delete(takeId);
       }
     }
     if (typeof featuredInCarousel === "boolean") {
@@ -1054,6 +1230,16 @@ export async function moderateCommunityTake(
           body: JSON.stringify(patch),
         }
       );
+      if (status === "published") {
+        // Clear old distinct-IP reports once admin approves the take
+        await fetch(
+          `${supabase.url.replace(/\/+$/, "")}/rest/v1/take_reports?take_id=eq.${encodeURIComponent(takeId)}`,
+          {
+            method: "DELETE",
+            headers: sbHeaders(supabase),
+          }
+        ).catch(() => {});
+      }
       if (res.ok) return { ok: true };
     } catch {
       // Fall through
@@ -1104,7 +1290,10 @@ export async function createImprovementSuggestion(params: {
   item?: CardImprovementSuggestion;
   rateLimited?: boolean;
 }> {
-  if (params.actorKey && !checkTakesRateLimit(params.actorKey, "improve", 10)) {
+  if (
+    params.actorKey &&
+    !(await consumeSharedActionRateLimit(params.supabase, params.actorKey, "improve", 10))
+  ) {
     return {
       ok: false,
       rateLimited: true,

@@ -135,7 +135,7 @@ export default async function handler(
           res.end(JSON.stringify({ ok: false, error: "Missing cardKey" }));
           return;
         }
-        const summary = await recordCardReaction(supabase, cardKey, reaction, actorKey);
+        const summary = await recordCardReaction(supabase, cardKey, reaction, actorKey, ip);
         res.statusCode = summary.rateLimited ? 429 : 200;
         res.end(JSON.stringify({ ok: !summary.rateLimited, reactions: summary }));
         return;
@@ -143,7 +143,7 @@ export default async function handler(
 
       if (action === "like") {
         const takeId = typeof body.takeId === "string" ? body.takeId : "";
-        const result = await likeCommunityTake(supabase, takeId, actorKey);
+        const result = await likeCommunityTake(supabase, takeId, actorKey, ip);
         res.statusCode = result.rateLimited ? 429 : result.ok ? 200 : 404;
         res.end(JSON.stringify(result));
         return;
@@ -152,7 +152,7 @@ export default async function handler(
       if (action === "report") {
         const takeId = typeof body.takeId === "string" ? body.takeId : "";
         const reason = typeof body.reason === "string" ? body.reason : undefined;
-        const result = await reportCommunityTake(supabase, takeId, reason, actorKey);
+        const result = await reportCommunityTake(supabase, takeId, reason, actorKey, ip);
         res.statusCode = result.rateLimited ? 429 : result.ok ? 200 : 404;
         res.end(JSON.stringify(result));
         return;
