@@ -1,14 +1,32 @@
 import { ArrayBufferTarget, Muxer } from "mp4-muxer";
 import { GIFEncoder, quantize, applyPalette } from "gifenc";
-import { getTimeWindow } from "../data/builtinTrends";
+import { getTimeWindow, yearsSinceYear } from "../data/builtinTrends";
 import { orderTrendsForStory } from "../data/stories";
-import type { SharePlatform, Story, Trend } from "../types/trend";
+import type { GuessCardOverlay, SharePlatform, Story, Trend } from "../types/trend";
+import { formatValueHuman } from "./formatters";
 import { easeInOutCubic, getStoryKeyYear, lerp } from "./scales";
 import {
   drawStoryCardOnCanvas,
+  formatGrowthMultiplier,
+  type RenderStoryCardOptions,
   type TakeCardOverlay,
 } from "./storyCardRenderer";
 import { APP_DISPLAY_DOMAIN } from "./urlState";
+
+export type AnimationTemplateId =
+  | "draw_spike"
+  | "then_vs_now"
+  | "zoom_out"
+  | "crossover"
+  | "you_vs_history";
+
+export const ANIMATION_TEMPLATE_LABELS: Record<AnimationTemplateId, string> = {
+  draw_spike: "Draw & spike",
+  then_vs_now: "Then vs now",
+  zoom_out: "Zoom out",
+  crossover: "Crossover",
+  you_vs_history: "You vs history",
+};
 
 export type VideoAnimationStyle = "draw_spike" | "reveal" | "powers_zoom";
 export type VideoFormat = "portrait" | "story" | "landscape";
@@ -728,6 +746,389 @@ export async function recordRevealGif(params: {
     96
   );
   onProgress?.(1);
+  return {
+    blob: new Blob([bytes.slice()], { type: "image/gif" }),
+    ext: "gif",
+    mimeType: "image/gif",
+    width: GIF_EXPORT_SPEC.width,
+    height: GIF_EXPORT_SPEC.height,
+    frameCount: captured.length,
+  };
+}
+
+export interface TemplateFrameParams {
+  template: AnimationTemplateId;
+  elapsedMs: number;
+  story: Story;
+  trends: Trend[];
+  format: VideoFormat;
+  platform?: SharePlatform;
+  takeOverlay?: TakeCardOverlay | null;
+  takeId?: string | null;
+  highlightYear?: number | null;
+  zoomStartYearsAgo?: number;
+  caption?: string | null;
+  lifetimeBirthYear?: number | null;
+  guessOverlay?: GuessCardOverlay | null;
+}
+
+function findNearestPointForYear(trend: Trend | undefined, targetYear: number | null) {
+  if (!trend || trend.points.length === 0) return null;
+  if (targetYear === null) {
+    return trend.points[Math.min(trend.points.length - 1, Math.floor(trend.points.length * 0.45))];
+  }
+  const targetYbp = Math.max(1, yearsSinceYear(targetYear));
+  let best = trend.points[0];
+  let bestDiff = Infinity;
+  for (const pt of trend.points) {
+    const diff = Math.abs(Math.log10(Math.max(1, pt.yearsBeforePresent)) - Math.log10(targetYbp));
+    if (diff < bestDiff) {
+      bestDiff = diff;
+      best = pt;
+    }
+  }
+  return best;
+}
+
+/**
+ * WP16.1: Pure frame planner for all 5 Humanity Curve animated templates.
+ * Guarantees every frame of every template includes `shareUrlLabel`, author attribution,
+ * data-grounded values only, and ends with a 2-second hold on the complete signed card.
+ */
+export function computeTemplateFrameOptions(
+  params: TemplateFrameParams
+): RenderStoryCardOptions {
+  const {
+    template,
+    elapsedMs,
+    story,
+    trends,
+    format,
+    platform = "x",
+    takeOverlay = null,
+    takeId = null,
+    highlightYear = null,
+    zoomStartYearsAgo = 4,
+    caption = null,
+    lifetimeBirthYear = null,
+    guessOverlay = null,
+  } = params;
+
+  const dims = VIDEO_FORMAT_DIMENSIONS[format];
+  const targetMaxYbp = getTimeWindow(story.timeWindow).maxYbp;
+  const shareUrlLabel = buildVideoFooterUrlLabel(story, takeId);
+  const orderedActive = orderTrendsForStory(
+    trends.filter((t) => story.trendIds.includes(t.id)),
+    story
+  );
+  const primary = orderedActive[0];
+  const keyYear = getStoryKeyYear(primary, targetMaxYbp, orderedActive.slice(1));
+  const resolvedHighlightYbp =
+    highlightYear !== null
+      ? Math.max(1, yearsSinceYear(highlightYear))
+      : keyYear?.ybp ?? null;
+  const resolvedHighlightLabel =
+    highlightYear !== null ? String(highlightYear) : keyYear?.label ?? null;
+
+  const base: RenderStoryCardOptions = {
+    story,
+    trends,
+    format,
+    platform,
+    morphT: 1,
+    shareUrlLabel,
+    takeOverlay,
+    lifetimeBirthYear,
+    guessOverlay,
+    overrideWidth: dims.width,
+    overrideHeight: dims.height,
+  };
+
+  if (template === "draw_spike") {
+    const frame = computeDrawSpikeFrame({
+      elapsedMs,
+      maxYbp: targetMaxYbp,
+      p: story.p,
+      keyYearYbp: resolvedHighlightYbp,
+      keyYearLabel: resolvedHighlightLabel,
+    });
+    return {
+      ...base,
+      drawProgress: frame.drawProgress,
+      yearCounterLabel: frame.yearCounterLabel,
+      yearCounterHighlight: frame.yearCounterHighlight,
+      hookElapsedMs: elapsedMs,
+      overrideCaption:
+        frame.phase === "key_year_pause" && caption ? caption : undefined,
+    };
+  }
+
+  if (template === "then_vs_now") {
+    const thenPt = findNearestPointForYear(primary, highlightYear);
+    const nowPt = primary?.points[primary.points.length - 1] ?? null;
+    const progress = Math.min(1, Math.max(0, elapsedMs / DRAW_SPIKE_SPIKE_END_MS));
+    const eased = easeInOutCubic(progress);
+    const revealT = Math.min(1, Math.max(0, (elapsedMs - 900) / 1400));
+    const ratio =
+      thenPt && nowPt && thenPt.value > 0 ? nowPt.value / thenPt.value : 1;
+    // Smooth logarithmic count-up of multiplier from ×1 to final real ratio
+    const animatedRatio =
+      ratio > 1
+        ? Math.pow(10, lerp(0, Math.log10(ratio), easeInOutCubic(revealT)))
+        : ratio < 1
+          ? Math.pow(10, lerp(0, Math.log10(Math.max(1e-12, ratio)), easeInOutCubic(revealT)))
+          : 1;
+    const finalMultiplier =
+      thenPt && nowPt
+        ? formatGrowthMultiplier(thenPt.value, nowPt.value)
+        : "×1";
+    const animatedMult =
+      elapsedMs >= DRAW_SPIKE_SPIKE_END_MS
+        ? finalMultiplier
+        : formatGrowthMultiplier(1, animatedRatio);
+
+    return {
+      ...base,
+      drawProgress: Math.max(0.05, eased),
+      thenVsNowOverlay:
+        thenPt && nowPt && primary
+          ? {
+              thenYearLabel: thenPt.timeLabel,
+              thenValueLabel: formatValueHuman(thenPt.value, primary.shortUnit),
+              nowYearLabel: nowPt.timeLabel,
+              nowValueLabel: formatValueHuman(nowPt.value, primary.shortUnit),
+              multiplierLabel: animatedMult,
+              revealT,
+            }
+          : null,
+      overrideCaption:
+        elapsedMs < DRAW_SPIKE_SPIKE_END_MS && caption ? caption : undefined,
+    };
+  }
+
+  if (template === "zoom_out") {
+    const startYbp = Math.max(2, Math.min(15, zoomStartYearsAgo));
+    const t = easeInOutCubic(Math.min(1, Math.max(0, elapsedMs / DRAW_SPIKE_SPIKE_END_MS)));
+    const logSpan = lerp(Math.log10(startYbp), Math.log10(targetMaxYbp), t);
+    const currentMaxYbp =
+      elapsedMs >= DRAW_SPIKE_SPIKE_END_MS ? targetMaxYbp : Math.pow(10, logSpan);
+    const spanCaption =
+      elapsedMs >= DRAW_SPIKE_SPIKE_END_MS
+        ? undefined
+        : currentMaxYbp < 15
+          ? `Zoomed in: last ${Math.max(2, Math.round(currentMaxYbp))} years`
+          : formatZoomSpanCaption(currentMaxYbp);
+
+    return {
+      ...base,
+      drawProgress: 1,
+      overrideMaxYbp: currentMaxYbp,
+      overrideCaption: spanCaption,
+    };
+  }
+
+  if (template === "crossover") {
+    const frame = computeDrawSpikeFrame({
+      elapsedMs,
+      maxYbp: targetMaxYbp,
+      p: story.p,
+      keyYearYbp: resolvedHighlightYbp,
+      keyYearLabel: resolvedHighlightLabel,
+    });
+    const pulseActive = elapsedMs >= DRAW_SPIKE_DRAW_END_MS * 0.9;
+    const pulseT = pulseActive
+      ? Math.min(1, (elapsedMs - DRAW_SPIKE_DRAW_END_MS * 0.9) / 1400)
+      : 0;
+    return {
+      ...base,
+      drawProgress: frame.drawProgress,
+      yearCounterLabel: frame.yearCounterLabel,
+      yearCounterHighlight: frame.yearCounterHighlight,
+      crossoverPulse:
+        pulseActive && resolvedHighlightYbp !== null
+          ? {
+              ybp: resolvedHighlightYbp,
+              label: resolvedHighlightLabel
+                ? `Turning point · ${resolvedHighlightLabel}`
+                : "Turning point",
+              pulseT,
+            }
+          : null,
+      overrideCaption:
+        frame.phase === "key_year_pause" && caption ? caption : undefined,
+    };
+  }
+
+  // `you_vs_history`: Lifetime shading reveal OR Guess-morphing-into-truth
+  const activeBirthYear = lifetimeBirthYear ?? (highlightYear && highlightYear >= 1900 ? highlightYear : null);
+  const progress = easeInOutCubic(Math.min(1, Math.max(0, elapsedMs / DRAW_SPIKE_SPIKE_END_MS)));
+  if (guessOverlay) {
+    // First 1.6s: show user's guess; 1.6s -> 4.8s: morph guess smoothly into truth; 5.2s -> 7.2s: 2s hold
+    const morphT =
+      elapsedMs < 1600
+        ? 0
+        : elapsedMs >= DRAW_SPIKE_SPIKE_END_MS
+          ? 1
+          : easeInOutCubic((elapsedMs - 1600) / (DRAW_SPIKE_SPIKE_END_MS - 1600));
+    return {
+      ...base,
+      drawProgress: Math.min(1, 0.35 + progress * 0.65),
+      guessMorphT: morphT,
+      overrideCaption:
+        elapsedMs < 1600
+          ? "Your guess"
+          : elapsedMs < DRAW_SPIKE_SPIKE_END_MS
+            ? "Reality vs. your guess"
+            : undefined,
+    };
+  }
+
+  return {
+    ...base,
+    drawProgress: Math.max(0.08, progress),
+    lifetimeBirthYear: activeBirthYear,
+    yearCounterLabel:
+      elapsedMs < DRAW_SPIKE_SPIKE_END_MS && activeBirthYear
+        ? `Since ${activeBirthYear}`
+        : null,
+    yearCounterHighlight: elapsedMs >= DRAW_SPIKE_DRAW_END_MS && elapsedMs < DRAW_SPIKE_SPIKE_END_MS,
+    overrideCaption:
+      elapsedMs < DRAW_SPIKE_SPIKE_END_MS && caption ? caption : undefined,
+  };
+}
+
+/**
+ * WP16.1: Records an H.264 MP4 (4:5, 9:16, or 16:9) for any of the 5 templates.
+ */
+export async function recordTemplateVideo(
+  params: Omit<TemplateFrameParams, "elapsedMs"> & {
+    onProgress?: (fraction: number) => void;
+  }
+): Promise<RevealVideoResult> {
+  if (!isRevealVideoSupported()) {
+    throw new Error(UNSUPPORTED_VIDEO_MESSAGE);
+  }
+  if (document.fonts?.ready) {
+    try {
+      await document.fonts.ready;
+    } catch {
+      // Proceed
+    }
+  }
+
+  const dims = VIDEO_FORMAT_DIMENSIONS[params.format];
+  const canvas = document.createElement("canvas");
+  canvas.width = dims.width;
+  canvas.height = dims.height;
+
+  const drawFrameAt = (elapsedMs: number) => {
+    drawStoryCardOnCanvas(
+      canvas,
+      computeTemplateFrameOptions({ ...params, elapsedMs })
+    );
+  };
+
+  const mp4Mime = pickSupportedMp4MediaRecorderMime();
+  if (mp4Mime && typeof canvas.captureStream === "function") {
+    const stream = canvas.captureStream(30);
+    const chunks: BlobPart[] = [];
+    const recorder = new MediaRecorder(stream, {
+      mimeType: mp4Mime,
+      videoBitsPerSecond: 5_000_000,
+    });
+    recorder.ondataavailable = (e) => {
+      if (e.data && e.data.size > 0) chunks.push(e.data);
+    };
+    const stopped = new Promise<Blob>((resolve, reject) => {
+      recorder.onstop = () => resolve(new Blob(chunks, { type: "video/mp4" }));
+      recorder.onerror = () => reject(new Error("MP4 recording failed."));
+    });
+    drawFrameAt(0);
+    recorder.start(250);
+    const startTs = performance.now();
+    await new Promise<void>((resolve) => {
+      const tick = (now: number) => {
+        const elapsed = now - startTs;
+        params.onProgress?.(Math.min(1, elapsed / DRAW_SPIKE_TOTAL_MS));
+        drawFrameAt(elapsed);
+        if (elapsed < DRAW_SPIKE_TOTAL_MS) requestAnimationFrame(tick);
+        else resolve();
+      };
+      requestAnimationFrame(tick);
+    });
+    recorder.stop();
+    stream.getTracks().forEach((tr) => tr.stop());
+    const blob = await stopped;
+    params.onProgress?.(1);
+    return { blob, ext: "mp4", mimeType: "video/mp4", format: params.format };
+  }
+
+  if (isWebCodecsMp4Supported()) {
+    const blob = await encodeCanvasWithWebCodecsMp4({
+      canvas,
+      totalMs: DRAW_SPIKE_TOTAL_MS,
+      fps: 30,
+      drawFrameAt,
+      onProgress: params.onProgress,
+    });
+    params.onProgress?.(1);
+    return { blob, ext: "mp4", mimeType: "video/mp4", format: params.format };
+  }
+
+  throw new Error(UNSUPPORTED_VIDEO_MESSAGE);
+}
+
+/**
+ * WP16.1: Exports a 4:5 looping GIF (540×675, 12fps, < 8 MB) for any of the 5 templates.
+ */
+export async function recordTemplateGif(
+  params: Omit<TemplateFrameParams, "elapsedMs" | "format"> & {
+    onProgress?: (fraction: number) => void;
+  }
+): Promise<RevealGifResult> {
+  if (document.fonts?.ready) {
+    try {
+      await document.fonts.ready;
+    } catch {
+      // Proceed
+    }
+  }
+  const hiDims = VIDEO_FORMAT_DIMENSIONS.portrait;
+  const hiCanvas = document.createElement("canvas");
+  hiCanvas.width = hiDims.width;
+  hiCanvas.height = hiDims.height;
+
+  const gifCanvas = document.createElement("canvas");
+  gifCanvas.width = GIF_EXPORT_SPEC.width;
+  gifCanvas.height = GIF_EXPORT_SPEC.height;
+  const gifCtx = gifCanvas.getContext("2d", { willReadFrequently: true });
+  if (!gifCtx) throw new Error("Canvas 2D context unavailable for GIF export.");
+  gifCtx.imageSmoothingEnabled = true;
+  gifCtx.imageSmoothingQuality = "high";
+
+  const schedule = buildGifFrameSchedule();
+  const captured: Array<{ rgba: Uint8ClampedArray; delayMs: number }> = [];
+
+  for (let i = 0; i < schedule.length; i++) {
+    const item = schedule[i];
+    drawStoryCardOnCanvas(
+      hiCanvas,
+      computeTemplateFrameOptions({
+        ...params,
+        format: "portrait",
+        elapsedMs: item.elapsedMs,
+      })
+    );
+    gifCtx.clearRect(0, 0, GIF_EXPORT_SPEC.width, GIF_EXPORT_SPEC.height);
+    gifCtx.drawImage(hiCanvas, 0, 0, GIF_EXPORT_SPEC.width, GIF_EXPORT_SPEC.height);
+    const imgData = gifCtx.getImageData(0, 0, GIF_EXPORT_SPEC.width, GIF_EXPORT_SPEC.height);
+    captured.push({ rgba: imgData.data, delayMs: item.delayMs });
+    params.onProgress?.(Math.min(0.85, ((i + 1) / schedule.length) * 0.85));
+    if (i % 4 === 0) await new Promise((r) => setTimeout(r, 0));
+  }
+
+  const bytes = encodeRgbaFramesToGif(captured, GIF_EXPORT_SPEC.width, GIF_EXPORT_SPEC.height, 96);
+  params.onProgress?.(1);
   return {
     blob: new Blob([bytes.slice()], { type: "image/gif" }),
     ext: "gif",

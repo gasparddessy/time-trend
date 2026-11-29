@@ -7,6 +7,12 @@ import { formatValueHuman } from "../utils/formatters";
 import { computeLifetimeSummary } from "../utils/lifetimeStats";
 import { buildNativeImageSharePayload, classifyShareError } from "../utils/shareFlow";
 import { renderStoryCardBlob } from "../utils/storyCardRenderer";
+import {
+  isRevealVideoSupported,
+  recordTemplateGif,
+  recordTemplateVideo,
+  UNSUPPORTED_VIDEO_MESSAGE,
+} from "../utils/videoExporter";
 
 interface LifetimeModalProps {
   open: boolean;
@@ -37,6 +43,8 @@ export function LifetimeModal({
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [cardBlob, setCardBlob] = useState<Blob | null>(null);
   const [status, setStatus] = useState<string | null>(null);
+  const [animProgress, setAnimProgress] = useState<number | null>(null);
+  const videoSupported = useMemo(() => isRevealVideoSupported(), []);
 
   const parsedYear = useMemo(() => {
     const n = Number(inputYear);
@@ -142,6 +150,57 @@ export function LifetimeModal({
 
     triggerDownload(cardBlob, filename, "image/png");
     setStatus(`Saved ${filename} — ready to share!`);
+  };
+
+  const handleShareAnimatedLifetime = async (kind: "mp4" | "gif") => {
+    if (animProgress !== null) return;
+    setAnimProgress(0.03);
+    try {
+      const videoFormat = format === "story" ? "story" : "portrait";
+      if (kind === "gif") {
+        const res = await recordTemplateGif({
+          template: "you_vs_history",
+          story: lifetimeStory,
+          trends: allTrends,
+          platform: "x",
+          lifetimeBirthYear: parsedYear,
+          highlightYear: parsedYear,
+          onProgress: (f) => setAnimProgress(f),
+        });
+        triggerDownload(
+          res.blob,
+          `hucurve-lifetime-${parsedYear}-4x5.gif`,
+          res.mimeType
+        );
+        setStatus("Saved animated Lifetime GIF!");
+      } else {
+        const res = await recordTemplateVideo({
+          template: "you_vs_history",
+          story: lifetimeStory,
+          trends: allTrends,
+          format: videoFormat,
+          platform: videoFormat === "story" ? "instagram" : "linkedin",
+          lifetimeBirthYear: parsedYear,
+          highlightYear: parsedYear,
+          onProgress: (f) => setAnimProgress(f),
+        });
+        triggerDownload(
+          res.blob,
+          `hucurve-lifetime-${parsedYear}-${videoFormat === "story" ? "9x16" : "4x5"}.mp4`,
+          res.mimeType
+        );
+        setStatus("Saved animated Lifetime MP4!");
+      }
+      trackEvent("lifetime_shared", {
+        birthYear: parsedYear,
+        format: kind,
+        storyId: story.id,
+      });
+    } catch {
+      setStatus(UNSUPPORTED_VIDEO_MESSAGE);
+    } finally {
+      setAnimProgress(null);
+    }
   };
 
   return (
@@ -287,14 +346,36 @@ export function LifetimeModal({
                   </button>
                 ))}
               </div>
-              <button
-                type="button"
-                disabled={!cardBlob}
-                onClick={handleShareCard}
-                className="ui-btn px-4 py-1.5 rounded-xl text-xs font-semibold bg-[var(--hc-accent)] text-white hover:opacity-95 disabled:opacity-40 cursor-pointer"
-              >
-                Save / Share Lifetime Card
-              </button>
+              <div className="flex items-center gap-1.5">
+                {videoSupported && (
+                  <button
+                    type="button"
+                    disabled={animProgress !== null}
+                    onClick={() => void handleShareAnimatedLifetime("mp4")}
+                    className="ui-btn px-3 py-1.5 rounded-xl text-xs font-semibold bg-[var(--hc-accent)] text-white hover:opacity-95 disabled:opacity-40 cursor-pointer"
+                  >
+                    {animProgress !== null
+                      ? `${Math.round(animProgress * 100)}%…`
+                      : "▶ Animated MP4"}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={animProgress !== null}
+                  onClick={() => void handleShareAnimatedLifetime("gif")}
+                  className="ui-btn px-2.5 py-1.5 rounded-xl text-xs font-semibold border border-[var(--hc-accent)] text-[var(--hc-accent)] hover:bg-[var(--hc-accent)]/10 disabled:opacity-40 cursor-pointer"
+                >
+                  GIF
+                </button>
+                <button
+                  type="button"
+                  disabled={!cardBlob}
+                  onClick={handleShareCard}
+                  className="ui-btn px-3 py-1.5 rounded-xl text-xs font-medium border border-[var(--hc-rule)] text-[var(--hc-text)] hover:border-[var(--hc-text)] disabled:opacity-40 cursor-pointer"
+                >
+                  PNG
+                </button>
+              </div>
             </div>
 
             <div className="rounded-2xl border border-[var(--hc-rule)] bg-[var(--hc-subtle)] p-3 flex items-center justify-center min-h-[300px]">
