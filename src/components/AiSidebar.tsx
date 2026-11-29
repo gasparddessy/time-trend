@@ -179,6 +179,7 @@ export function AiSidebar({
   const [librarySearch, setLibrarySearch] = useState("");
   const [category, setCategory] = useState<DatasetCategory>("all");
   const [savedOpen, setSavedOpen] = useState(false);
+  const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
   const [highlightInput, setHighlightInput] = useState(false);
   const [loadingStep, setLoadingStep] = useState<0 | 1 | 2>(0);
 
@@ -274,27 +275,45 @@ export function AiSidebar({
     return trends.find((t) => !activeIds.has(t.id)) ?? null;
   }, [activeTrends, trends]);
 
-  // Context-aware 1-tap chips tailored to what's currently plotted on the card
+  // Phase 17 Part C: At most 3 short, never-truncated shortcut chips; NEVER suggest removing the main curve
   const editQuickChips = useMemo(() => {
-    const chips: string[] = [];
+    const chips: Array<{ label: string; prompt: string }> = [];
+    const shortenName = (name: string): string => {
+      if (/travel speed/i.test(name)) return "Travel speed";
+      if (/extreme poverty/i.test(name)) return "Extreme poverty";
+      if (/child mortality/i.test(name)) return "Child survival";
+      if (/global population/i.test(name)) return "Population";
+      if (/gdp per capita/i.test(name)) return "Wealth/person";
+      if (/solar/i.test(name)) return "Solar price";
+      if (/malaria/i.test(name)) return "Malaria";
+      if (/co2|carbon/i.test(name)) return "CO₂";
+      const words = name.trim().split(/\s+/);
+      return words.slice(0, 2).join(" ");
+    };
+
     if (activeTrends.length > 1) {
-      const hasUnrelatedWeapon =
-        activeTrends.some((t) => t.id === "weapon_power") &&
-        activeTrends.some((t) => t.isCustom || t.id !== "global_population");
-      if (hasUnrelatedWeapon) {
-        chips.push("Remove Weapon Power");
-      } else {
-        const last = activeTrends[activeTrends.length - 1];
-        chips.push(`Remove ${last.name}`);
-      }
-      chips.push(`Only keep ${activeTrends[0].name}`);
+      // Only suggest removing a secondary curve (index >= 1), NEVER activeTrends[0] (the main curve)
+      const secondary = activeTrends[activeTrends.length - 1];
+      chips.push({
+        label: `Hide ${shortenName(secondary.name)}`,
+        prompt: `Remove ${secondary.name}`,
+      });
     }
     if (suggestedCompareTrend) {
-      chips.push(`Add ${suggestedCompareTrend.name}`);
+      chips.push({
+        label: `+ ${shortenName(suggestedCompareTrend.name)}`,
+        prompt: `Add ${suggestedCompareTrend.name}`,
+      });
     }
-    chips.push("Zoom to last 200 years");
-    chips.push("Make the headline sharper");
-    return chips.slice(0, 4);
+    chips.push({
+      label: "Normal chart",
+      prompt: "Make it a normal chart",
+    });
+    chips.push({
+      label: "Zoom 1900–today",
+      prompt: "Zoom to 1900–today",
+    });
+    return chips.slice(0, 3);
   }, [activeTrends, suggestedCompareTrend]);
 
   const latestUserPrompt = useMemo(() => {
@@ -343,18 +362,18 @@ export function AiSidebar({
         <span className="w-10 h-1 rounded-full bg-[var(--hc-rule)]" aria-hidden="true" />
       </div>
 
-      {/* Clean Header + Mode Switcher */}
+      {/* Clean Single-Line Header + Mode Switcher (Undo & Clear tucked inside "···" menu) */}
       <div className="px-4 pt-2.5 lg:pt-4 pb-3 space-y-2.5 border-b border-[var(--hc-rule)] shrink-0">
         <div className="flex items-center justify-between gap-2">
-          <div className="inline-flex items-center gap-0.5 p-0.5 rounded-xl bg-[var(--hc-subtle)] border border-[var(--hc-rule)]">
+          <div className="inline-flex items-center gap-0.5 p-0.5 rounded-xl bg-[var(--hc-subtle)] border border-[var(--hc-rule)] shrink-0">
             <button
               type="button"
               aria-pressed={aiMode === "edit_card"}
               onClick={() => setAiMode("edit_card")}
               className={
                 aiMode === "edit_card"
-                  ? "px-3 py-1 rounded-lg text-xs font-semibold bg-[var(--hc-surface)] text-[var(--hc-text)] shadow-xs cursor-pointer"
-                  : "px-3 py-1 rounded-lg text-xs font-medium text-[var(--hc-text-secondary)] hover:text-[var(--hc-text)] cursor-pointer"
+                  ? "px-3 py-1 rounded-lg text-xs font-semibold bg-[var(--hc-surface)] text-[var(--hc-text)] shadow-xs cursor-pointer whitespace-nowrap"
+                  : "px-3 py-1 rounded-lg text-xs font-medium text-[var(--hc-text-secondary)] hover:text-[var(--hc-text)] cursor-pointer whitespace-nowrap"
               }
             >
               Edit this card
@@ -368,33 +387,55 @@ export function AiSidebar({
               }}
               className={
                 aiMode === "new_card"
-                  ? "px-3 py-1 rounded-lg text-xs font-semibold bg-[var(--hc-surface)] text-[var(--hc-text)] shadow-xs cursor-pointer"
-                  : "px-3 py-1 rounded-lg text-xs font-medium text-[var(--hc-text-secondary)] hover:text-[var(--hc-text)] cursor-pointer"
+                  ? "px-3 py-1 rounded-lg text-xs font-semibold bg-[var(--hc-surface)] text-[var(--hc-text)] shadow-xs cursor-pointer whitespace-nowrap"
+                  : "px-3 py-1 rounded-lg text-xs font-medium text-[var(--hc-text-secondary)] hover:text-[var(--hc-text)] cursor-pointer whitespace-nowrap"
               }
             >
               + New card
             </button>
           </div>
 
-          <div className="flex items-center gap-1.5">
-            {canUndo && onUndo && (
-              <button
-                type="button"
-                onClick={onUndo}
-                title={lastUndoLabel ? `Undo: ${lastUndoLabel}` : "Undo last change"}
-                className="ui-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold border border-[var(--hc-rule)] bg-[var(--hc-subtle)] text-[var(--hc-text)] hover:border-[var(--hc-accent)] hover:text-[var(--hc-accent)] cursor-pointer"
-              >
-                ↶ Undo
-              </button>
-            )}
-            {messages.length > 0 && !isLoading && (
-              <button
-                type="button"
-                onClick={onClearChat}
-                className="text-[11px] font-medium text-[var(--hc-text-secondary)] hover:text-[var(--hc-text)] px-1.5 py-1 cursor-pointer"
-              >
-                Clear
-              </button>
+          <div className="relative flex items-center gap-1">
+            {((canUndo && onUndo) || (messages.length > 0 && !isLoading)) && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setHeaderMenuOpen((v) => !v)}
+                  aria-label="Editor actions"
+                  aria-expanded={headerMenuOpen}
+                  className="ui-btn w-8 h-8 rounded-lg text-[var(--hc-text-secondary)] hover:text-[var(--hc-text)] hover:bg-[var(--hc-subtle)] flex items-center justify-center cursor-pointer text-sm font-bold"
+                >
+                  ···
+                </button>
+                {headerMenuOpen && (
+                  <div className="absolute right-9 top-9 z-40 w-40 rounded-xl bg-[var(--hc-surface)] border border-[var(--hc-rule)] shadow-lg py-1 text-xs">
+                    {canUndo && onUndo && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setHeaderMenuOpen(false);
+                          onUndo();
+                        }}
+                        className="w-full text-left px-3 py-2 text-[var(--hc-text)] hover:bg-[var(--hc-subtle)] cursor-pointer"
+                      >
+                        ↶ Undo{lastUndoLabel ? ` (${lastUndoLabel})` : ""}
+                      </button>
+                    )}
+                    {messages.length > 0 && !isLoading && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setHeaderMenuOpen(false);
+                          onClearChat();
+                        }}
+                        className="w-full text-left px-3 py-2 text-[var(--hc-text-secondary)] hover:bg-[var(--hc-subtle)] cursor-pointer"
+                      >
+                        Clear chat
+                      </button>
+                    )}
+                  </div>
+                )}
+              </>
             )}
             {onClose && (
               <button
@@ -626,23 +667,15 @@ export function AiSidebar({
                   ))
                 : editQuickChips.map((chip) => (
                     <button
-                      key={chip}
+                      key={chip.label}
                       type="button"
-                      onClick={() => submitPrompt(chip, "edit_card")}
-                      className="ui-btn px-3 py-1.5 rounded-full text-xs font-medium bg-[var(--hc-subtle)] border border-[var(--hc-rule)] text-[var(--hc-text)] hover:border-[var(--hc-accent)] hover:text-[var(--hc-accent)] cursor-pointer text-left"
+                      onClick={() => submitPrompt(chip.prompt, "edit_card")}
+                      className="ui-btn px-3 py-1.5 rounded-full text-xs font-medium bg-[var(--hc-subtle)] border border-[var(--hc-rule)] text-[var(--hc-text)] hover:border-[var(--hc-accent)] hover:text-[var(--hc-accent)] cursor-pointer text-left whitespace-nowrap"
                     >
-                      {chip}
+                      {chip.label}
                     </button>
                   ))}
             </div>
-            {aiMode === "edit_card" && (
-              <p className="text-[11px] text-[var(--hc-text-secondary)] leading-relaxed pt-1">
-                Examples: <em>&ldquo;remove Weapon Power&rdquo;</em>,{" "}
-                <em>&ldquo;add Extreme Poverty&rdquo;</em>,{" "}
-                <em>&ldquo;make Global Population the main curve&rdquo;</em>, or{" "}
-                <em>&ldquo;zoom to the last 200 years&rdquo;</em>.
-              </p>
-            )}
           </div>
         )}
 
@@ -858,7 +891,7 @@ export function AiSidebar({
           placeholder={
             aiMode === "new_card"
               ? "What curve do you want to create?"
-              : "Ask AI to remove, add, zoom, or rewrite..."
+              : "Ask AI to change this card…"
           }
           className={`flex-1 min-w-0 px-3 py-2.5 rounded-xl border bg-[var(--hc-subtle)] text-xs sm:text-sm text-[var(--hc-text)] placeholder:text-[var(--hc-text-secondary)] focus:outline-none transition-all ${
             highlightInput

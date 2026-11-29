@@ -146,6 +146,13 @@ export function useGeminiResearcher({
               endLabel: t.points[t.points.length - 1]?.timeLabel,
               firstValue: t.points[0]?.value,
               lastValue: t.points[t.points.length - 1]?.value,
+              points: t.points.map((pt) => ({
+                timeLabel: pt.timeLabel,
+                value: pt.value,
+                milestone: pt.milestone,
+                note: pt.note,
+                yearsBeforePresent: pt.yearsBeforePresent,
+              })),
             })),
             heroTrendId: heroTrendId ?? activeTrends[0]?.id ?? null,
             hook: currentHook ?? "",

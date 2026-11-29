@@ -342,7 +342,8 @@ describe("Phase 13 — React Component & Critical User Flow Tests", () => {
     fireEvent.click(removeWeaponBtn);
     expect(onRemove).toHaveBeenCalledWith("weapon_power");
 
-    // 1-tap Undo
+    // Undo inside compact "···" menu (Phase 17 Part C)
+    fireEvent.click(screen.getByRole("button", { name: /editor actions/i }));
     fireEvent.click(screen.getByRole("button", { name: /undo/i }));
     expect(onUndo).toHaveBeenCalledTimes(1);
 

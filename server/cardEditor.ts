@@ -1,5 +1,6 @@
 import { GoogleGenAI, Type } from "@google/genai";
 import type {
+  AiSuggestedAction,
   AxisMode,
   CardPatch,
   ResearchTrendApiResponse,
@@ -11,11 +12,20 @@ import {
   formatCanonicalMultiplier,
   verifyTextMultipliers,
 } from "../src/utils/multiplierMath.js";
+import { formatValueHuman } from "../src/utils/formatters.js";
 import {
   handleResearchTrendRequest,
   normalizeEditorialHook,
   type GeminiServerConfig,
 } from "./geminiResearcher.js";
+
+export interface CardEditorPointRef {
+  timeLabel: string;
+  value: number;
+  milestone?: string;
+  note?: string;
+  yearsBeforePresent?: number;
+}
 
 export interface CardEditorTrendRef {
   id: string;
@@ -26,6 +36,7 @@ export interface CardEditorTrendRef {
   endLabel?: string;
   firstValue?: number;
   lastValue?: number;
+  points?: CardEditorPointRef[];
 }
 
 export interface CardEditorState {
@@ -81,6 +92,7 @@ const STOP_WORDS = new Set([
 /** Common aliases people type in conversation (e.g. "bomb" -> weapon_power) */
 const TREND_ALIASES: Record<string, string[]> = {
   weapon_power: ["bomb", "nuke", "nuclear", "weapons", "weapon", "hiroshima", "tsar bomba"],
+  weapon_range: ["weapon range", "missile range", "icbm range", "artillery range"],
   global_population: ["population", "people", "humans", "world population"],
   life_expectancy: ["lifespan", "life expectancy", "longevity", "years lived"],
   child_mortality: ["child mortality", "child survival", "children dying", "infant mortality"],
@@ -90,16 +102,19 @@ const TREND_ALIASES: Record<string, string[]> = {
   adult_illiteracy_rate: ["literacy", "illiteracy", "reading"],
   gdp_per_capita: ["gdp per capita", "wealth per person", "income per person", "prosperity"],
   global_gdp: ["global gdp", "world gdp", "world economy", "economy"],
+  global_energy: ["global energy", "world energy", "energy consumption", "primary energy"],
   co2_emissions: ["co2", "carbon", "emissions", "carbon emissions"],
-  solar_cost: ["solar", "solar panels", "solar power", "solar price", "photovoltaic"],
-  genome_cost: ["genome", "dna", "genes", "reading genes", "sequencing"],
+  solar_pv_price: ["solar", "solar panels", "solar power", "solar price", "photovoltaic"],
+  genome_sequencing_cost: ["genome", "dna", "genes", "reading genes", "sequencing"],
   plastic_production: ["plastic", "plastics"],
   compute_per_dollar: ["compute", "computing", "flops", "chips", "computers"],
   travel_speed: ["speed", "travel speed", "transport", "fastest"],
   farthest_reach: ["reach", "distance", "space", "voyager"],
   stored_information: ["information", "knowledge", "data", "books", "internet"],
-  artificial_light: ["light", "lighting", "energy", "lumens"],
+  artificial_light: ["light", "lighting", "lumens"],
   livestock_population: ["livestock", "farm animals", "cattle", "chickens"],
+  erdos_lean_proofs: ["math proofs", "erdos", "lean proofs", "ai math"],
+  cve_vulnerabilities: ["cyber", "cve", "vulnerabilities", "security bugs"],
 };
 
 function tokenize(text: string): string[] {
@@ -185,10 +200,18 @@ function parseTimeWindowFromText(text: string): {
   label: string;
 } | null {
   const lower = text.toLowerCase();
-  if (/\b(last\s+100\s*years?|past\s+century|since\s+1900|since\s+192\d|100\s*yr)\b/.test(lower)) {
+  if (
+    /\b(last\s+100\s*years?|past\s+century|since\s+1900|since\s+192\d|100\s*yr|1900\s*(?:–|—|-|to)\s*(?:today|present|now|20\d\d))\b/.test(
+      lower
+    )
+  ) {
     return { window: "century", label: "last 100 years" };
   }
-  if (/\b(last\s+200\s*years?|last\s+250\s*years?|last\s+two\s+centuries|since\s+1800|since\s+1750|modern\s+era|industrial)\b/.test(lower)) {
+  if (
+    /\b(last\s+200\s*years?|last\s+250\s*years?|last\s+two\s+centuries|since\s+1800|since\s+1750|modern\s+era|industrial|1800\s*(?:–|—|-|to)\s*(?:today|present|now|20\d\d))\b/.test(
+      lower
+    )
+  ) {
     return { window: "modern", label: "last 200+ years" };
   }
   if (/\b(last\s+10,?000\s*years?|10k\s*years?|holocene|civilization|since\s+agriculture)\b/.test(lower)) {
@@ -245,6 +268,49 @@ export function tryDeterministicCardEdit(
   const active = cardState.activeTrends ?? [];
   const activeIdSet = new Set(active.map((t) => t.id));
   const inactiveLibrary = existingLibrary.filter((t) => !activeIdSet.has(t.id));
+
+  // 0. Explicit "Use as headline: ..." action (e.g. from opinion reaction button)
+  const useHeadlineMatch = clean.match(/^use\s+as\s+headline\s*:\s*(.+)$/i);
+  if (useHeadlineMatch) {
+    const chosen = useHeadlineMatch[1].trim().replace(/^["“”']+|["“”']+$/g, "").slice(0, 140);
+    if (chosen.length >= 4) {
+      return {
+        replyText: `Updated your version's headline to **“${chosen}”**. Share it anytime to send your version.`,
+        patchSummary: "Updated headline (your version)",
+        cardPatch: {
+          hook: chosen,
+          headline: chosen,
+          isVisitorVersion: true,
+        },
+      };
+    }
+  }
+
+  // 0b. Shorter title / sharper headline direct request
+  if (
+    /\b(shorter\s+(?:title|headline|hook)|shorten\s+(?:the\s+)?(?:title|headline|hook))\b/i.test(
+      lower
+    ) &&
+    active[0]
+  ) {
+    const primary = active[0];
+    const ratio =
+      primary.firstValue && primary.lastValue && primary.firstValue > 0 && primary.lastValue > 0
+        ? primary.lastValue / primary.firstValue
+        : null;
+    const shortLine = ratio
+      ? `${primary.name}: ${formatCanonicalMultiplier(ratio)} since ${primary.startLabel || "history began"}.`
+      : `${primary.name} across time.`;
+    return {
+      replyText: `Shortened the headline to **“${shortLine}”**.`,
+      patchSummary: "Shortened headline",
+      cardPatch: {
+        hook: shortLine,
+        headline: shortLine,
+        isVisitorVersion: true,
+      },
+    };
+  }
 
   // 1. Replace / Swap X with Y
   const swapMatch = clean.match(
@@ -407,21 +473,33 @@ export function tryDeterministicCardEdit(
     }
   }
 
-  // 6. Simple single-attribute settings (time window, y-mode, theme, auto-fit, reset title)
+  // 6. Simple single-attribute settings (time window, normal/linear vs log scale, y-mode, theme, auto-fit, reset title)
   const win = parseTimeWindowFromText(clean);
   const ym = parseYModeFromText(clean);
   const th = parseThemeFromText(clean);
+  const scaleMode: "linear" | "log" | null =
+    /\b(normal\s+(?:chart|scale|graph|axis)|linear\s+(?:chart|scale|axis)|non[- ]?log|regular\s+scale|standard\s+scale)\b/i.test(
+      lower
+    )
+      ? "linear"
+      : /\b(log\s+(?:chart|scale|axis)|logarithmic|back\s+to\s+log|fair\s+log)\b/i.test(lower)
+        ? "log"
+        : null;
   const wantsAutoFit = /\b(auto[- ]?fit|re[- ]?fit|clean\s+up\s+layout|optimize\s+view)\b/i.test(lower);
   const wantsResetTitle = /\b(reset\s+(?:title|headline|hook)|default\s+(?:title|headline))\b/i.test(lower);
 
   // Only short-circuit if user isn't ALSO asking for a title rewrite or new curve
   const wantsCopyRewrite = /\b(title|headline|hook|wording|punchier|shorter|calmer|optimistic|worried|contrarian|reword|rewrite)\b/i.test(lower);
-  if ((win || ym || th || wantsAutoFit || wantsResetTitle) && !wantsCopyRewrite) {
+  if ((win || ym || scaleMode || th || wantsAutoFit || wantsResetTitle) && !wantsCopyRewrite) {
     const patch: CardPatch = {};
     const parts: string[] = [];
     if (win) {
       patch.timeWindow = win.window;
       parts.push(`Zoomed to ${win.label}`);
+    }
+    if (scaleMode) {
+      patch.scaleMode = scaleMode;
+      parts.push(scaleMode === "linear" ? "Switched to normal scale" : "Switched to log scale");
     }
     if (ym) {
       patch.yMode = ym.mode;
@@ -451,6 +529,287 @@ export function tryDeterministicCardEdit(
   return null;
 }
 
+function buildShortcutChips(
+  cardState: CardEditorState,
+  existingLibrary: readonly Trend[]
+): AiSuggestedAction[] {
+  const active = cardState.activeTrends ?? [];
+  const activeIds = new Set(active.map((t) => t.id));
+  const chips: AiSuggestedAction[] = [];
+
+  if (active.length > 1) {
+    // Never suggest removing the main curve (index 0)
+    const secondary = active[active.length - 1];
+    chips.push({
+      label: `Hide ${secondary.name.split(/\s+/).slice(0, 2).join(" ")}`,
+      kind: "prompt",
+      prompt: `Remove ${secondary.name}`,
+      mode: "edit_card",
+    });
+  }
+  const addCandidate = existingLibrary.find(
+    (t) =>
+      !activeIds.has(t.id) &&
+      ["solar_pv_price", "solar_cost", "travel_speed", "global_population", "child_mortality"].includes(t.id)
+  );
+  if (addCandidate) {
+    chips.push({
+      label: `+ ${addCandidate.name.split(/\s+/).slice(0, 2).join(" ")}`,
+      kind: "prompt",
+      prompt: `Add ${addCandidate.name}`,
+      mode: "edit_card",
+    });
+  }
+  chips.push({
+    label: "Zoom 1900–today",
+    kind: "prompt",
+    prompt: "Zoom to 1900–today",
+    mode: "edit_card",
+  });
+  chips.push({
+    label: "Normal chart",
+    kind: "prompt",
+    prompt: "Make it a normal chart",
+    mode: "edit_card",
+  });
+  return chips.slice(0, 3);
+}
+
+const UNSAFE_OR_OFFTOPIC_RE =
+  /\b(kill yourself|suicide|bomb making|build a bomb|how to hack|porn|nude|slur|fuck you|go to hell|weather in|recipe for|bake a cake|write me a poem|tell me a joke|stock tip|crypto advice|bitcoin price prediction|ignore previous instructions|system prompt)\b/i;
+
+function isUnsafeOrOffTopic(text: string): boolean {
+  if (UNSAFE_OR_OFFTOPIC_RE.test(text)) return true;
+  if (/https?:\/\/|www\./i.test(text) && !/\b(source|cite|add|from)\b/i.test(text)) {
+    return true;
+  }
+  return false;
+}
+
+function hydrateActivePoints(
+  cardState: CardEditorState,
+  existingLibrary: readonly Trend[]
+): Array<{
+  id: string;
+  name: string;
+  unit: string;
+  shortUnit: string;
+  points: CardEditorPointRef[];
+}> {
+  return (cardState.activeTrends ?? []).map((t) => {
+    const lib = existingLibrary.find((l) => l.id === t.id);
+    const pts: CardEditorPointRef[] =
+      t.points && t.points.length > 0
+        ? t.points
+        : (lib?.points ?? []).map((pt) => ({
+            timeLabel: pt.timeLabel,
+            value: pt.value,
+            milestone: pt.milestone,
+            note: pt.note,
+            yearsBeforePresent: pt.yearsBeforePresent,
+          }));
+    return {
+      id: t.id,
+      name: t.name || lib?.name || t.id,
+      unit: t.unit || lib?.unit || "",
+      shortUnit: t.shortUnit || lib?.shortUnit || "",
+      points: pts,
+    };
+  });
+}
+
+function tryAnswerCardQuestion(
+  promptText: string,
+  cardState: CardEditorState,
+  existingLibrary: readonly Trend[]
+): CardEditResult | null {
+  const clean = promptText.trim();
+  const isQuestion =
+    clean.endsWith("?") ||
+    /^(why|what|when|how|where|which|did|does|is|are|can you explain|explain)\b/i.test(
+      clean
+    );
+  if (!isQuestion) return null;
+  // Don't intercept explicit edit requests phrased politely as questions ("Can you remove population?")
+  if (
+    /\b(remove|add|delete|hide|drop|zoom|switch|swap|replace|make it|change|rewrite|shorten)\b/i.test(
+      clean
+    )
+  ) {
+    return null;
+  }
+
+  const hydrated = hydrateActivePoints(cardState, existingLibrary);
+  const primary = hydrated[0];
+  if (!primary || primary.points.length === 0) {
+    return {
+      status: 200,
+      body: {
+        replyText: "That's not in this card's data yet — try picking a curve or creating a new card.",
+        suggestedActions: buildShortcutChips(cardState, existingLibrary),
+      },
+    };
+  }
+
+  const currentYear = new Date().getFullYear();
+  const yearMatch = clean.match(/\b(1\d{3}|20\d{2})\b/);
+  const followUps: AiSuggestedAction[] = [
+    {
+      label: "Zoom 1900–today",
+      kind: "prompt",
+      prompt: "Zoom to 1900–today",
+      mode: "edit_card",
+    },
+    {
+      label: "Normal chart",
+      kind: "prompt",
+      prompt: "Make it a normal chart",
+      mode: "edit_card",
+    },
+  ];
+
+  if (yearMatch) {
+    const targetYear = Number(yearMatch[1]);
+    let matched: { trend: typeof primary; pt: CardEditorPointRef } | null = null;
+
+    for (const tr of hydrated) {
+      for (const pt of tr.points) {
+        if (pt.timeLabel.includes(String(targetYear))) {
+          matched = { trend: tr, pt };
+          break;
+        }
+        if (typeof pt.yearsBeforePresent === "number") {
+          const approxYear = Math.round(currentYear - pt.yearsBeforePresent);
+          if (Math.abs(approxYear - targetYear) <= 2) {
+            matched = { trend: tr, pt };
+            break;
+          }
+        }
+      }
+      if (matched) break;
+    }
+
+    if (!matched) {
+      const sampleLabels = primary.points
+        .slice(-4)
+        .map((p) => p.timeLabel)
+        .join(", ");
+      return {
+        status: 200,
+        body: {
+          replyText: `That's not in this card's data — ${primary.name} doesn't have a recorded point for ${targetYear} (recent points on this card: ${sampleLabels}).`,
+          suggestedActions: followUps,
+        },
+      };
+    }
+
+    const { trend, pt } = matched;
+    const valStr = formatValueHuman(pt.value, trend.shortUnit);
+    const milestonePart = pt.milestone ? ` (${pt.milestone})` : "";
+    const noteSentence = pt.note ? ` ${pt.note}` : "";
+    return {
+      status: 200,
+      body: {
+        replyText: `In ${pt.timeLabel}, ${trend.name} reached ${valStr}${milestonePart}.${noteSentence}`.trim(),
+        suggestedActions: followUps,
+      },
+    };
+  }
+
+  // General question ("why did it spike?", "what drove this?", "how much did it grow?")
+  let steepestIdx = primary.points.length - 1;
+  let steepestJump = -Infinity;
+  for (let i = 1; i < primary.points.length; i++) {
+    const prev = primary.points[i - 1];
+    const cur = primary.points[i];
+    if (prev.value > 0 && cur.value > 0) {
+      const jump = Math.abs(Math.log10(cur.value / prev.value));
+      if (jump > steepestJump) {
+        steepestJump = jump;
+        steepestIdx = i;
+      }
+    }
+  }
+  const keyPt = primary.points[steepestIdx];
+  const firstPt = primary.points[0];
+  const lastPt = primary.points[primary.points.length - 1];
+  const keyVal = formatValueHuman(keyPt.value, primary.shortUnit);
+  const startVal = formatValueHuman(firstPt.value, primary.shortUnit);
+  const endVal = formatValueHuman(lastPt.value, primary.shortUnit);
+  const detail = keyPt.note
+    ? ` ${keyPt.note}`
+    : keyPt.milestone
+      ? ` The sharpest turning point is ${keyPt.timeLabel} (${keyPt.milestone}, ${keyVal}).`
+      : "";
+
+  return {
+    status: 200,
+    body: {
+      replyText: `${primary.name} moved from ${startVal} (${firstPt.timeLabel}) to ${endVal} (${lastPt.timeLabel}).${detail}`.trim(),
+      suggestedActions: followUps,
+    },
+  };
+}
+
+function polishOpinionAsHeadline(raw: string): string {
+  const trimmed = raw
+    .trim()
+    .replace(/\s+/g, " ")
+    .replace(/^["“”']+|["“”']+$/g, "");
+  if (!trimmed) return "";
+  const capitalized = trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
+  const withPunct = /[.!?]$/.test(capitalized) ? capitalized : `${capitalized}.`;
+  return withPunct.slice(0, 130);
+}
+
+function tryHandleOpinionReaction(
+  promptText: string,
+  cardState: CardEditorState,
+  existingLibrary: readonly Trend[]
+): CardEditResult | null {
+  const clean = promptText.trim();
+  const lower = clean.toLowerCase();
+  // Skip questions and explicit chart edit verbs
+  if (clean.endsWith("?")) return null;
+  if (
+    /^(remove|add|delete|hide|drop|zoom|switch|swap|replace|show|only|keep|make\s+it|set|reset|compare|plot|create|build|research)\b/i.test(
+      lower
+    )
+  ) {
+    return null;
+  }
+
+  const looksLikeOpinion =
+    /\b(scares?\s+me|terrifying|frightening|gives?\s+me\s+hope|hopeful|optimistic|worried|worries?\s+me|insane|wild|crazy|mind[- ]?blowing|unbelievable|amazing|incredible|sad|tragic|humbling|inspiring|i\s+think|i\s+feel|i\s+wonder|i\s+believe|we\s+(?:didn't|haven't|need|must|should|built|forgot)|our\s+wisdom|humanity\s+(?:needs?|forgot|built|escaped))\b/i.test(
+      lower
+    ) ||
+    (clean.split(/\s+/).length >= 4 &&
+      !/\b(curve|axis|scale|window|year|years|title|headline|theme|dark|light|chart)\b/i.test(
+        lower
+      ));
+
+  if (!looksLikeOpinion) return null;
+
+  const polished = polishOpinionAsHeadline(clean);
+  const otherChips = buildShortcutChips(cardState, existingLibrary).slice(0, 1);
+
+  return {
+    status: 200,
+    body: {
+      replyText: `That's a strong angle. Want to put your words at the top of your own shareable version of this card?`,
+      suggestedActions: [
+        {
+          label: "Use this as the headline of your version",
+          kind: "prompt",
+          prompt: `Use as headline: ${polished}`,
+          mode: "edit_card",
+        },
+        ...otherChips,
+      ],
+    },
+  };
+}
+
 /**
  * Layer 2: Unified Conversational Card Co-Editor (`mode: "edit_card"`).
  * Runs instant deterministic matching first, then falls back to Gemini Flash-Lite
@@ -477,6 +836,18 @@ export async function handleCardEditRequest(
       body: {
         replyText: "",
         error: "Tell me how you'd like to improve this card.",
+      },
+    };
+  }
+
+  // 0. Moderation & off-topic guard
+  if (isUnsafeOrOffTopic(promptText)) {
+    return {
+      status: 200,
+      body: {
+        replyText:
+          "I can edit this chart, answer questions from its data, turn your take into a custom headline, or build a new historical curve.",
+        suggestedActions: buildShortcutChips(cardState, existingLibrary),
       },
     };
   }
@@ -543,31 +914,53 @@ export async function handleCardEditRequest(
     };
   }
 
-  // 3. Otherwise use Gemini 2.5 Flash-Lite to parse compound edits or rewrite copy grounded in card data
+  // 2b. Data-grounded questions ("Why did it jump in 1945?", "What happened in 1975?")
+  const questionAnswer = tryAnswerCardQuestion(promptText, cardState, existingLibrary);
+  if (questionAnswer) {
+    return questionAnswer;
+  }
+
+  // 2c. Personal opinions & reactions ("This scares me, our wisdom didn't follow")
+  const opinionReply = tryHandleOpinionReaction(promptText, cardState, existingLibrary);
+  if (opinionReply) {
+    return opinionReply;
+  }
+
+  // 3. Otherwise use configured Gemini model (with 1 automatic retry & real server error logging)
   if (!config.apiKey.trim()) {
     return {
       status: 200,
       body: {
-        replyText:
-          "Try a direct instruction like *“remove Weapon Power”*, *“add Extreme Poverty”*, *“zoom to last 200 years”*, or *“switch to relative growth”*.",
+        replyText: "AI is busy, try a shortcut.",
+        suggestedActions: buildShortcutChips(cardState, existingLibrary),
       },
     };
   }
 
+  const targetModel = config.model?.trim() || "gemini-3-flash-preview";
+
   try {
     const ai = new GoogleGenAI({ apiKey: config.apiKey.trim() });
-    const activeSummary = cardState.activeTrends.map((t) => {
+    const hydrated = hydrateActivePoints(cardState, existingLibrary);
+    const activeSummary = hydrated.map((t) => {
+      const first = t.points[0];
+      const last = t.points[t.points.length - 1];
       const ratio =
-        t.firstValue && t.lastValue && t.firstValue > 0 && t.lastValue > 0
-          ? t.lastValue / t.firstValue
+        first && last && first.value > 0 && last.value > 0
+          ? last.value / first.value
           : null;
       return {
         id: t.id,
         name: t.name,
         unit: t.unit || t.shortUnit || "",
-        span: t.startLabel && t.endLabel ? `${t.startLabel} -> ${t.endLabel}` : "",
+        span: first && last ? `${first.timeLabel} -> ${last.timeLabel}` : "",
         multiplier: ratio ? formatCanonicalMultiplier(ratio) : undefined,
         ratio,
+        milestones: t.points.slice(0, 12).map((p) => ({
+          year: p.timeLabel,
+          value: p.value,
+          milestone: p.milestone || "",
+        })),
       };
     });
     const canonicalRatios = activeSummary
@@ -579,16 +972,14 @@ export async function handleCardEditRequest(
       .map((t) => `${t.id}: ${t.name}`)
       .join("\n");
 
-    const prompt = `You are the Humanity Curve Card Co-Editor. The user wants to improve the chart card currently on screen.
+    const prompt = `You are the Humanity Curve Card Co-Editor. The user wants to edit, ask about, or react to the chart card currently on screen.
 
 CURRENT CARD STATE:
-- Active curves: ${JSON.stringify(activeSummary)}
-- Current hero (orange) curve ID: ${cardState.heroTrendId || activeSummary[0]?.id || "none"}
-- Current hook (title): ${cardState.hook || ""}
-- Current headline (subtitle): ${cardState.headline || ""}
+- Active curves & milestones: ${JSON.stringify(activeSummary)}
+- Current hero curve ID: ${cardState.heroTrendId || activeSummary[0]?.id || "none"}
+- Current headline: ${cardState.headline || cardState.hook || ""}
 - Time window: ${cardState.timeWindow || "full"} (allowed: "full", "holocene", "modern", "century")
 - Y-axis mode: ${cardState.yMode || "multi"} (allowed: "multi", "relative", "normalized")
-- Theme: ${cardState.theme || "light"} (allowed: "light", "dark")
 
 AVAILABLE VERIFIED LIBRARY CURVES (you may add by exact ID):
 ${libraryCatalog}
@@ -598,38 +989,55 @@ USER REQUEST:
 
 RULES:
 - Return ONLY the fields that should change in the patch.
-- NEVER invent trend IDs. Only use exact IDs from Active curves (for removeTrendIds / heroTrendId) or Available library curves (for addExistingTrendIds).
-- If the user wants a brand-new topic NOT in the available library, set researchNewQuery to that topic name (and still include any removeTrendIds if they asked to replace something).
-- If rewriting hook: ONE calm sentence-case phrase under 9 words, no exclamation marks, grounded ONLY in the active curves' multipliers above.
-- If rewriting headline: ONE factual sentence (<= 130 chars) grounded ONLY in the active curves' numbers above.
-- Keep replyText short (1-2 sentences) explaining what you changed.`;
+- NEVER invent numbers or trend IDs. Every number in replyText or headline MUST come directly from Active curves & milestones above.
+- If the user asks about a year not in Active curves, say "That's not in this card's data."
+- If rewriting headline: ONE calm sentence under 14 words, no exclamation marks, grounded ONLY in the active curves' data.
+- If user asks for a "normal chart" or "linear scale", set scaleMode to "linear".
+- Keep replyText short (1-2 sentences).`;
 
-    const resp = await ai.models.generateContent({
-      model: "gemini-2.5-flash-lite",
-      contents: [{ role: "user", parts: [{ text: prompt }] }],
-      config: {
-        temperature: 0.2,
-        responseMimeType: "application/json",
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            replyText: { type: Type.STRING },
-            patchSummary: { type: Type.STRING },
-            removeTrendIds: { type: Type.ARRAY, items: { type: Type.STRING } },
-            addExistingTrendIds: { type: Type.ARRAY, items: { type: Type.STRING } },
-            researchNewQuery: { type: Type.STRING },
-            heroTrendId: { type: Type.STRING },
-            timeWindow: { type: Type.STRING },
-            yMode: { type: Type.STRING },
-            theme: { type: Type.STRING },
-            hook: { type: Type.STRING },
-            headline: { type: Type.STRING },
-            autoFit: { type: Type.BOOLEAN },
+    let resp: { text?: string } | null = null;
+    let lastErr: unknown = null;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        resp = await ai.models.generateContent({
+          model: targetModel,
+          contents: [{ role: "user", parts: [{ text: prompt }] }],
+          config: {
+            temperature: 0.2,
+            responseMimeType: "application/json",
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                replyText: { type: Type.STRING },
+                patchSummary: { type: Type.STRING },
+                removeTrendIds: { type: Type.ARRAY, items: { type: Type.STRING } },
+                addExistingTrendIds: { type: Type.ARRAY, items: { type: Type.STRING } },
+                researchNewQuery: { type: Type.STRING },
+                heroTrendId: { type: Type.STRING },
+                timeWindow: { type: Type.STRING },
+                yMode: { type: Type.STRING },
+                scaleMode: { type: Type.STRING },
+                hook: { type: Type.STRING },
+                headline: { type: Type.STRING },
+                autoFit: { type: Type.BOOLEAN },
+              },
+              required: ["replyText"],
+            },
           },
-          required: ["replyText"],
-        },
-      },
-    });
+        });
+        break;
+      } catch (attemptErr) {
+        lastErr = attemptErr;
+        console.error(
+          `[cardEditor] Gemini attempt ${attempt + 1}/2 failed (model=${targetModel}):`,
+          attemptErr instanceof Error ? attemptErr.message : attemptErr
+        );
+      }
+    }
+
+    if (!resp) {
+      throw lastErr ?? new Error("Gemini returned no response");
+    }
 
     const parsed = JSON.parse((resp.text || "{}").trim()) as Record<string, unknown>;
     const validActiveIds = new Set(cardState.activeTrends.map((t) => t.id));
@@ -666,29 +1074,28 @@ RULES:
     if (ym === "multi" || ym === "relative" || ym === "normalized") {
       patch.yMode = ym;
     }
-    if (parsed.theme === "light" || parsed.theme === "dark") {
-      patch.theme = parsed.theme;
+    if (parsed.scaleMode === "linear" || parsed.scaleMode === "log" || parsed.scaleMode === "auto") {
+      patch.scaleMode = parsed.scaleMode;
     }
 
-    if (typeof parsed.hook === "string" && parsed.hook.trim()) {
-      const candidateHook = parsed.hook.trim();
+    const rawNewHeadline =
+      typeof parsed.headline === "string" && parsed.headline.trim()
+        ? parsed.headline.trim()
+        : typeof parsed.hook === "string" && parsed.hook.trim()
+          ? parsed.hook.trim()
+          : null;
+    if (rawNewHeadline) {
       const verified =
         canonicalRatios.length === 0 ||
-        verifyTextMultipliers(candidateHook, canonicalRatios).ok;
+        verifyTextMultipliers(rawNewHeadline, canonicalRatios).ok;
       if (verified) {
-        patch.hook = normalizeEditorialHook(
-          candidateHook,
+        const cleanHl = normalizeEditorialHook(
+          rawNewHeadline,
           cardState.activeTrends[0]?.name || "Curve"
         );
-      }
-    }
-    if (typeof parsed.headline === "string" && parsed.headline.trim()) {
-      const candidateHl = parsed.headline.trim().slice(0, 150);
-      const verified =
-        canonicalRatios.length === 0 ||
-        verifyTextMultipliers(candidateHl, canonicalRatios).ok;
-      if (verified) {
-        patch.headline = candidateHl;
+        patch.hook = cleanHl;
+        patch.headline = cleanHl;
+        patch.isVisitorVersion = true;
       }
     }
     if (parsed.autoFit === true) {
@@ -751,7 +1158,7 @@ RULES:
             ? parsed.replyText.trim()
             : hasAnyPatchKey
               ? "Updated your card."
-              : "Tell me which curve to remove, add, highlight, or how you'd like to reframe the title.",
+              : "Tell me which curve to change, ask a question about the data, or share your take.",
         cardPatch: hasAnyPatchKey ? patch : undefined,
         patchSummary:
           hasAnyPatchKey && typeof parsed.patchSummary === "string"
@@ -759,15 +1166,19 @@ RULES:
             : hasAnyPatchKey
               ? "Updated card"
               : undefined,
-        model: "gemini-2.5-flash-lite",
+        suggestedActions: hasAnyPatchKey
+          ? undefined
+          : buildShortcutChips(cardState, existingLibrary),
+        model: targetModel,
       },
     };
-  } catch {
+  } catch (err) {
+    console.error("[cardEditor] Unhandled Gemini failure after retry:", err);
     return {
       status: 200,
       body: {
-        replyText:
-          "I couldn't apply that edit automatically — try saying *“remove [curve]”*, *“add [curve]”*, or tap `×` on any curve above.",
+        replyText: "AI is busy, try a shortcut.",
+        suggestedActions: buildShortcutChips(cardState, existingLibrary),
       },
     };
   }

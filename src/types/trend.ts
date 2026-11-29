@@ -47,6 +47,8 @@ export interface Story {
   showMilestoneStems?: boolean;
   /** Subtle translucent area gradient beneath the primary curve */
   showAreaFill?: boolean;
+  /** Optional scale override set via AI ("make it a normal chart" -> "linear", "log scale" -> "log") */
+  scaleMode?: "auto" | "linear" | "log";
   theme: StoryTheme;
   showCredit: boolean;
   source?: "human" | "ai" | "template";
@@ -157,10 +159,13 @@ export interface CardPatch {
   heroTrendId?: string;
   timeWindow?: TimeWindowId;
   yMode?: AxisMode;
+  scaleMode?: "auto" | "linear" | "log";
   theme?: StoryTheme;
   hook?: string | null;
   headline?: string | null;
   autoFit?: boolean;
+  /** True when the user edited the card or applied their own opinion headline (never credits Gaspard) */
+  isVisitorVersion?: boolean;
 }
 
 export interface AiSuggestedAction {
