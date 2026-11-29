@@ -35,6 +35,12 @@ import {
   getEditorialPalette,
 } from "../utils/designTokens";
 import {
+  CARD_ANIMATION_MS,
+  computeCardTimelineFrame,
+  formatAnimatedEndValue,
+  isXPositionRevealed,
+} from "../utils/cardTimeline";
+import {
   buildTrendsCsv,
   buildTrendsJson,
   exportChartAsPng,
@@ -69,7 +75,6 @@ import {
   renderStoryCardBlob,
   SHARE_FORMAT_SPECS,
 } from "../utils/storyCardRenderer";
-import { AnimatedHookText } from "./AnimatedHookText";
 import { CardChat } from "./CardChat";
 import { SourcesSheet } from "./SourcesSheet";
 import {
@@ -147,6 +152,8 @@ interface LogChartSVGProps {
   curveOfTheWeek?: StoryPreset | null;
   continueStory?: StoryPreset | null;
   onDismissContinue?: () => void;
+  /** Phase 17 Part D: Optional deterministic timestamp override (ms) for testing SVG<->Canvas parity */
+  overrideTimelineMs?: number | null;
 }
 
 const Y_MODES: ReadonlyArray<{ id: AxisMode; label: string; title: string }> = [
@@ -214,6 +221,7 @@ export function LogChartSVG({
   curveOfTheWeek = null,
   continueStory = null,
   onDismissContinue,
+  overrideTimelineMs = null,
 }: LogChartSVGProps) {
   const wrapperRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
@@ -270,15 +278,6 @@ export function LogChartSVG({
   const [statusToast, setStatusToast] = useState<string | null>(null);
   const [editingHeader, setEditingHeader] = useState(false);
 
-  useEffect(() => {
-    if (externalShareTrigger === 0 || activeTrends.length === 0) return;
-    if (typeof window !== "undefined" && window.innerWidth < 768) {
-      setMobileShareOpen(true);
-    } else {
-      setShareOpen(true);
-    }
-  }, [externalShareTrigger, activeTrends.length]);
-
   // Before/After Normal (linear, morphT=0) <-> Humanity Curve (log, morphT=1)
   const [, setViewScale] = useState<"log" | "linear">("log");
   const [morphT, setMorphT] = useState<number>(1);
@@ -309,6 +308,16 @@ export function LogChartSVG({
     },
     [currentStory.id]
   );
+
+  useEffect(() => {
+    if (externalShareTrigger === 0 || activeTrends.length === 0) return;
+    markFirstInteraction("header_share");
+    if (typeof window !== "undefined" && window.innerWidth < 768) {
+      setMobileShareOpen(true);
+    } else {
+      setShareOpen(true);
+    }
+  }, [externalShareTrigger, activeTrends.length, markFirstInteraction]);
 
   // WP2: Stop carousel auto-advance when the visitor scrolls well past the chart or types in an input
   useEffect(() => {
@@ -547,31 +556,13 @@ export function LogChartSVG({
       const targetStory = carouselPresets[clamped];
       if (!targetStory) return;
       onSelectStory(targetStory);
-
-      // Replay a crisp short normal-to-log reveal on carousel advance (respecting reduced motion)
-      const prefersReduced =
-        typeof window !== "undefined" &&
-        window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
-      if (!prefersReduced) {
-        cancelMorphAnimations();
-        setViewScale("linear");
-        setMorphT(0);
-        morphTRef.current = 0;
-        setIntroPhase("linear_hold");
-        introTimerRef.current = window.setTimeout(() => {
-          setIntroPhase("morphing");
-          setViewScale("log");
-          animateMorphTo(1, 1500, () => {
-            setIntroPhase("idle");
-          });
-        }, 1100);
-      }
+      // Phase 17 Part D: New card immediately starts the unified 6s cardTimeline animation from 0ms
+      setTapPaused(false);
     },
     [
-      animateMorphTo,
-      cancelMorphAnimations,
+      carouselPresets,
+      carouselFeaturedSlides,
       carouselSlides,
-      markFirstInteraction,
       onSelectStory,
     ]
   );
@@ -633,8 +624,9 @@ export function LogChartSVG({
     markIntroSeen,
   ]);
 
-  // First-visit punchy 3.5-4s in-canvas auto-reveal on '/' (skipped on repeat visits, embeds & shared links)
+  // Legacy first-visit linear-to-log reveal (hidden behind FEATURES.moreSheet; Phase 17 Part D uses unified cardTimeline)
   useEffect(() => {
+    if (!FEATURES.moreSheet) return;
     if (typeof window === "undefined" || isEmbed) return;
     if (window.location.search.length > 0) return;
     if (window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) return;
@@ -772,23 +764,18 @@ export function LogChartSVG({
 
   // Phase B: Live in-app Replay ("Draw + Scale Shock") animation state
   const [replayNonce, setReplayNonce] = useState(0);
-  const [replayDrawProgress, setReplayDrawProgress] = useState<number | null>(null);
-  const [replayYMax, setReplayYMax] = useState<number | null>(null);
-  const [replayYearLabel, setReplayYearLabel] = useState<string | null>(null);
+  const [replayYMax] = useState<number | null>(null);
   const replayRafRef = useRef<number | null>(null);
 
   const [tapPaused, setTapPaused] = useState(false);
 
-  // Cancel active replay & reset tap-pause when switching stories
+  // Reset tap-pause when switching stories
   useEffect(() => {
     setTapPaused(false);
     if (replayRafRef.current !== null) {
       cancelAnimationFrame(replayRafRef.current);
       replayRafRef.current = null;
     }
-    setReplayDrawProgress(null);
-    setReplayYMax(null);
-    setReplayYearLabel(null);
   }, [currentStory.id]);
 
   const showMilestoneStems = Boolean(currentStory.showMilestoneStems);
@@ -1097,7 +1084,6 @@ export function LogChartSVG({
 
   const logChromeOpacity = Math.max(0, Math.min(1, (morphT - 0.5) / 0.5));
   const linearChromeOpacity = Math.max(0, Math.min(1, (0.45 - morphT) / 0.45));
-  const isAnimatingMorph = morphT > 0.001 && morphT < 0.999;
   const palette = getEditorialPalette(currentStory.theme);
   const keyMomentTick = useMemo(
     () => getStoryKeyYear(activeTrends[0], maxYbp, activeTrends.slice(1)),
@@ -1160,69 +1146,134 @@ export function LogChartSVG({
     inlineEndpointLayout,
   ]);
 
-  const handleReplayCurve = useCallback(() => {
-    const primary = activeTrends[0];
-    if (!primary || primary.points.length < 2) return;
-    markFirstInteraction("replay_animation");
-    if (replayRafRef.current !== null) {
-      cancelAnimationFrame(replayRafRef.current);
-      replayRafRef.current = null;
+  // Phase 17 Part D: Unified 6.0s card animation clock (shared with MP4/GIF via cardTimeline.ts)
+  const [prefersReducedMotion, setPrefersReducedMotion] = useState<boolean>(
+    () =>
+      typeof window !== "undefined" &&
+      Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches)
+  );
+  const [timelineElapsedMs, setTimelineElapsedMs] = useState<number>(() =>
+    typeof window !== "undefined" &&
+    Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches)
+      ? CARD_ANIMATION_MS
+      : 0
+  );
+  const timelineElapsedRef = useRef<number>(timelineElapsedMs);
+  const timelineAutoAdvancedRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !window.matchMedia) return;
+    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const onChange = () => setPrefersReducedMotion(mq.matches);
+    mq.addEventListener?.("change", onChange);
+    return () => mq.removeEventListener?.("change", onChange);
+  }, []);
+
+  // Reset timeline to 0ms on card change or explicit replay
+  useEffect(() => {
+    timelineAutoAdvancedRef.current = false;
+    const initialMs = prefersReducedMotion ? CARD_ANIMATION_MS : 0;
+    timelineElapsedRef.current = initialMs;
+    setTimelineElapsedMs(initialMs);
+  }, [currentStory.id, replayNonce, prefersReducedMotion]);
+
+  const timelinePaused =
+    tapPaused ||
+    shareOpen ||
+    mobileShareOpen ||
+    adjustOpen ||
+    playMenuOpen ||
+    moreMenuOpen ||
+    sourcesOpen ||
+    chatOpen ||
+    lifetimeOpen ||
+    guessOpen ||
+    editingHeader ||
+    (typeof document !== "undefined" && document.hidden);
+
+  useEffect(() => {
+    if (
+      overrideTimelineMs !== null ||
+      prefersReducedMotion ||
+      timelinePaused ||
+      activeTrends.length === 0
+    ) {
+      return;
+    }
+    if (timelineElapsedRef.current >= CARD_ANIMATION_MS) {
+      return;
     }
 
-    const pts = primary.points;
-    const allVals = pts.map((pt) => pt.value).filter((v) => v > 0);
-    const fullMax = Math.max(...allVals);
-    const earlyIdx = Math.max(1, Math.floor(pts.length * 0.55));
-    const earlyMax = Math.max(...pts.slice(0, earlyIdx + 1).map((pt) => pt.value));
-    const canScaleShock =
-      yMode === "multi" && activeTrends.length === 1 && fullMax > earlyMax * 1.45;
-    const isLogY = scaleProfile.yAxisKind === "log";
-
-    const DURATION_MS = 3200;
-    const startTs = performance.now();
-    setReplayNonce((n) => n + 1);
+    let rafId = 0;
+    let lastNow: number | null = null;
 
     const tick = (now: number) => {
-      const t = Math.min(1, (now - startTs) / DURATION_MS);
-      const drawT = easeInOutCubic(Math.min(1, t / 0.88));
-      setReplayDrawProgress(drawT);
+      if (lastNow === null) lastNow = now;
+      const dt = Math.min(100, Math.max(0, now - lastNow));
+      lastNow = now;
+      const next = Math.min(CARD_ANIMATION_MS, timelineElapsedRef.current + dt);
+      timelineElapsedRef.current = next;
+      setTimelineElapsedMs(next);
 
-      // Update live ticking timeLabel as the head sweeps through points
-      const ptIdx = Math.min(pts.length - 1, Math.floor(drawT * (pts.length - 1)));
-      setReplayYearLabel(pts[ptIdx]?.timeLabel ?? null);
-
-      // Scale Shock Y-axis zoom-out during the second half of the draw
-      if (canScaleShock) {
-        const shockT = easeInOutCubic(Math.max(0, Math.min(1, (t - 0.42) / 0.44)));
-        const startCeiling = earlyMax * 1.25;
-        const endCeiling = fullMax * 1.08;
-        const curMax = isLogY
-          ? Math.pow(
-              10,
-              lerp(
-                Math.log10(Math.max(1e-9, startCeiling)),
-                Math.log10(Math.max(1e-9, endCeiling)),
-                shockT
-              )
-            )
-          : lerp(startCeiling, endCeiling, shockT);
-        setReplayYMax(t >= 0.96 ? null : curMax);
-      } else {
-        setReplayYMax(null);
+      if (next >= CARD_ANIMATION_MS) {
+        if (
+          !carouselStopped &&
+          !isEmbed &&
+          !isClassroom &&
+          carouselSlides.length > 1 &&
+          !timelineAutoAdvancedRef.current
+        ) {
+          timelineAutoAdvancedRef.current = true;
+          handleSelectCarouselIndex(
+            (carouselIndex + 1) % carouselSlides.length,
+            "auto"
+          );
+        }
+        return;
       }
-
-      if (t < 1) {
-        replayRafRef.current = requestAnimationFrame(tick);
-      } else {
-        replayRafRef.current = null;
-        setReplayDrawProgress(null);
-        setReplayYMax(null);
-        setReplayYearLabel(null);
-      }
+      rafId = requestAnimationFrame(tick);
     };
 
-    replayRafRef.current = requestAnimationFrame(tick);
-  }, [activeTrends, yMode, scaleProfile.yAxisKind, markFirstInteraction]);
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [
+    overrideTimelineMs,
+    prefersReducedMotion,
+    timelinePaused,
+    activeTrends.length,
+    carouselStopped,
+    isEmbed,
+    isClassroom,
+    carouselSlides.length,
+    carouselIndex,
+    handleSelectCarouselIndex,
+    currentStory.id,
+    replayNonce,
+  ]);
+
+  const effectiveTimelineMs =
+    overrideTimelineMs !== null ? overrideTimelineMs : timelineElapsedMs;
+
+  const timelineFrame = useMemo(
+    () =>
+      computeCardTimelineFrame({
+        story: currentStory,
+        activeTrends,
+        elapsedMs: effectiveTimelineMs,
+        reducedMotion: prefersReducedMotion && overrideTimelineMs === null,
+      }),
+    [currentStory, activeTrends, effectiveTimelineMs, prefersReducedMotion, overrideTimelineMs]
+  );
+
+  const handleReplayCurve = useCallback(() => {
+    if (activeTrends.length === 0) return;
+    markFirstInteraction("replay_animation");
+    setTapPaused(false);
+    timelineAutoAdvancedRef.current = false;
+    timelineElapsedRef.current = 0;
+    setTimelineElapsedMs(0);
+    setReplayNonce((n) => n + 1);
+  }, [activeTrends.length, markFirstInteraction]);
 
   useEffect(() => {
     return () => {
@@ -1411,6 +1462,7 @@ export function LogChartSVG({
                 slides={carouselSlides}
                 activeIndex={carouselIndex}
                 stoppedPermanently={carouselStopped}
+                externalProgress={timelineFrame.progressFraction}
                 externalPaused={
                   tapPaused ||
                   carouselHoverPaused ||
@@ -1606,19 +1658,42 @@ export function LogChartSVG({
             </div>
             )}
 
+          {timelineFrame.completed && overrideTimelineMs === null && !isEmbed && !isClassroom && (
+            <button
+              type="button"
+              onClick={handleReplayCurve}
+              aria-label="Replay card animation"
+              title="Replay animation"
+              className="ui-btn absolute top-1 right-1 z-20 w-7 h-7 rounded-full bg-[var(--hc-surface)]/90 border border-[var(--hc-rule)] text-[var(--hc-text-secondary)] hover:text-[var(--hc-accent)] hover:border-[var(--hc-accent)] flex items-center justify-center text-xs cursor-pointer"
+            >
+              ↻
+            </button>
+          )}
           <svg
             ref={svgRef}
             viewBox={`0 0 ${layout.width} ${layout.height}`}
             className="chart-svg w-full h-auto block overflow-visible"
           >
             <defs>
-              <clipPath id="plot-clip">
+              <clipPath id="main-plot-clip">
                 <rect
                   x={plotLeft - 10}
                   y={plotTop - 10}
                   width={
-                    replayDrawProgress !== null
-                      ? Math.max(8, replayDrawProgress * plotW + 14)
+                    timelineFrame.mainDrawProgress < 0.999
+                      ? Math.max(4, timelineFrame.mainDrawProgress * plotW + 10)
+                      : plotW + 20
+                  }
+                  height={plotH + 20}
+                />
+              </clipPath>
+              <clipPath id="secondary-plot-clip">
+                <rect
+                  x={plotLeft - 10}
+                  y={plotTop - 10}
+                  width={
+                    timelineFrame.secondaryDrawProgress < 0.999
+                      ? Math.max(4, timelineFrame.secondaryDrawProgress * plotW + 10)
                       : plotW + 20
                   }
                   height={plotH + 20}
@@ -1704,48 +1779,57 @@ export function LogChartSVG({
               </g>
             )}
 
-            {/* Calm Horizontal Hairline Grid (+ subtle logarithmic minor ticks when Y is Log) */}
-            <g className="grid-group">
-              {scales.yAxisKind === "log" &&
-                scales.minorGridYs.map((my, idx) => (
-                  <g key={`minor-${idx}`}>
-                    <line
-                      x1={plotLeft}
-                      y1={my}
-                      x2={plotRight}
-                      y2={my}
-                      stroke={palette.gridRule}
-                      strokeOpacity="0.38"
-                      strokeWidth="0.7"
-                      strokeDasharray="2,3"
-                    />
-                    <line
-                      x1={plotLeft - 3.5}
-                      y1={my}
-                      x2={plotLeft}
-                      y2={my}
-                      stroke={palette.textSecondary}
-                      strokeOpacity="0.35"
-                      strokeWidth="0.9"
-                    />
-                  </g>
+            {/* Calm Horizontal Hairline Grid (fades in 0.4–0.8s with axes, no labels yet) */}
+            {timelineFrame.axesOpacity > 0.01 && (
+              <g
+                className="grid-group"
+                data-timeline-el="axes"
+                opacity={timelineFrame.axesOpacity}
+              >
+                {scales.yAxisKind === "log" &&
+                  scales.minorGridYs.map((my, idx) => (
+                    <g key={`minor-${idx}`}>
+                      <line
+                        x1={plotLeft}
+                        y1={my}
+                        x2={plotRight}
+                        y2={my}
+                        stroke={palette.gridRule}
+                        strokeOpacity="0.38"
+                        strokeWidth="0.7"
+                        strokeDasharray="2,3"
+                      />
+                      <line
+                        x1={plotLeft - 3.5}
+                        y1={my}
+                        x2={plotLeft}
+                        y2={my}
+                        stroke={palette.textSecondary}
+                        strokeOpacity="0.35"
+                        strokeWidth="0.9"
+                      />
+                    </g>
+                  ))}
+                {scales.gridLines.map((tk, idx) => (
+                  <line
+                    key={`grid-${idx}`}
+                    x1={plotLeft}
+                    y1={tk.y}
+                    x2={plotRight}
+                    y2={tk.y}
+                    stroke={palette.gridRule}
+                    strokeWidth="1"
+                  />
                 ))}
-              {scales.gridLines.map((tk, idx) => (
-                <line
-                  key={`grid-${idx}`}
-                  x1={plotLeft}
-                  y1={tk.y}
-                  x2={plotRight}
-                  y2={tk.y}
-                  stroke={palette.gridRule}
-                  strokeWidth="1"
-                />
-              ))}
-            </g>
+              </g>
+            )}
 
-            {/* Calm Left Y-Axis Labels (primary rail only on calm view, matching v1-story.png) */}
-            {yMode === "multi" && (
-              <g className="left-rails" opacity={logChromeOpacity}>
+            {/* Calm Left Y-Axis Labels (hidden during 0.4–0.8s axes-only fade) */}
+            {yMode === "multi" && timelineFrame.axisLabelsOpacity > 0.01 && (
+              <g
+                className="left-rails"
+                opacity={logChromeOpacity * timelineFrame.axisLabelsOpacity}
+              >
                 {scales.leftRails.slice(0, 1).map((rail) => (
                   <g key={rail.trendId} data-rail-id={rail.trendId}>
                     {rail.ticks.map((tk, idx) => (
@@ -1768,8 +1852,11 @@ export function LogChartSVG({
             )}
 
             {/* Single Shared Left Axis (Growth / Shape only) */}
-            {yMode !== "multi" && (
-              <g className="left-axis" opacity={logChromeOpacity}>
+            {yMode !== "multi" && timelineFrame.axisLabelsOpacity > 0.01 && (
+              <g
+                className="left-axis"
+                opacity={logChromeOpacity * timelineFrame.axisLabelsOpacity}
+              >
                 {scales.sharedAxisTicks.map((tk, idx) => (
                   <text
                     key={`sy-${idx}`}
@@ -1847,47 +1934,59 @@ export function LogChartSVG({
               );
             })()}
 
-            {/* Calm Editorial X-Axis (WP10: >=16px clear spacing between every tick label) */}
-            <g className="x-axis" opacity={logChromeOpacity}>
-              <line
-                x1={plotLeft}
-                y1={plotBottom}
-                x2={plotRight}
-                y2={plotBottom}
-                stroke={palette.rule}
-                strokeWidth="1"
-              />
-              {computeCalmXAxisTicks({
-                maxYbp,
-                p,
-                layout,
-                keyMomentTick,
-                isMobile,
-                scaleProfile,
-              }).map((tk) => (
-                <g key={tk.label}>
-                  <line
-                    x1={tk.x}
-                    y1={plotBottom}
-                    x2={tk.x}
-                    y2={plotBottom + 4}
-                    stroke={tk.accent ? palette.accent : palette.rule}
-                    strokeWidth={tk.accent ? "1.4" : "1"}
-                  />
-                  <text
-                    x={tk.x}
-                    y={plotBottom + 18}
-                    textAnchor={tk.anchor}
-                    fill={tk.accent ? palette.accent : palette.textSecondary}
-                    fontSize={isMobile ? "10" : "11"}
-                    fontWeight={tk.accent ? "600" : "400"}
-                    className="font-mono-num"
-                  >
-                    {tk.label}
-                  </text>
-                </g>
-              ))}
-            </g>
+            {/* Calm Editorial X-Axis (baseline fades in 0.4–0.8s; tick labels appear strictly as line reaches x) */}
+            {timelineFrame.axesOpacity > 0.01 && (
+              <g className="x-axis" opacity={logChromeOpacity * timelineFrame.axesOpacity}>
+                <line
+                  x1={plotLeft}
+                  y1={plotBottom}
+                  x2={plotRight}
+                  y2={plotBottom}
+                  stroke={palette.rule}
+                  strokeWidth="1"
+                />
+                {timelineFrame.axisLabelsOpacity > 0.01 &&
+                  computeCalmXAxisTicks({
+                    maxYbp,
+                    p,
+                    layout,
+                    keyMomentTick,
+                    isMobile,
+                    scaleProfile,
+                  }).map((tk) => {
+                    const tickFrac = Math.max(
+                      0,
+                      Math.min(1, (tk.x - plotLeft) / Math.max(1, plotW))
+                    );
+                    if (!isXPositionRevealed(timelineFrame, tickFrac)) {
+                      return null;
+                    }
+                    return (
+                      <g key={tk.label} opacity={timelineFrame.axisLabelsOpacity}>
+                        <line
+                          x1={tk.x}
+                          y1={plotBottom}
+                          x2={tk.x}
+                          y2={plotBottom + 4}
+                          stroke={tk.accent ? palette.accent : palette.rule}
+                          strokeWidth={tk.accent ? "1.4" : "1"}
+                        />
+                        <text
+                          x={tk.x}
+                          y={plotBottom + 18}
+                          textAnchor={tk.anchor}
+                          fill={tk.accent ? palette.accent : palette.textSecondary}
+                          fontSize={isMobile ? "10" : "11"}
+                          fontWeight={tk.accent ? "600" : "400"}
+                          className="font-mono-num"
+                        >
+                          {tk.label}
+                        </text>
+                      </g>
+                    );
+                  })}
+              </g>
+            )}
 
             {/* Linear Scale X-Axis Overlay (visible during Normal Linear mode) */}
             {linearChromeOpacity > 0.01 && (
@@ -1965,9 +2064,15 @@ export function LogChartSVG({
                 maxYbp,
                 scaleProfile
               );
-              const replayHeadX =
-                replayDrawProgress !== null ? plotLeft + replayDrawProgress * plotW : Infinity;
-              if (ix <= plotLeft + 12 || ix >= plotRight - 6 || replayHeadX < ix - 2) {
+              const replayHeadX = timelineFrame.mainCurveVisible
+                ? plotLeft + timelineFrame.mainDrawProgress * plotW
+                : -Infinity;
+              if (
+                ix <= plotLeft + 12 ||
+                ix >= plotRight - 6 ||
+                !timelineFrame.keyMomentReached ||
+                replayHeadX < ix - 2
+              ) {
                 return null;
               }
               const placeLeft = ix > plotLeft + plotW * 0.48;
@@ -2001,14 +2106,20 @@ export function LogChartSVG({
               );
             })()}
 
-            {/* Clipped Calm Editorial Curves (with Phase A Area Fill, Regime Color Shift & Path-Draw Entrance) */}
-            <g clipPath="url(#plot-clip)">
+            {/* Clipped Calm Editorial Curves (Phase 17 Part D: main 0.8–3.2s, secondary 3.4–4.0s) */}
+            <g>
               {seriesPaths.map(({ trend, d, pts }, seriesIdx) => {
+                const isMain = seriesIdx === 0;
+                const isVisible = isMain
+                  ? timelineFrame.mainCurveVisible && timelineFrame.mainDrawProgress > 0
+                  : timelineFrame.secondaryVisible && timelineFrame.secondaryDrawProgress > 0;
+                if (!isVisible) return null;
+
                 const seriesColor = getCalmSeriesColor(seriesIdx, currentStory.theme);
                 const isDimmed =
                   hoveredPoint !== null && hoveredPoint.trendId !== trend.id;
                 const useAreaFill =
-                  seriesIdx === 0 &&
+                  isMain &&
                   (Boolean(currentStory.showAreaFill) ||
                     currentStory.theme === "dark") &&
                   pts.length >= 2;
@@ -2016,60 +2127,51 @@ export function LogChartSVG({
                   ? `${d} L ${pts[pts.length - 1].x.toFixed(2)} ${plotBottom.toFixed(2)} L ${pts[0].x.toFixed(2)} ${plotBottom.toFixed(2)} Z`
                   : "";
                 const useRegimeSplit =
-                  seriesIdx === 0 && Boolean(currentStory.inflection?.shiftRegimeColor);
-                const useCssDraw =
-                  !isAnimatingMorph &&
-                  introPhase === "idle" &&
-                  replayDrawProgress === null;
+                  isMain && Boolean(currentStory.inflection?.shiftRegimeColor);
 
                 return (
                   <g
                     key={`${trend.id}-${currentStory.id}-${replayNonce}`}
                     data-trend-id={trend.id}
+                    data-timeline-el={isMain ? "main_curve" : "secondary_curve"}
+                    clipPath={isMain ? "url(#main-plot-clip)" : "url(#secondary-plot-clip)"}
                     opacity={isDimmed ? 0.35 : 1}
                   >
                     {useAreaFill && (
                       <path
                         d={areaD}
                         fill="url(#primary-area-grad)"
-                        className={useCssDraw ? "curve-area-fade" : undefined}
                       />
                     )}
                     {useRegimeSplit ? (
                       <>
                         <path
                           d={d}
-                          pathLength={useCssDraw ? 1 : undefined}
                           fill="none"
                           stroke={palette.preInflectionCurve}
                           strokeWidth="2.6"
                           strokeLinejoin="round"
                           strokeLinecap="round"
                           clipPath="url(#regime-pre-clip)"
-                          className={useCssDraw ? "curve-path-draw" : undefined}
                         />
                         <path
                           d={d}
-                          pathLength={useCssDraw ? 1 : undefined}
                           fill="none"
                           stroke={seriesColor}
                           strokeWidth="2.7"
                           strokeLinejoin="round"
                           strokeLinecap="round"
                           clipPath="url(#regime-post-clip)"
-                          className={useCssDraw ? "curve-path-draw" : undefined}
                         />
                       </>
                     ) : (
                       <path
                         d={d}
-                        pathLength={useCssDraw ? 1 : undefined}
                         fill="none"
                         stroke={seriesColor}
-                        strokeWidth={seriesIdx === 0 ? "2.6" : "1.7"}
+                        strokeWidth={isMain ? "2.6" : "1.7"}
                         strokeLinejoin="round"
                         strokeLinecap="round"
-                        className={useCssDraw ? "curve-path-draw" : undefined}
                       />
                     )}
                     {pts.map((pt) => {
@@ -2095,7 +2197,7 @@ export function LogChartSVG({
               })}
             </g>
 
-            {/* Phase A: Multi-Milestone Vertical/Angled Leader Stems OR Canonical Single Key-Moment Callout */}
+            {/* Phase A: Multi-Milestone Vertical/Angled Leader Stems OR Canonical Single Key-Moment Callout (strictly causal) */}
             {showMilestoneStems && primaryMilestoneStems.length > 0 && logChromeOpacity > 0.6 ? (
               <g
                 className="milestone-stems"
@@ -2103,24 +2205,17 @@ export function LogChartSVG({
                 opacity={logChromeOpacity}
               >
                 {primaryMilestoneStems.map((st, idx) => {
-                  const replayHeadX =
-                    replayDrawProgress !== null
-                      ? plotLeft + replayDrawProgress * plotW
-                      : Infinity;
-                  if (replayHeadX < st.px - 2) return null;
+                  const stFrac = Math.max(
+                    0,
+                    Math.min(1, (st.px - plotLeft) / Math.max(1, plotW))
+                  );
+                  if (!isXPositionRevealed(timelineFrame, stFrac)) return null;
                   const dotColor =
                     currentStory.inflection?.shiftRegimeColor && !st.isPostInflection
                       ? palette.preInflectionCurve
                       : palette.accent;
                   return (
-                    <g
-                      key={`stem-${currentStory.id}-${idx}`}
-                      className="stem-pop-in"
-                      style={{
-                        animationDelay:
-                          replayDrawProgress !== null ? "0ms" : `${220 + idx * 120}ms`,
-                      }}
-                    >
+                    <g key={`stem-${currentStory.id}-${idx}`}>
                       <line
                         x1={st.px}
                         y1={st.py}
@@ -2156,156 +2251,183 @@ export function LogChartSVG({
                 })}
               </g>
             ) : (
-              primaryKeyAnnotation && logChromeOpacity > 0.6 && (
+              primaryKeyAnnotation &&
+              timelineFrame.keyMomentReached &&
+              logChromeOpacity > 0.6 && (
                 <g
                   className="milestone-callouts"
                   pointerEvents="none"
                   opacity={logChromeOpacity}
                 >
-                  <circle
-                    cx={primaryKeyAnnotation.px}
-                    cy={primaryKeyAnnotation.py}
-                    r={4.2}
-                    fill={palette.accent}
-                  />
-                  <line
-                    x1={primaryKeyAnnotation.lineStartX}
-                    y1={primaryKeyAnnotation.lineStartY}
-                    x2={primaryKeyAnnotation.lineEndX}
-                    y2={primaryKeyAnnotation.lineEndY}
-                    stroke={palette.textSecondary}
-                    strokeWidth="1"
-                  />
-                  <text
-                    x={primaryKeyAnnotation.textX}
-                    y={primaryKeyAnnotation.titleY}
-                    textAnchor={primaryKeyAnnotation.anchor}
-                    fill={palette.textPrimary}
-                    stroke={palette.bg}
-                    strokeWidth="3.5"
-                    paintOrder="stroke"
-                    fontSize={isMobile ? "10.5" : "11.5"}
-                    fontWeight="600"
-                  >
-                    {primaryKeyAnnotation.timeLabel}
-                  </text>
-                  {primaryKeyAnnotation.milestoneLines.map((line, lineIdx) => (
-                    <text
-                      key={`key-ms-line-${lineIdx}`}
-                      x={primaryKeyAnnotation.textX}
-                      y={
-                        primaryKeyAnnotation.subY +
-                        lineIdx * primaryKeyAnnotation.subLineHeight
-                      }
-                      textAnchor={primaryKeyAnnotation.anchor}
-                      fill={palette.textSecondary}
-                      stroke={palette.bg}
-                      strokeWidth="3.5"
-                      paintOrder="stroke"
-                      fontSize={isMobile ? "9.8" : "10.8"}
+                  {timelineFrame.keyMomentDotScale > 0.01 && (
+                    <circle
+                      data-timeline-el="key_moment_dot"
+                      cx={primaryKeyAnnotation.px}
+                      cy={primaryKeyAnnotation.py}
+                      r={4.2 * timelineFrame.keyMomentDotScale}
+                      fill={palette.accent}
+                    />
+                  )}
+                  {timelineFrame.keyMomentLabelOpacity > 0.01 && (
+                    <g
+                      data-timeline-el="key_moment_label"
+                      opacity={timelineFrame.keyMomentLabelOpacity}
                     >
-                      {line}
-                    </text>
-                  ))}
+                      <line
+                        x1={primaryKeyAnnotation.lineStartX}
+                        y1={primaryKeyAnnotation.lineStartY}
+                        x2={primaryKeyAnnotation.lineEndX}
+                        y2={primaryKeyAnnotation.lineEndY}
+                        stroke={palette.textSecondary}
+                        strokeWidth="1"
+                      />
+                      <text
+                        x={primaryKeyAnnotation.textX}
+                        y={primaryKeyAnnotation.titleY}
+                        textAnchor={primaryKeyAnnotation.anchor}
+                        fill={palette.textPrimary}
+                        stroke={palette.bg}
+                        strokeWidth="3.5"
+                        paintOrder="stroke"
+                        fontSize={isMobile ? "10.5" : "11.5"}
+                        fontWeight="600"
+                      >
+                        {primaryKeyAnnotation.timeLabel}
+                      </text>
+                      {primaryKeyAnnotation.milestoneLines.map((line, lineIdx) => (
+                        <text
+                          key={`key-ms-line-${lineIdx}`}
+                          x={primaryKeyAnnotation.textX}
+                          y={
+                            primaryKeyAnnotation.subY +
+                            lineIdx * primaryKeyAnnotation.subLineHeight
+                          }
+                          textAnchor={primaryKeyAnnotation.anchor}
+                          fill={palette.textSecondary}
+                          stroke={palette.bg}
+                          strokeWidth="3.5"
+                          paintOrder="stroke"
+                          fontSize={isMobile ? "9.8" : "10.8"}
+                        >
+                          {line}
+                        </text>
+                      ))}
+                    </g>
+                  )}
                 </g>
               )
             )}
 
-            {/* Live Replay Year Counter Pill (visible while replaying animation) */}
-            {replayYearLabel && (
-              <g pointerEvents="none">
-                <rect
-                  x={plotLeft + 8}
-                  y={plotTop + 8}
-                  width={Math.max(66, replayYearLabel.length * 8 + 20)}
-                  height={24}
-                  rx={12}
-                  fill={palette.surface}
-                  stroke={palette.accent}
-                  strokeWidth="1.2"
-                />
-                <text
-                  x={plotLeft + 8 + Math.max(66, replayYearLabel.length * 8 + 20) / 2}
-                  y={plotTop + 23.5}
-                  textAnchor="middle"
-                  fill={palette.accent}
-                  fontSize="11"
-                  fontWeight="700"
-                  className="font-mono-num"
-                >
-                  {replayYearLabel}
-                </text>
+            {/* Phase 17 Part D: Small Year Counter following the drawing tip (0.8s–3.2s) */}
+            {timelineFrame.tipYearLabel && (() => {
+              const label = timelineFrame.tipYearLabel;
+              const pillW = Math.max(58, label.length * 7.2 + 18);
+              const rawX = plotLeft + timelineFrame.tipXFrac * plotW;
+              const pillX = Math.max(
+                plotLeft + 4,
+                Math.min(plotRight - pillW - 4, rawX - pillW / 2)
+              );
+              return (
+                <g pointerEvents="none" data-timeline-el="tip_year">
+                  <rect
+                    x={pillX}
+                    y={plotTop + 4}
+                    width={pillW}
+                    height={22}
+                    rx={11}
+                    fill={palette.surface}
+                    stroke={palette.accent}
+                    strokeWidth="1.2"
+                  />
+                  <text
+                    x={pillX + pillW / 2}
+                    y={plotTop + 18.5}
+                    textAnchor="middle"
+                    fill={palette.accent}
+                    fontSize="10.5"
+                    fontWeight="700"
+                    className="font-mono-num"
+                  >
+                    {label}
+                  </text>
+                </g>
+              );
+            })()}
+
+            {/* Direct Inline Right-Edge Endpoint Values + Gentle Breathing Pulse Ring (3.2–6.0s) */}
+            {timelineFrame.mainEndDotVisible && (
+              <g className="endpoint-badges" opacity={logChromeOpacity}>
+                {seriesPaths.map(({ trend, pts }, seriesIdx) => {
+                  const isMain = seriesIdx === 0;
+                  if (!isMain && !timelineFrame.secondaryEndValueVisible) return null;
+                  const latest = pts[pts.length - 1];
+                  if (!latest) return null;
+                  const relaxed = inlineEndpointLayout.find(
+                    (e) => e.trendId === trend.id
+                  );
+                  const labelX = relaxed?.x ?? plotRight;
+                  const labelY = relaxed?.y ?? Math.max(plotTop - 4, latest.y - 10);
+                  const labelAnchor = relaxed?.anchor ?? "end";
+                  const seriesColor = isMain ? palette.accent : palette.textSecondary;
+                  const labelText = isMain
+                    ? formatAnimatedEndValue({
+                        trend,
+                        yMode,
+                        progress: timelineFrame.mainEndValueProgress,
+                      })
+                    : yMode === "relative"
+                      ? formatGrowthMultiplier(
+                          trend.points[0].value,
+                          trend.points[trend.points.length - 1].value
+                        )
+                      : isMobile && labelAnchor === "start"
+                        ? formatCompactEndpoint(latest.pt.value, trend.shortUnit)
+                        : formatValueHuman(latest.pt.value, trend.shortUnit);
+                  return (
+                    <g key={`inline-end-${trend.id}`}>
+                      {isMain && (
+                        <>
+                          {timelineFrame.endDotPulse > 0.01 && (
+                            <circle
+                              data-timeline-el="end_dot_pulse"
+                              cx={latest.x}
+                              cy={latest.y}
+                              r={6 + timelineFrame.endDotPulse * 5}
+                              fill={palette.accent}
+                              fillOpacity={0.12 + timelineFrame.endDotPulse * 0.22}
+                            />
+                          )}
+                          <circle
+                            data-timeline-el="main_end_dot"
+                            cx={latest.x}
+                            cy={latest.y}
+                            r={3.8}
+                            fill={palette.accent}
+                            stroke={palette.bg}
+                            strokeWidth="1.4"
+                          />
+                        </>
+                      )}
+                      <text
+                        data-timeline-el={isMain ? "main_end_value" : "secondary_end_value"}
+                        x={labelX}
+                        y={labelY}
+                        textAnchor={labelAnchor}
+                        fill={seriesColor}
+                        stroke={palette.bg}
+                        strokeWidth="4"
+                        paintOrder="stroke"
+                        fontSize={isMobile ? "10" : "11"}
+                        fontWeight={isMain ? "600" : "500"}
+                        className="font-mono-num"
+                      >
+                        <SvgPowerText text={labelText} />
+                      </text>
+                    </g>
+                  );
+                })}
               </g>
             )}
-
-            {/* Direct Inline Right-Edge Endpoint Values + Subtle Pulsing Endpoint Dot on Primary Curve */}
-            <g
-              className="endpoint-badges"
-              opacity={
-                replayDrawProgress !== null
-                  ? Math.max(0, (replayDrawProgress - 0.88) / 0.12) * logChromeOpacity
-                  : logChromeOpacity
-              }
-            >
-              {seriesPaths.map(({ trend, pts }, seriesIdx) => {
-                const latest = pts[pts.length - 1];
-                if (!latest) return null;
-                const relaxed = inlineEndpointLayout.find(
-                  (e) => e.trendId === trend.id
-                );
-                const labelX = relaxed?.x ?? plotRight;
-                const labelY = relaxed?.y ?? Math.max(plotTop - 4, latest.y - 10);
-                const labelAnchor = relaxed?.anchor ?? "end";
-                const seriesColor =
-                  seriesIdx === 0 ? palette.accent : palette.textSecondary;
-                const labelText =
-                  yMode === "relative"
-                    ? formatGrowthMultiplier(
-                        trend.points[0].value,
-                        trend.points[trend.points.length - 1].value
-                      )
-                    : isMobile && labelAnchor === "start"
-                      ? formatCompactEndpoint(latest.pt.value, trend.shortUnit)
-                      : formatValueHuman(latest.pt.value, trend.shortUnit);
-                return (
-                  <g key={`inline-end-${trend.id}`}>
-                    {seriesIdx === 0 && (
-                      <>
-                        <circle
-                          cx={latest.x}
-                          cy={latest.y}
-                          r={8}
-                          fill={palette.accent}
-                          className="endpoint-pulse-ring"
-                        />
-                        <circle
-                          cx={latest.x}
-                          cy={latest.y}
-                          r={3.8}
-                          fill={palette.accent}
-                          stroke={palette.bg}
-                          strokeWidth="1.4"
-                        />
-                      </>
-                    )}
-                    <text
-                      x={labelX}
-                      y={labelY}
-                      textAnchor={labelAnchor}
-                      fill={seriesColor}
-                      stroke={palette.bg}
-                      strokeWidth="4"
-                      paintOrder="stroke"
-                      fontSize={isMobile ? "10" : "11"}
-                      fontWeight={seriesIdx === 0 ? "600" : "500"}
-                      className="font-mono-num"
-                    >
-                      <SvgPowerText text={labelText} />
-                    </text>
-                  </g>
-                );
-              })}
-            </g>
 
             {/* Transparent Interaction Overlay */}
             <rect
@@ -2594,8 +2716,12 @@ export function LogChartSVG({
         </div>
       )}
 
-      {/* Plain Editorial Legend: one short line per curve (no Make main, MAIN, or × unless flag enabled) */}
-      <div className="mt-2.5 space-y-1 text-[13px] text-[var(--hc-text)]">
+      {/* Plain Editorial Legend: one short line per curve (fades in at 4.0s per Part D) */}
+      <div
+        className="mt-2.5 space-y-1 text-[13px] text-[var(--hc-text)] transition-opacity duration-150"
+        style={{ opacity: timelineFrame.legendOpacity }}
+        data-timeline-el={timelineFrame.legendOpacity > 0.01 ? "legend" : undefined}
+      >
         {activeTrends.map((t, idx) => {
           const mult = formatGrowthMultiplier(
             t.points[0].value,
@@ -2737,17 +2863,21 @@ export function LogChartSVG({
             ) : (
               <div>
                 <h2
+                  data-timeline-el={
+                    timelineFrame.visibleElements.includes("headline") ? "headline" : undefined
+                  }
                   className={
                     isClassroom
                       ? "font-editorial text-3xl sm:text-4xl font-medium text-[var(--hc-text)] leading-[1.14] tracking-tight"
                       : "font-editorial text-[26px] sm:text-[32px] lg:text-[36px] font-medium text-[var(--hc-text)] leading-[1.14] tracking-tight"
                   }
                 >
-                  <AnimatedHookText
-                    text={chartHook}
-                    storyKey={`${currentStory.id}-${chartHook}`}
-                    accentColor={palette.accent}
-                  />
+                  {timelineFrame.headlineWords.map((w, idx) => (
+                    <span key={`${currentStory.id}-hw-${idx}`}>
+                      <span style={{ opacity: w.opacity }}>{w.text}</span>
+                      {idx < timelineFrame.headlineWords.length - 1 ? " " : ""}
+                    </span>
+                  ))}
                 </h2>
               </div>
             )}
@@ -2756,8 +2886,12 @@ export function LogChartSVG({
       {/* Phase 17 Part A: Source line + Two primary buttons ("✦ Edit with AI" · "Share") + "Next →" */}
       {!isEmbed && !isClassroom && activeTrends.length > 0 && (
         <div className="order-4 mt-3 lg:mt-0 space-y-3">
-          {/* Small source line: "✓ Data-checked · Sources" or "Unverified data · Sources" */}
-          <div className="flex items-center gap-1.5 text-[13px] text-[var(--hc-text-secondary)]">
+          {/* Small source line: "✓ Data-checked · Sources" or "Unverified data · Sources" (fades in at 4.0s) */}
+          <div
+            className="flex items-center gap-1.5 text-[13px] text-[var(--hc-text-secondary)] transition-opacity duration-150"
+            style={{ opacity: timelineFrame.sourceLineOpacity }}
+            data-timeline-el={timelineFrame.sourceLineOpacity > 0.01 ? "source_line" : undefined}
+          >
             {hasPendingUnverified ? (
               <span className="font-medium text-[var(--hc-accent)]">
                 Unverified data

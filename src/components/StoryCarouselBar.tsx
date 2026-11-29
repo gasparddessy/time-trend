@@ -12,18 +12,21 @@ interface StoryCarouselBarProps {
   activeIndex: number;
   stoppedPermanently: boolean;
   externalPaused: boolean;
+  /** Optional Phase 17 Part D unified timeline progress (0..1); disables internal timer when supplied */
+  externalProgress?: number | null;
   onSelectIndex: (idx: number, source: "auto" | "manual") => void;
   onPauseToggle?: (paused: boolean) => void;
   onResumeCarousel?: () => void;
 }
 
-const SLIDE_DURATION_MS = 9000;
+const SLIDE_DURATION_MS = 6000;
 
 export function StoryCarouselBar({
   slides,
   activeIndex,
   stoppedPermanently,
   externalPaused,
+  externalProgress = null,
   onSelectIndex,
   onPauseToggle,
   onResumeCarousel,
@@ -61,7 +64,9 @@ export function StoryCarouselBar({
     setProgress(0);
   }, [activeIndex, slides.length]);
 
+  const isExternallyDriven = typeof externalProgress === "number";
   const isRunning =
+    !isExternallyDriven &&
     !stoppedPermanently &&
     !userPaused &&
     !externalPaused &&
@@ -103,13 +108,16 @@ export function StoryCarouselBar({
 
   if (slides.length <= 1) return null;
 
-  const isPausedVisual = !isRunning;
+  const isPausedVisual = isExternallyDriven
+    ? stoppedPermanently || externalPaused || tabHidden || prefersReduced
+    : !isRunning;
 
-  // Phase 17 Part A: Thin single progress line for card play time (no number, no dots, no buttons)
+  // Phase 17 Part A & D: Thin single progress line for card play time (no number, no dots, no buttons)
   if (!FEATURES.carouselDotsAndCounter) {
+    const activeProgress = isExternallyDriven ? externalProgress! : progress;
     const pct = prefersReduced
       ? 100
-      : Math.max(4, Math.min(100, Math.round(progress * 100)));
+      : Math.max(0, Math.min(100, Math.round(activeProgress * 100)));
     return (
       <div
         className="mb-3 w-full"
