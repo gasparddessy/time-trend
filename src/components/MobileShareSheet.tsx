@@ -23,6 +23,7 @@ import {
 } from "../utils/storyCardRenderer";
 import {
   isRevealVideoSupported,
+  recordRevealGif,
   recordRevealVideo,
   UNSUPPORTED_VIDEO_MESSAGE,
 } from "../utils/videoExporter";
@@ -286,9 +287,24 @@ export function MobileShareSheet({
   const handleExportVideo = async () => {
     if (videoProgress !== null) return;
     setVideoProgress(0.03);
-    const videoFormat = format === "story" ? "story" : "portrait";
-    const ratioLabel = videoFormat === "story" ? "9:16" : "4:5";
-    const ratioTag = videoFormat === "story" ? "9x16" : "4x5";
+    const videoFormat =
+      format === "story"
+        ? "story"
+        : format === "landscape"
+          ? "landscape"
+          : "portrait";
+    const ratioLabel =
+      videoFormat === "story"
+        ? "9:16"
+        : videoFormat === "landscape"
+          ? "16:9"
+          : "4:5";
+    const ratioTag =
+      videoFormat === "story"
+        ? "9x16"
+        : videoFormat === "landscape"
+          ? "16x9"
+          : "4x5";
     try {
       const res = await recordRevealVideo({
         story,
@@ -314,6 +330,32 @@ export function MobileShareSheet({
       showStatus(`Saved ${ratioLabel} video.`, true);
     } catch {
       showStatus(UNSUPPORTED_VIDEO_MESSAGE);
+    } finally {
+      setVideoProgress(null);
+    }
+  };
+
+  const handleExportGif = async () => {
+    if (videoProgress !== null) return;
+    setVideoProgress(0.03);
+    try {
+      const res = await recordRevealGif({
+        story,
+        trends,
+        platform: "x",
+        onProgress: (f) => setVideoProgress(f),
+      });
+      triggerDownload(res.blob, `hucurve-${story.id}-4x5.gif`, res.mimeType);
+      trackEvent("video_exported", {
+        storyId: story.id,
+        ext: "gif",
+        format: "portrait",
+        style: "draw_spike",
+        source: "mobile_sheet",
+      });
+      showStatus("Saved 4:5 looping GIF.", true);
+    } catch {
+      showStatus("Could not export GIF right now.");
     } finally {
       setVideoProgress(null);
     }
@@ -495,9 +537,19 @@ export function MobileShareSheet({
                 ? `${Math.round(videoProgress * 100)}%`
                 : format === "story"
                   ? "9:16 MP4"
-                  : "4:5 MP4"}
+                  : format === "landscape"
+                    ? "16:9 MP4"
+                    : "4:5 MP4"}
             </button>
           )}
+          <button
+            type="button"
+            disabled={videoProgress !== null}
+            onClick={() => void handleExportGif()}
+            className="ui-btn min-h-[44px] px-1 text-[13px] font-normal text-[var(--hc-text)] hover:text-[var(--hc-accent)] disabled:opacity-40 cursor-pointer"
+          >
+            GIF
+          </button>
           <button
             type="button"
             onClick={() => {

@@ -392,6 +392,9 @@ export interface RenderStoryCardOptions {
   yearCounterHighlight?: boolean;
   /** P0 video: permanent `hucurve.com/s/<slug>` URL drawn in the footer on every frame */
   shareUrlLabel?: string | null;
+  /** WP16.5: optional explicit pixel dimensions (e.g. 1280×720 for 16:9 HD video) */
+  overrideWidth?: number;
+  overrideHeight?: number;
 }
 
 /**
@@ -420,10 +423,12 @@ export function drawStoryCardOnCanvas(
     yearCounterLabel = null,
     yearCounterHighlight = false,
     shareUrlLabel = null,
+    overrideWidth,
+    overrideHeight,
   } = opts;
   const spec = SHARE_FORMAT_SPECS[format];
-  const W = spec.width;
-  const H = spec.height;
+  const W = overrideWidth ?? spec.width;
+  const H = overrideHeight ?? spec.height;
   canvas.width = W;
   canvas.height = H;
 

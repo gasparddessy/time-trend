@@ -1,23 +1,57 @@
 import { ArrayBufferTarget, Muxer } from "mp4-muxer";
+import { GIFEncoder, quantize, applyPalette } from "gifenc";
 import { getTimeWindow } from "../data/builtinTrends";
 import { orderTrendsForStory } from "../data/stories";
 import type { SharePlatform, Story, Trend } from "../types/trend";
 import { easeInOutCubic, getStoryKeyYear, lerp } from "./scales";
 import {
   drawStoryCardOnCanvas,
-  SHARE_FORMAT_SPECS,
   type TakeCardOverlay,
 } from "./storyCardRenderer";
 import { APP_DISPLAY_DOMAIN } from "./urlState";
 
 export type VideoAnimationStyle = "draw_spike" | "reveal" | "powers_zoom";
-export type VideoFormat = "portrait" | "story";
+export type VideoFormat = "portrait" | "story" | "landscape";
+
+/**
+ * WP16.5: Canonical video export dimensions (even pixel dimensions for H.264):
+ * - 4:5 portrait: 1080 × 1350
+ * - 9:16 story: 1080 × 1920
+ * - 16:9 landscape: 1280 × 720
+ */
+export const VIDEO_FORMAT_DIMENSIONS: Record<
+  VideoFormat,
+  { width: number; height: number }
+> = {
+  portrait: { width: 1080, height: 1350 },
+  story: { width: 1080, height: 1920 },
+  landscape: { width: 1280, height: 720 },
+};
+
+/**
+ * WP16.5: Looping 4:5 GIF specification — 540×675, 12 fps, strictly under 8 MB.
+ */
+export const GIF_EXPORT_SPEC = {
+  width: 540,
+  height: 675,
+  fps: 12,
+  maxBytes: 8 * 1024 * 1024,
+} as const;
 
 export interface RevealVideoResult {
   blob: Blob;
   ext: "mp4";
   mimeType: string;
   format: VideoFormat;
+}
+
+export interface RevealGifResult {
+  blob: Blob;
+  ext: "gif";
+  mimeType: "image/gif";
+  width: number;
+  height: number;
+  frameCount: number;
 }
 
 export const UNSUPPORTED_VIDEO_MESSAGE =
@@ -354,10 +388,10 @@ export async function recordRevealVideo(params: {
     }
   }
 
-  const spec = SHARE_FORMAT_SPECS[format];
+  const dims = VIDEO_FORMAT_DIMENSIONS[format];
   const canvas = document.createElement("canvas");
-  canvas.width = spec.width;
-  canvas.height = spec.height;
+  canvas.width = dims.width;
+  canvas.height = dims.height;
 
   const targetMaxYbp = getTimeWindow(story.timeWindow).maxYbp;
   const shareUrlLabel = buildVideoFooterUrlLabel(story, takeId);
@@ -393,6 +427,8 @@ export async function recordRevealVideo(params: {
         yearCounterHighlight: frame.yearCounterHighlight,
         shareUrlLabel,
         takeOverlay,
+        overrideWidth: dims.width,
+        overrideHeight: dims.height,
       });
       return;
     }
@@ -426,6 +462,8 @@ export async function recordRevealVideo(params: {
         hookElapsedMs: elapsed,
         shareUrlLabel,
         takeOverlay,
+        overrideWidth: dims.width,
+        overrideHeight: dims.height,
       });
       return;
     }
@@ -457,6 +495,8 @@ export async function recordRevealVideo(params: {
       hookElapsedMs: Math.max(0, elapsed - HOLD_LINEAR_MS),
       shareUrlLabel,
       takeOverlay,
+      overrideWidth: dims.width,
+      overrideHeight: dims.height,
     });
   };
 
@@ -513,4 +553,187 @@ export async function recordRevealVideo(params: {
   }
 
   throw new Error(UNSUPPORTED_VIDEO_MESSAGE);
+}
+
+/**
+ * WP16.5: Pure RGBA-frames -> looping GIF89a encoder built on `gifenc`.
+ * Automatically steps palette colors down (96 -> 64 -> 32) if output ever exceeds 8 MB.
+ */
+export function encodeRgbaFramesToGif(
+  frames: Array<{ rgba: Uint8ClampedArray; delayMs: number }>,
+  width: number,
+  height: number,
+  maxColors = 96
+): Uint8Array {
+  const tryEncode = (colors: number): Uint8Array => {
+    const gif = GIFEncoder();
+    for (let i = 0; i < frames.length; i++) {
+      const f = frames[i];
+      const palette = quantize(f.rgba, colors, { format: "rgb565" });
+      const index = applyPalette(f.rgba, palette, "rgb565");
+      gif.writeFrame(index, width, height, {
+        palette,
+        delay: Math.max(20, Math.round(f.delayMs)),
+        repeat: i === 0 ? 0 : undefined,
+      });
+    }
+    gif.finish();
+    return gif.bytes();
+  };
+
+  let bytes = tryEncode(maxColors);
+  if (bytes.byteLength > GIF_EXPORT_SPEC.maxBytes && maxColors > 64) {
+    bytes = tryEncode(64);
+  }
+  if (bytes.byteLength > GIF_EXPORT_SPEC.maxBytes) {
+    bytes = tryEncode(32);
+  }
+  return bytes;
+}
+
+/**
+ * WP16.5: Builds the 12fps Draw & Spike timeline for looping GIF export.
+ * Collapses static pause and final 2s hold into single delayed frames to stay crisp and well under 8 MB.
+ */
+export function buildGifFrameSchedule(): Array<{ elapsedMs: number; delayMs: number }> {
+  const stepMs = Math.round(1000 / GIF_EXPORT_SPEC.fps); // ~83ms
+  const schedule: Array<{ elapsedMs: number; delayMs: number }> = [];
+  // Drawing phase (0 .. 3400ms) at 12fps
+  for (let t = 0; t < DRAW_SPIKE_DRAW_END_MS; t += stepMs) {
+    schedule.push({ elapsedMs: t, delayMs: stepMs });
+  }
+  // Key-year pause (single crisp frame held 900ms)
+  schedule.push({
+    elapsedMs: DRAW_SPIKE_DRAW_END_MS + 100,
+    delayMs: DRAW_SPIKE_PAUSE_END_MS - DRAW_SPIKE_DRAW_END_MS,
+  });
+  // Spike phase (4300 .. 5200ms) at 12fps
+  for (let t = DRAW_SPIKE_PAUSE_END_MS; t < DRAW_SPIKE_SPIKE_END_MS; t += stepMs) {
+    schedule.push({ elapsedMs: t, delayMs: stepMs });
+  }
+  // Final 2-second hold on finished card
+  schedule.push({
+    elapsedMs: DRAW_SPIKE_TOTAL_MS,
+    delayMs: DRAW_SPIKE_HOLD_MS,
+  });
+  return schedule;
+}
+
+/**
+ * WP16.5: Exports a looping 4:5 GIF (540×675, 12 fps, < 8 MB) with `hucurve.com/s/<slug>`
+ * rendered legibly on every frame. Works in every modern browser without WebCodecs.
+ */
+export async function recordRevealGif(params: {
+  story: Story;
+  trends: Trend[];
+  platform?: SharePlatform;
+  takeOverlay?: TakeCardOverlay | null;
+  takeId?: string | null;
+  onProgress?: (fraction: number) => void;
+}): Promise<RevealGifResult> {
+  const {
+    story,
+    trends,
+    platform = "x",
+    takeOverlay = null,
+    takeId = null,
+    onProgress,
+  } = params;
+
+  if (document.fonts?.ready) {
+    try {
+      await document.fonts.ready;
+    } catch {
+      // Proceed with fallback fonts
+    }
+  }
+
+  const hiDims = VIDEO_FORMAT_DIMENSIONS.portrait; // 1080×1350 for crisp downsampling
+  const hiCanvas = document.createElement("canvas");
+  hiCanvas.width = hiDims.width;
+  hiCanvas.height = hiDims.height;
+
+  const gifCanvas = document.createElement("canvas");
+  gifCanvas.width = GIF_EXPORT_SPEC.width;
+  gifCanvas.height = GIF_EXPORT_SPEC.height;
+  const gifCtx = gifCanvas.getContext("2d", { willReadFrequently: true });
+  if (!gifCtx) throw new Error("Canvas 2D context unavailable for GIF export.");
+  gifCtx.imageSmoothingEnabled = true;
+  gifCtx.imageSmoothingQuality = "high";
+
+  const targetMaxYbp = getTimeWindow(story.timeWindow).maxYbp;
+  const shareUrlLabel = buildVideoFooterUrlLabel(story, takeId);
+  const orderedActive = orderTrendsForStory(
+    trends.filter((t) => story.trendIds.includes(t.id)),
+    story
+  );
+  const keyYear = getStoryKeyYear(
+    orderedActive[0],
+    targetMaxYbp,
+    orderedActive.slice(1)
+  );
+
+  const schedule = buildGifFrameSchedule();
+  const captured: Array<{ rgba: Uint8ClampedArray; delayMs: number }> = [];
+
+  for (let i = 0; i < schedule.length; i++) {
+    const item = schedule[i];
+    const frame = computeDrawSpikeFrame({
+      elapsedMs: item.elapsedMs,
+      maxYbp: targetMaxYbp,
+      p: story.p,
+      keyYearYbp: keyYear?.ybp,
+      keyYearLabel: keyYear?.label,
+    });
+    drawStoryCardOnCanvas(hiCanvas, {
+      story,
+      trends,
+      format: "portrait",
+      platform,
+      morphT: 1,
+      drawProgress: frame.drawProgress,
+      yearCounterLabel: frame.yearCounterLabel,
+      yearCounterHighlight: frame.yearCounterHighlight,
+      shareUrlLabel,
+      takeOverlay,
+      overrideWidth: hiDims.width,
+      overrideHeight: hiDims.height,
+    });
+
+    gifCtx.clearRect(0, 0, GIF_EXPORT_SPEC.width, GIF_EXPORT_SPEC.height);
+    gifCtx.drawImage(
+      hiCanvas,
+      0,
+      0,
+      GIF_EXPORT_SPEC.width,
+      GIF_EXPORT_SPEC.height
+    );
+    const imgData = gifCtx.getImageData(
+      0,
+      0,
+      GIF_EXPORT_SPEC.width,
+      GIF_EXPORT_SPEC.height
+    );
+    captured.push({ rgba: imgData.data, delayMs: item.delayMs });
+    onProgress?.(Math.min(0.85, (i + 1) / schedule.length * 0.85));
+    if (i % 4 === 0) {
+      await new Promise((r) => setTimeout(r, 0));
+    }
+  }
+
+  const bytes = encodeRgbaFramesToGif(
+    captured,
+    GIF_EXPORT_SPEC.width,
+    GIF_EXPORT_SPEC.height,
+    96
+  );
+  onProgress?.(1);
+  return {
+    blob: new Blob([bytes.slice()], { type: "image/gif" }),
+    ext: "gif",
+    mimeType: "image/gif",
+    width: GIF_EXPORT_SPEC.width,
+    height: GIF_EXPORT_SPEC.height,
+    frameCount: captured.length,
+  };
 }
