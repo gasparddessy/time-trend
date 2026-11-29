@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import {
   generateTakeStoryboard,
   type StoryboardLibraryTrend,
-} from "../server/takeStoryboard.js";
+} from "./takeStoryboard.js";
 
 function readBody(req: IncomingMessage): Promise<Record<string, unknown>> {
   return new Promise((resolve, reject) => {

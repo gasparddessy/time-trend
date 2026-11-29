@@ -24,6 +24,18 @@
   ],
   "rewrites": [
     {
+      "source": "/api/share",
+      "destination": "/api/story-page"
+    },
+    {
+      "source": "/api/card-chat",
+      "destination": "/api/takes?route=card-chat"
+    },
+    {
+      "source": "/api/take-storyboard",
+      "destination": "/api/takes?route=take-storyboard"
+    },
+    {
       "source": "/s/:slug",
       "destination": "/api/story-page?slug=:slug"
     },

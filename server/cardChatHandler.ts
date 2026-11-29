@@ -3,7 +3,7 @@ import {
   handleCardChatTurn,
   type CardChatContext,
   type CardChatMessage,
-} from "../server/cardChat.js";
+} from "./cardChat.js";
 
 type ServerlessRequest = IncomingMessage & { body?: unknown };
 
