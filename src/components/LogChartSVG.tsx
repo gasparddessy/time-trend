@@ -17,6 +17,12 @@ import {
   hasCarouselSessionInteracted,
   markCarouselSessionInteracted,
 } from "../utils/carouselSession";
+import {
+  isStoryNew,
+  markStorySeen,
+  saveLastStoryId,
+  SEEN_DWELL_THRESHOLD_MS,
+} from "../utils/storySelection";
 import { getClientDeviceId } from "../utils/deviceId";
 import {
   findOpposingTakesPair,
@@ -123,6 +129,9 @@ interface LogChartSVGProps {
   onOpenTerms?: () => void;
   onSaveCard?: () => void;
   externalShareTrigger?: number;
+  carouselPresets?: readonly StoryPreset[];
+  continueStory?: StoryPreset | null;
+  onDismissContinue?: () => void;
 }
 
 const Y_MODES: ReadonlyArray<{ id: AxisMode; label: string; title: string }> = [
@@ -178,6 +187,9 @@ export function LogChartSVG({
   onOpenTerms,
   onSaveCard,
   externalShareTrigger = 0,
+  carouselPresets = STORY_PRESETS,
+  continueStory = null,
+  onDismissContinue,
 }: LogChartSVGProps) {
   const wrapperRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
@@ -294,17 +306,27 @@ export function LogChartSVG({
 
   const carouselSlides: CarouselSlideItem[] = useMemo(
     () => [
-      ...STORY_PRESETS.map((s) => ({ id: s.id, label: s.label })),
+      ...carouselPresets.map((s) => ({ id: s.id, label: s.label })),
       { id: "__create__", label: "Make your own curve", isCreateSlide: true },
     ],
-    []
+    [carouselPresets]
   );
 
   const carouselIndex = useMemo(() => {
     if (createSlideActive) return carouselSlides.length - 1;
-    const idx = STORY_PRESETS.findIndex((s) => s.id === activeStory?.id);
+    const idx = carouselPresets.findIndex((s) => s.id === activeStory?.id);
     return idx >= 0 ? idx : 0;
-  }, [createSlideActive, carouselSlides.length, activeStory?.id]);
+  }, [createSlideActive, carouselSlides.length, carouselPresets, activeStory?.id]);
+
+  // WP14.2: Count a story as seen after 3 seconds on screen & remember last viewed story
+  useEffect(() => {
+    if (isEmbed || isClassroom || !activeStory?.id) return;
+    saveLastStoryId(activeStory.id);
+    const timer = window.setTimeout(() => {
+      markStorySeen(activeStory.id);
+    }, SEEN_DWELL_THRESHOLD_MS);
+    return () => window.clearTimeout(timer);
+  }, [activeStory?.id, isEmbed, isClassroom]);
 
   const markExploreCombo = useCallback(() => {
     if (activeTrends.length === 0) return;
@@ -404,13 +426,13 @@ export function LogChartSVG({
         slideId: carouselSlides[clamped]?.id || "unknown",
       });
 
-      if (clamped >= STORY_PRESETS.length) {
+      if (clamped >= carouselPresets.length) {
         setCreateSlideActive(true);
         return;
       }
 
       setCreateSlideActive(false);
-      const targetStory = STORY_PRESETS[clamped];
+      const targetStory = carouselPresets[clamped];
       if (!targetStory) return;
       onSelectStory(targetStory);
 
@@ -1154,6 +1176,30 @@ export function LogChartSVG({
                   trackEvent("carousel_paused", { paused, storyId: currentStory.id })
                 }
               />
+              {continueStory && continueStory.id !== activeStory?.id && (
+                <div className="mb-2 flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      markFirstInteraction("continue_chip");
+                      onSelectStory(continueStory);
+                      onDismissContinue?.();
+                    }}
+                    className="ui-btn inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium bg-[var(--hc-subtle)] border border-[var(--hc-rule)] text-[var(--hc-text-secondary)] hover:text-[var(--hc-text)] hover:border-[var(--hc-text)] cursor-pointer"
+                  >
+                    <span>Continue: {continueStory.shortLabel}</span>
+                    <span aria-hidden="true">→</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onDismissContinue?.()}
+                    className="text-[11px] text-[var(--hc-text-secondary)] hover:text-[var(--hc-text)] px-1 cursor-pointer"
+                    aria-label="Dismiss continue suggestion"
+                  >
+                    ×
+                  </button>
+                </div>
+              )}
             </div>
           )}
 
@@ -1940,6 +1986,11 @@ export function LogChartSVG({
                   <span className="text-[11px] font-bold uppercase tracking-[0.08em] text-[var(--hc-accent)]">
                     {storyCategoryLabel}
                   </span>
+                  {isStoryNew(activeStory) && (
+                    <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-[var(--hc-accent)]/10 text-[var(--hc-accent)] border border-[var(--hc-accent)]/30">
+                      New
+                    </span>
+                  )}
                   {hasPendingUnverified && (
                     <span
                       className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 border border-amber-300 text-amber-800"

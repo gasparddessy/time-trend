@@ -24,7 +24,13 @@ import { autoFit } from "../utils/autoFit";
 import { setAnalyticsStoryContext, trackEvent } from "../utils/analytics";
 import { recordComboClientEvent } from "../utils/comboTracker";
 import { MAX_PINNED_RAILS } from "../utils/scales";
-import { resolveOpeningRotationStory } from "../utils/storyRotation";
+import type { PublicRankedItem } from "../utils/cardMetrics";
+import {
+  readLastStoryId,
+  readSeenStoryMap,
+  selectSessionStories,
+  type SessionStoryPlan,
+} from "../utils/storySelection";
 import { sanitizeTrendInput } from "../utils/trendSanitizer";
 import {
   decodeViewFromUrl,
@@ -62,40 +68,47 @@ function getInitialUrlState(): DecodedUrlView | null {
   return decodeViewFromUrl(window.location.pathname, window.location.search);
 }
 
+function readSeedParam(): number | undefined {
+  if (typeof window === "undefined") return undefined;
+  const raw = new URLSearchParams(window.location.search).get("seed");
+  if (!raw) return undefined;
+  const num = Number(raw);
+  return Number.isFinite(num) ? Math.floor(num) : undefined;
+}
+
 export function useTrendsStore() {
   const initialUrlRef = useRef<DecodedUrlView | null>(getInitialUrlState());
-  const openingAssignmentRef = useRef<ReturnType<typeof resolveOpeningRotationStory> | null>(
-    null
-  );
-  if (openingAssignmentRef.current === null) {
-    const hasSearch =
-      typeof window !== "undefined" && window.location.search.length > 0;
-    const isSharePath =
-      typeof window !== "undefined" &&
-      window.location.pathname.startsWith("/s/");
-    // Rotation applies ONLY to fresh `/` arrivals with no query/share params;
-    // links without a story id fall back to Weapons.
-    if (!initialUrlRef.current && !hasSearch && !isSharePath) {
-      openingAssignmentRef.current = resolveOpeningRotationStory();
-    } else {
-      const weapons = getStoryPresetById("weapons")!;
-      openingAssignmentRef.current = { preset: weapons, isNewAssignment: false };
-    }
+  const sessionPlanRef = useRef<SessionStoryPlan | null>(null);
+  if (sessionPlanRef.current === null) {
+    const directSlug = initialUrlRef.current?.presetId ?? null;
+    sessionPlanRef.current = selectSessionStories({
+      directSlug,
+      seenMap: readSeenStoryMap(),
+      lastStoryId: readLastStoryId(),
+      seed: readSeedParam(),
+    });
   }
+
+  const [carouselOrder, setCarouselOrder] = useState<StoryPreset[]>(
+    () => sessionPlanRef.current!.carouselOrder
+  );
+  const [continueStory, setContinueStory] = useState<StoryPreset | null>(
+    () => sessionPlanRef.current!.continueStory
+  );
 
   const initialPreset = initialUrlRef.current?.presetId
     ? getStoryPresetById(initialUrlRef.current.presetId)
     : initialUrlRef.current?.trendIds
       ? null
-      : openingAssignmentRef.current.preset;
+      : sessionPlanRef.current.openingStory;
 
   // Record opening story assignment once on mount
   useEffect(() => {
-    const assigned = openingAssignmentRef.current;
-    if (assigned && !initialUrlRef.current) {
-      setAnalyticsStoryContext(assigned.preset.id);
-      if (assigned.isNewAssignment) {
-        trackEvent("first_story_assigned", { storyId: assigned.preset.id });
+    const plan = sessionPlanRef.current;
+    if (plan && !initialUrlRef.current) {
+      setAnalyticsStoryContext(plan.openingStory.id);
+      if (plan.situation === "first_visit") {
+        trackEvent("first_story_assigned", { storyId: plan.openingStory.id });
       }
     }
   }, []);
@@ -671,8 +684,41 @@ export function useTrendsStore() {
     setIsAutoFit(true);
   }, []);
 
+  // WP14.2: Apply server ranking & Curve of the Week to carousel order (and opener for fresh visits before interaction)
+  const applyRankingsToSession = useCallback(
+    (rankedCards: readonly PublicRankedItem[]) => {
+      if (!rankedCards || rankedCards.length === 0) return;
+      const nextPlan = selectSessionStories({
+        rankedCards,
+        directSlug: initialUrlRef.current?.presetId ?? null,
+        seenMap: readSeenStoryMap(),
+        lastStoryId: readLastStoryId(),
+        seed: readSeedParam(),
+      });
+      setCarouselOrder(nextPlan.carouselOrder);
+      if (
+        !hasUserNavigated &&
+        !initialUrlRef.current?.presetId &&
+        !initialUrlRef.current?.trendIds &&
+        nextPlan.situation === "first_visit" &&
+        nextPlan.openingStory.id !== activeStoryPreset?.id
+      ) {
+        applyStoryPreset(nextPlan.openingStory);
+      }
+    },
+    [hasUserNavigated, activeStoryPreset?.id, applyStoryPreset]
+  );
+
+  const dismissContinueStory = useCallback(() => {
+    setContinueStory(null);
+  }, []);
+
   return {
     trends,
+    carouselOrder,
+    continueStory,
+    dismissContinueStory,
+    applyRankingsToSession,
     activeTrends,
     dbSource,
     dbWarning,

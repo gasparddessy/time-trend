@@ -112,7 +112,10 @@ export default function App() {
     ]).then(([dsRanks, cRanks]) => {
       if (cancelled) return;
       if (dsRanks.length > 0) setDatasetRankings(dsRanks);
-      if (cRanks.length > 0) setCardRankings(cRanks);
+      if (cRanks.length > 0) {
+        setCardRankings(cRanks);
+        store.applyRankingsToSession(cRanks);
+      }
     });
     return () => {
       cancelled = true;
@@ -620,6 +623,9 @@ export default function App() {
             <LogChartSVG
               activeTrends={store.activeTrends}
               allTrends={store.trends}
+              carouselPresets={store.carouselOrder}
+              continueStory={store.continueStory}
+              onDismissContinue={store.dismissContinueStory}
               yMode={store.yMode}
               onChangeYMode={store.setYMode}
               pinnedTrendIds={store.pinnedTrendIds}
