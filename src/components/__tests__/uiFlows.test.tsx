@@ -7,6 +7,8 @@ import { HelpModal } from "../HelpModal";
 import { MobileShareSheet } from "../MobileShareSheet";
 import { TermsPage, WhyPage } from "../StaticPages";
 import { StoryCarouselBar } from "../StoryCarouselBar";
+import { SourcesSheet } from "../SourcesSheet";
+import { getTrendSources } from "../../data/curatedSources";
 import { TakeComposerModal } from "../TakeComposerModal";
 
 afterEach(() => {
@@ -298,5 +300,25 @@ describe("Phase 13 — React Component & Critical User Flow Tests", () => {
     expect(screen.getByRole("button", { name: /save card/i })).toBeTruthy();
     expect(screen.queryByRole("button", { name: /copy \/ send link/i })).toBeNull();
     expect(onPublished).not.toHaveBeenCalled();
+  });
+
+  it("renders WP14.4 SourcesSheet with method line, clickable sources for every curated trend, and Improved by credits", () => {
+    for (const tr of allTrends) {
+      const srcs = getTrendSources(tr);
+      expect(srcs.length).toBeGreaterThanOrEqual(2);
+    }
+
+    render(
+      <SourcesSheet
+        open={true}
+        onClose={() => {}}
+        activeTrends={weaponsActive}
+        improvedByNames={["Ana", "Tom"]}
+        hasPendingDataset={false}
+      />
+    );
+    expect(screen.getByText(/plotted on a fair 1:1 log scale/i)).toBeTruthy();
+    expect(screen.getByText(/nuclear weapon archive/i)).toBeTruthy();
+    expect(screen.getByText(/ana, tom/i)).toBeTruthy();
   });
 });
