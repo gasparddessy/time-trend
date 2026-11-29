@@ -6,10 +6,23 @@ export const MAX_YBP = 2_000_000;
 export const LOG_MAX_YBP = Math.log10(MAX_YBP);
 
 const CURRENT_YEAR = new Date().getFullYear();
+const CURRENT_MONTH = new Date().getMonth() + 1;
+const PRESENT_FRAC_YEAR = CURRENT_YEAR + (CURRENT_MONTH - 1) / 12;
 
 /** Convert a modern calendar year (e.g. 1945, 1945.6) to years before present (>= 1). */
 export function yearsSinceYear(calendarYear: number): number {
   return Math.max(1, Number((CURRENT_YEAR - calendarYear).toFixed(2)));
+}
+
+/**
+ * Sub-year precision converter anchored at ybp = 1.0 for the current month so
+ * short AI-era curves (e.g. Feb 2025 -> Nov 2026) keep strictly ordered ybp >= 1.0
+ * and work cleanly on both linear monthly axes and log axes.
+ */
+export function yearsBeforePresentPrecise(year: number, month: number = 12): number {
+  const clampedMonth = Math.max(1, Math.min(12, month));
+  const ptFrac = year + (clampedMonth - 1) / 12;
+  return Math.max(1, Number((1 + Math.max(0, PRESENT_FRAC_YEAR - ptFrac)).toFixed(3)));
 }
 
 export const TIME_WINDOWS: readonly TimeWindowOption[] = [
@@ -640,6 +653,76 @@ export const BUILTIN_TRENDS: readonly Trend[] = [
       { yearsBeforePresent: yearsSinceYear(1990), timeLabel: "1990", era: "Universal Primary Push", milestone: "26% Worldwide", value: 26, note: "Girls' schooling surges across Asia and Latin America." },
       { yearsBeforePresent: yearsSinceYear(2005), timeLabel: "2005", era: "21st Century Schools", milestone: "18% Worldwide", value: 18, note: "Over four in five adults worldwide are literate." },
       { yearsBeforePresent: 1, timeLabel: "Present", era: "Modern Era", milestone: "13% Worldwide (87% Read)", value: 13, note: "Adult illiteracy fell nearly 7× from 88% in 1800 to 13% today." },
+    ],
+  },
+  {
+    id: "erdos_lean_proofs",
+    name: "Erdős Open Math Problems (Lean-Verified)",
+    unit: "Cumulative machine-verified proofs",
+    shortUnit: "proofs",
+    description: "Cumulative Erdős open math problems with formal machine-checked Lean proofs in the public teorth/erdosproblems database (Thomas Bloom & Terence Tao).",
+    color: "#F97316",
+    marker: "circle",
+    isCustom: false,
+    active: false,
+    sources: [
+      {
+        title: "Erdős Problems Database (Thomas Bloom & Terence Tao) — problems.yaml",
+        url: "https://github.com/teorth/erdosproblems/blob/main/data/problems.yaml",
+      },
+      {
+        title: "Erdős Problems Portal — Live Open & Solved Tracker",
+        url: "https://www.erdosproblems.com/",
+      },
+    ],
+    points: [
+      { yearsBeforePresent: yearsBeforePresentPrecise(2025, 2), timeLabel: "Feb 2025", era: "Pre-AI Formalization", milestone: "First Lean Proof", value: 1, note: "First Erdős open problem recorded with a formal Lean-verified proof in teorth/erdosproblems." },
+      { yearsBeforePresent: yearsBeforePresentPrecise(2025, 8), timeLabel: "Aug 2025", era: "Community Launch", milestone: "Forum Opens (7)", value: 7, note: "Community discussion opens on erdosproblems.com; 7 Lean-verified proofs recorded." },
+      { yearsBeforePresent: yearsBeforePresentPrecise(2025, 10), timeLabel: "Oct 2025", era: "Early AI Assist", milestone: "9 Proofs", value: 9, note: "Early LLM literature search experiments draw mathematicians and AI labs to the database." },
+      { yearsBeforePresent: yearsBeforePresentPrecise(2025, 11), timeLabel: "Nov 2025", era: "Automated Provers", milestone: "Automated Provers Join", value: 20, note: "Cumulative Lean-verified proofs double in a single month to 20." },
+      { yearsBeforePresent: yearsBeforePresentPrecise(2025, 12), timeLabel: "Dec 2025", era: "AI Wave Begins", milestone: "AI + Lean Wave (44)", value: 44, note: "24 new formal Lean proofs added in December 2025 alone, reaching 44 total." },
+      { yearsBeforePresent: yearsBeforePresentPrecise(2026, 1), timeLabel: "Jan 2026", era: "AI Reasoning Wave", milestone: "Problems #728 & #397", value: 79, note: "Frontier reasoning models paired with Lean provers add 35 formal proofs in January." },
+      { yearsBeforePresent: yearsBeforePresentPrecise(2026, 2), timeLabel: "Feb 2026", era: "AI Reasoning Wave", milestone: "100+ Crossed (116)", value: 116, note: "Cumulative Lean-verified Erdős proofs cross 100, reaching 116." },
+      { yearsBeforePresent: yearsBeforePresentPrecise(2026, 4), timeLabel: "Apr 2026", era: "AI Reasoning Wave", milestone: "Spring Surge (171)", value: 171, note: "41 new machine-verified proofs added in April 2026." },
+      { yearsBeforePresent: yearsBeforePresentPrecise(2026, 6), timeLabel: "Jun 2026", era: "AI Reasoning Wave", milestone: "200+ Proofs (202)", value: 202, note: "Formal Lean proofs pass 200 across number theory, combinatorics, and geometry." },
+      { yearsBeforePresent: yearsBeforePresentPrecise(2026, 8), timeLabel: "Aug 2026", era: "Peak AI Formal Wave", milestone: "+84 in One Month (291)", value: 291, note: "84 Lean-verified proofs land in August 2026 alone — the sharpest monthly surge yet." },
+      { yearsBeforePresent: yearsBeforePresentPrecise(2026, 9), timeLabel: "Sep 2026", era: "Formal vs Human Split", milestone: "318 Verified", value: 318, note: "Maintainers decouple machine-checked Lean status from human peer digestion." },
+      { yearsBeforePresent: yearsBeforePresentPrecise(2026, 11), timeLabel: "Nov 2026", era: "Modern AI Math", milestone: "322 Lean Proofs", value: 322, note: "322 Lean-verified proofs out of 1,221 tracked Erdős problems — 322× in 21 months." },
+    ],
+  },
+  {
+    id: "cve_vulnerabilities",
+    name: "Published Software Vulnerabilities (CVEs)",
+    unit: "Official CVE records published / year",
+    shortUnit: "CVEs/yr",
+    description: "Annual published software security vulnerability records (CVE Program Official Metrics, cve.org; 2026 figure reflects Q1–Q3 YTD).",
+    color: "#F97316",
+    marker: "diamond",
+    isCustom: false,
+    active: false,
+    sources: [
+      {
+        title: "CVE Program — Official Published Record Metrics (1999–2026)",
+        url: "https://www.cve.org/About/Metrics",
+      },
+      {
+        title: "CISA — Known Exploited Vulnerabilities (KEV) Catalog",
+        url: "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+      },
+    ],
+    points: [
+      { yearsBeforePresent: yearsSinceYear(1999), timeLabel: "1999", era: "Early Internet", milestone: "CVE Program Launches", value: 321, note: "MITRE launches Common Vulnerabilities and Exposures with 321 records." },
+      { yearsBeforePresent: yearsSinceYear(2000), timeLabel: "2000", era: "Dot-Com Era", milestone: "1,438 CVEs", value: 1438, note: "Public vulnerability disclosure crosses 1,400 records per year." },
+      { yearsBeforePresent: yearsSinceYear(2005), timeLabel: "2005", era: "Web 2.0 Era", milestone: "Web Security Wave", value: 6708, note: "Browser and web-server flaws push annual CVEs past 6,700." },
+      { yearsBeforePresent: yearsSinceYear(2010), timeLabel: "2010", era: "Pre-Cloud Plateau", milestone: "4,639 CVEs", value: 4639, note: "Annual disclosures stabilize around 4,500–5,500 through the early 2010s." },
+      { yearsBeforePresent: yearsSinceYear(2015), timeLabel: "2015", era: "Cloud & Open Source", milestone: "6,494 CVEs", value: 6494, note: "Post-Heartbleed audits accelerate open-source security disclosure." },
+      { yearsBeforePresent: yearsSinceYear(2017), timeLabel: "2017", era: "Federated CNAs", milestone: "CNA Expansion (14.6k)", value: 14645, note: "MITRE expands CVE Numbering Authorities; annual published CVEs more than double." },
+      { yearsBeforePresent: yearsSinceYear(2020), timeLabel: "2020", era: "Remote & Cloud Surge", milestone: "18.4k CVEs", value: 18375, note: "Global cloud and remote-work software surfaces expand rapidly." },
+      { yearsBeforePresent: yearsSinceYear(2022), timeLabel: "2022", era: "Supply-Chain Security", milestone: "25.1k CVEs", value: 25059, note: "CISA KEV and SBOM initiatives drive systematic disclosure past 25,000/yr." },
+      { yearsBeforePresent: yearsBeforePresentPrecise(2023, 12), timeLabel: "2023", era: "Pre-Agent Era", milestone: "29.0k CVEs", value: 28961, note: "Published vulnerabilities approach 29,000 per year." },
+      { yearsBeforePresent: yearsBeforePresentPrecise(2024, 12), timeLabel: "2024", era: "Automated Discovery", milestone: "40k/yr Crossed", value: 40077, note: "Annual CVEs surge 38% to 40,077 as automated scanners and CNAs scale." },
+      { yearsBeforePresent: yearsBeforePresentPrecise(2025, 12), timeLabel: "2025", era: "AI-Assisted Fuzzing", milestone: "48.2k CVEs", value: 48244, note: "AI-assisted bug hunting and expanded CNAs lift annual disclosures to 48,244." },
+      { yearsBeforePresent: yearsBeforePresentPrecise(2026, 11), timeLabel: "2026 Q1–Q3", era: "AI Cyber Wave", milestone: "72.8k in 9 Months", value: 72812, note: "Official CVE.org Q1–Q3 2026 subtotal (72,812) already surpasses all of 2025 by 51%." },
     ],
   },
 ];

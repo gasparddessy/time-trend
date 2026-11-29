@@ -47,8 +47,8 @@ describe("Optimistic human-progress stories & full 18-card content audit", () =>
     }
   });
 
-  it("ensures all 18 curated stories have >= 8 rich milestone points, 100% notes, >= 2 verified sources, an OG spec, and an opening take", () => {
-    expect(STORY_PRESETS.length).toBe(18);
+  it("ensures all 20 curated stories have >= 8 rich milestone points, 100% notes, >= 2 verified sources, an OG spec, and an opening take", () => {
+    expect(STORY_PRESETS.length).toBe(20);
     for (const story of STORY_PRESETS) {
       expect(PRESET_OG_SPECS[story.id], `OG spec missing for ${story.id}`).toBeDefined();
       expect(

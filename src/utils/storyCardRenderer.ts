@@ -16,6 +16,7 @@ import { formatValueHuman } from "./formatters";
 import {
   computeCalmXAxisTicks,
   computeInlineEndpointLabels,
+  computeMilestoneStems,
   computeXAxisTicks,
   computeYScales,
   getStoryKeyYear,
@@ -220,10 +221,14 @@ export function buildCardTimeSpanFootnote(
   if (effectiveSpan >= 1_900_000) {
     return "2 million years of human history on one fair log scale";
   }
+  if (effectiveSpan <= 4) {
+    const months = Math.max(2, Math.round((effectiveSpan - 1) * 12));
+    return `${months} months on one fair log scale`;
+  }
   const rounded =
     effectiveSpan >= 10_000
       ? Math.round(effectiveSpan / 100) * 100
-      : Math.max(10, Math.round(effectiveSpan));
+      : Math.max(5, Math.round(effectiveSpan));
   return `${rounded.toLocaleString("en-US")} years on one fair log scale`;
 }
 
@@ -417,6 +422,8 @@ export interface RenderStoryCardOptions {
   } | null;
   /** WP16.1 You vs History (Guess) template: 0 = user guess, 1 = morphed into truth */
   guessMorphT?: number;
+  /** Phase B "Scale Shock": dynamic Y-axis ceiling that zooms out as the spike hits */
+  overrideYMax?: number | null;
 }
 
 /**
@@ -450,6 +457,7 @@ export function drawStoryCardOnCanvas(
     thenVsNowOverlay = null,
     crossoverPulse = null,
     guessMorphT,
+    overrideYMax = null,
   } = opts;
   const spec = SHARE_FORMAT_SPECS[format];
   const W = overrideWidth ?? spec.width;
@@ -827,6 +835,7 @@ export function drawStoryCardOnCanvas(
       yOffsets: story.yOffsets,
       theme: story.theme,
       yAxisKind: scaleProfile.yAxisKind,
+      overrideYMax,
     });
 
     const keyMoment = findKeyMomentTick(activeTrends, maxYbp);
@@ -1140,10 +1149,63 @@ export function drawStoryCardOnCanvas(
       return { trend, pts };
     });
 
-    // Draw calm editorial curves (primary in #C2410C accent, secondary in #A3A8AF grey, zero glow)
+    // Draw calm editorial curves (with optional Phase A area gradient, vertical inflection divider & regime color shift)
     const clampedDraw = Math.max(0, Math.min(1, drawProgress));
     const drawHeadX = plotLeft + clampedDraw * plotW;
     const isDrawingPhase = clampedDraw < 0.999;
+    const inflection = story.inflection ?? null;
+    const inflectionX =
+      inflection && logAlpha > 0.01
+        ? ox + xScaleSmart(inflection.ybp, story.p, layout, maxYbp, scaleProfile)
+        : null;
+    const showInflection =
+      inflection !== null &&
+      inflectionX !== null &&
+      inflectionX > plotLeft + 16 &&
+      inflectionX < plotRight - 10 &&
+      (!isDrawingPhase || drawHeadX >= inflectionX - 4);
+
+    let inflectionExcludeBox: { x: number; y: number; w: number; h: number } | null = null;
+    if (showInflection && inflection && inflectionX !== null) {
+      ctx.save();
+      ctx.globalAlpha = logAlpha;
+      ctx.strokeStyle = isLight ? "rgba(91, 97, 107, 0.45)" : "rgba(167, 176, 190, 0.42)";
+      ctx.lineWidth = 1.6;
+      ctx.setLineDash([6, 6]);
+      ctx.beginPath();
+      ctx.moveTo(inflectionX, plotTop + 4);
+      ctx.lineTo(inflectionX, plotBottom);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Editorial italic label beside the inflection divider (placed cleanly below top-right endpoint zone)
+      const labelFont = isWide ? 15 : 19;
+      ctx.font = `italic 500 ${labelFont}px ${SERIF}`;
+      ctx.fillStyle = palette.textSecondary;
+      const placeLeft = inflectionX > plotLeft + plotW * 0.48;
+      ctx.textAlign = placeLeft ? "right" : "left";
+      const infLabelX = placeLeft ? inflectionX - 14 : inflectionX + 14;
+      const nearRightEdge = inflectionX > plotRight - plotW * 0.25;
+      const infBaseY = nearRightEdge ? plotTop + 56 : plotTop + 26;
+      const infLines = wrapAllWords(
+        inflection.label,
+        Math.min(260, plotW * 0.44),
+        (s) => ctx.measureText(s).width
+      ).slice(0, 2);
+      let maxInfW = 0;
+      infLines.forEach((line, idx) => {
+        maxInfW = Math.max(maxInfW, ctx.measureText(line).width);
+        ctx.fillText(line, infLabelX, infBaseY + idx * (labelFont + 5));
+      });
+      const infBoxH = infLines.length * (labelFont + 5) + 12;
+      inflectionExcludeBox = {
+        x: (placeLeft ? infLabelX - maxInfW : infLabelX) - ox - 10,
+        y: infBaseY - labelFont - oy - 6,
+        w: maxInfW + 20,
+        h: infBoxH,
+      };
+      ctx.restore();
+    }
 
     ctx.save();
     ctx.beginPath();
@@ -1157,18 +1219,88 @@ export function drawStoryCardOnCanvas(
 
     seriesPaths.forEach(({ pts }, seriesIdx) => {
       const seriesColor = getCalmSeriesColor(seriesIdx, isLight ? "light" : "dark");
-      ctx.save();
-      ctx.strokeStyle = seriesColor;
-      ctx.lineWidth = seriesIdx === 0 ? (isWide ? 4.4 : 5.4) : (isWide ? 2.6 : 3.2);
-      ctx.lineJoin = "round";
-      ctx.lineCap = "round";
-      ctx.beginPath();
-      pts.forEach((pt, idx) => {
-        if (idx === 0) ctx.moveTo(ox + pt.x, oy + pt.y);
-        else ctx.lineTo(ox + pt.x, oy + pt.y);
-      });
-      ctx.stroke();
-      ctx.restore();
+      const useAreaFill =
+        seriesIdx === 0 && (Boolean(story.showAreaFill) || !isLight) && pts.length >= 2;
+      if (useAreaFill) {
+        ctx.save();
+        const grad = ctx.createLinearGradient(0, plotTop, 0, plotBottom);
+        if (isLight) {
+          grad.addColorStop(0, "rgba(194, 65, 12, 0.13)");
+          grad.addColorStop(1, "rgba(194, 65, 12, 0.0)");
+        } else if (inflection?.shiftRegimeColor) {
+          grad.addColorStop(0, "rgba(96, 165, 250, 0.22)");
+          grad.addColorStop(1, "rgba(13, 16, 23, 0.0)");
+        } else {
+          grad.addColorStop(0, "rgba(249, 115, 22, 0.24)");
+          grad.addColorStop(1, "rgba(13, 16, 23, 0.0)");
+        }
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.moveTo(ox + pts[0].x, plotBottom);
+        pts.forEach((pt) => {
+          ctx.lineTo(ox + pt.x, oy + pt.y);
+        });
+        ctx.lineTo(ox + pts[pts.length - 1].x, plotBottom);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+
+      const useRegimeSplit =
+        seriesIdx === 0 &&
+        Boolean(inflection?.shiftRegimeColor) &&
+        inflectionX !== null;
+
+      if (useRegimeSplit && inflectionX !== null) {
+        const preColor = ed.preInflectionCurve;
+        const strokeW = isWide ? 4.4 : 5.4;
+        // Pre-inflection calm segment
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(plotLeft - 12, plotTop - 12, Math.max(0, inflectionX - plotLeft + 12), plotH + 24);
+        ctx.clip();
+        ctx.strokeStyle = preColor;
+        ctx.lineWidth = strokeW;
+        ctx.lineJoin = "round";
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        pts.forEach((pt, idx) => {
+          if (idx === 0) ctx.moveTo(ox + pt.x, oy + pt.y);
+          else ctx.lineTo(ox + pt.x, oy + pt.y);
+        });
+        ctx.stroke();
+        ctx.restore();
+
+        // Post-inflection high-contrast accent segment
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(inflectionX, plotTop - 12, Math.max(0, plotRight - inflectionX + 16), plotH + 24);
+        ctx.clip();
+        ctx.strokeStyle = seriesColor;
+        ctx.lineWidth = strokeW;
+        ctx.lineJoin = "round";
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        pts.forEach((pt, idx) => {
+          if (idx === 0) ctx.moveTo(ox + pt.x, oy + pt.y);
+          else ctx.lineTo(ox + pt.x, oy + pt.y);
+        });
+        ctx.stroke();
+        ctx.restore();
+      } else {
+        ctx.save();
+        ctx.strokeStyle = seriesColor;
+        ctx.lineWidth = seriesIdx === 0 ? (isWide ? 4.4 : 5.4) : (isWide ? 2.6 : 3.2);
+        ctx.lineJoin = "round";
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        pts.forEach((pt, idx) => {
+          if (idx === 0) ctx.moveTo(ox + pt.x, oy + pt.y);
+          else ctx.lineTo(ox + pt.x, oy + pt.y);
+        });
+        ctx.stroke();
+        ctx.restore();
+      }
     });
 
     // Optional Phase 8 + WP16.1 "Guess the curve" prediction dashed line morphing into truth
@@ -1403,73 +1535,154 @@ export function drawStoryCardOnCanvas(
       ctx.save();
       ctx.globalAlpha = logAlpha;
 
-      // WP16.4: Unified canonical annotated key point + collision-checked 1–2 line wrapped label
+      // Phase A: Multi-milestone vertical/angled leader stems OR canonical single key-moment callout
       const primarySeries = seriesPaths[0];
       if (primarySeries && primarySeries.pts.length >= 2) {
-        const bestPt = selectCanonicalKeyPoint(
-          primarySeries.pts,
-          maxYbp,
-          activeTrends[0],
-          activeTrends.slice(1)
-        );
-        if (bestPt) {
-          const px = ox + bestPt.x;
-          const py = oy + bestPt.y;
-          const showKeyCallout = !isDrawingPhase || drawHeadX >= px - 6;
-          if (showKeyCallout) {
-            const inlineEndpoints = computeInlineEndpointLabels({
-              seriesPaths,
-              layout,
-              isMobile: isWide,
-            });
-            const placed = placeKeyAnnotation({
-              px: bestPt.x,
-              py: bestPt.y,
-              timeLabel: bestPt.pt.timeLabel,
-              milestone: bestPt.pt.milestone,
-              seriesPaths,
-              endpointBoxes: inlineEndpoints.map((e) => e.box),
-              layout,
-              isMobile: isWide,
-            });
+        const inlineEndpoints = computeInlineEndpointLabels({
+          seriesPaths,
+          layout,
+          isMobile: isWide,
+        });
 
-            ctx.fillStyle = palette.accent;
-            ctx.beginPath();
-            ctx.arc(px, py, isWide ? 6.5 : 8, 0, Math.PI * 2);
-            ctx.fill();
+        if (story.showMilestoneStems) {
+          const stemFontSize = isWide ? 16 : 20;
+          const primaryLatest = primarySeries.pts[primarySeries.pts.length - 1];
+          const extraExcludeBoxes = [
+            ...inlineEndpoints.map((e) => ({
+              x: e.box.x - 16,
+              y: e.box.y - 12,
+              w: e.box.w + 32,
+              h: e.box.h + 24,
+            })),
+            ...(primaryLatest
+              ? [
+                  {
+                    x: layout.width - layout.padRight - 220,
+                    y: Math.max(layout.padTop, primaryLatest.y - 44),
+                    w: 226,
+                    h: 58,
+                  },
+                ]
+              : []),
+            ...(inflectionExcludeBox ? [inflectionExcludeBox] : []),
+          ];
+          const stems = computeMilestoneStems({
+            primaryPts: primarySeries.pts,
+            layout,
+            isMobile: isWide,
+            inflectionYbp: story.inflection?.ybp ?? null,
+            endpointBoxes: extraExcludeBoxes,
+            maxCount: isWide ? 4 : 5,
+            charWidth: isWide ? 9.5 : 11.8,
+            boxHeight: isWide ? 22 : 28,
+          });
+          for (const st of stems) {
+            const px = ox + st.px;
+            const py = oy + st.py;
+            if (isDrawingPhase && drawHeadX < px - 4) continue;
 
-            ctx.strokeStyle = palette.textSecondary;
-            ctx.lineWidth = 1.6;
+            // Smooth pop-in alpha as the drawing head sweeps past each milestone
+            const popAlpha = isDrawingPhase
+              ? Math.min(1, Math.max(0.15, (drawHeadX - px + 4) / 38))
+              : 1;
+            const dotColor =
+              story.inflection?.shiftRegimeColor && !st.isPostInflection
+                ? ed.preInflectionCurve
+                : palette.accent;
+
+            ctx.save();
+            ctx.globalAlpha = logAlpha * popAlpha;
+
+            // Crisp leader stem
+            ctx.strokeStyle = isLight ? "rgba(91, 97, 107, 0.55)" : "rgba(167, 176, 190, 0.5)";
+            ctx.lineWidth = 1.4;
             ctx.beginPath();
-            ctx.moveTo(ox + placed.lineStartX, oy + placed.lineStartY);
-            ctx.lineTo(ox + placed.lineEndX, oy + placed.lineEndY);
+            ctx.moveTo(px, py);
+            ctx.lineTo(ox + st.stemEndX, oy + st.stemEndY);
             ctx.stroke();
 
-            const titleFontSize = isWide ? 18 : 24;
-            const subFontSize = isWide ? 16 : 22;
-            const subLineStep = isWide ? 20 : 26;
-            const drawTextX = ox + placed.textX;
-            const drawTitleY = oy + placed.box.y + titleFontSize * 0.85;
+            // Milestone dot with subtle ring
+            ctx.fillStyle = dotColor;
+            ctx.beginPath();
+            ctx.arc(px, py, isWide ? 5.5 : 7, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = palette.cardBg;
+            ctx.lineWidth = 2;
+            ctx.stroke();
 
-            ctx.textAlign = placed.anchor === "end" ? "right" : "left";
+            // Milestone text label
+            ctx.font = `500 ${stemFontSize}px ${SANS}`;
             ctx.fillStyle = palette.textPrimary;
-            ctx.font = `700 ${titleFontSize}px ${SANS}`;
-            ctx.fillText(placed.timeLabel, drawTextX, drawTitleY);
+            ctx.textAlign =
+              st.anchor === "end"
+                ? "right"
+                : st.anchor === "start"
+                  ? "left"
+                  : "center";
+            ctx.fillText(st.label, ox + st.labelX, oy + st.labelY);
+            ctx.restore();
+          }
+        } else {
+          const bestPt = selectCanonicalKeyPoint(
+            primarySeries.pts,
+            maxYbp,
+            activeTrends[0],
+            activeTrends.slice(1)
+          );
+          if (bestPt) {
+            const px = ox + bestPt.x;
+            const py = oy + bestPt.y;
+            const showKeyCallout = !isDrawingPhase || drawHeadX >= px - 6;
+            if (showKeyCallout) {
+              const placed = placeKeyAnnotation({
+                px: bestPt.x,
+                py: bestPt.y,
+                timeLabel: bestPt.pt.timeLabel,
+                milestone: bestPt.pt.milestone,
+                seriesPaths,
+                endpointBoxes: inlineEndpoints.map((e) => e.box),
+                layout,
+                isMobile: isWide,
+              });
 
-            ctx.fillStyle = palette.textSecondary;
-            ctx.font = `400 ${subFontSize}px ${SANS}`;
-            placed.milestoneLines.forEach((line, lIdx) => {
-              ctx.fillText(
-                line,
-                drawTextX,
-                drawTitleY + subLineStep * (lIdx + 1)
-              );
-            });
+              ctx.fillStyle = palette.accent;
+              ctx.beginPath();
+              ctx.arc(px, py, isWide ? 6.5 : 8, 0, Math.PI * 2);
+              ctx.fill();
+
+              ctx.strokeStyle = palette.textSecondary;
+              ctx.lineWidth = 1.6;
+              ctx.beginPath();
+              ctx.moveTo(ox + placed.lineStartX, oy + placed.lineStartY);
+              ctx.lineTo(ox + placed.lineEndX, oy + placed.lineEndY);
+              ctx.stroke();
+
+              const titleFontSize = isWide ? 18 : 24;
+              const subFontSize = isWide ? 16 : 22;
+              const subLineStep = isWide ? 20 : 26;
+              const drawTextX = ox + placed.textX;
+              const drawTitleY = oy + placed.box.y + titleFontSize * 0.85;
+
+              ctx.textAlign = placed.anchor === "end" ? "right" : "left";
+              ctx.fillStyle = palette.textPrimary;
+              ctx.font = `700 ${titleFontSize}px ${SANS}`;
+              ctx.fillText(placed.timeLabel, drawTextX, drawTitleY);
+
+              ctx.fillStyle = palette.textSecondary;
+              ctx.font = `400 ${subFontSize}px ${SANS}`;
+              placed.milestoneLines.forEach((line, lIdx) => {
+                ctx.fillText(
+                  line,
+                  drawTextX,
+                  drawTitleY + subLineStep * (lIdx + 1)
+                );
+              });
+            }
           }
         }
       }
 
-      // Direct Inline Endpoint Labels above curve ends (fade in once curve finishes spiking)
+      // Direct Inline Endpoint Labels + Primary Glowing Endpoint Dot
       const endpointAlpha = isDrawingPhase
         ? Math.max(0, Math.min(1, (clampedDraw - 0.92) / 0.08))
         : 1;
@@ -1479,6 +1692,27 @@ export function drawStoryCardOnCanvas(
         seriesPaths.forEach(({ trend, pts }, seriesIdx) => {
           const latest = pts[pts.length - 1];
           if (!latest) return;
+
+          if (seriesIdx === 0) {
+            const ex = ox + latest.x;
+            const ey = oy + latest.y;
+            // Subtle ambient glow ring on dark editorial or highlighted endpoints
+            ctx.save();
+            ctx.fillStyle = palette.accent;
+            ctx.globalAlpha = logAlpha * endpointAlpha * (isLight ? 0.18 : 0.3);
+            ctx.beginPath();
+            ctx.arc(ex, ey, isWide ? 12 : 15, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.globalAlpha = logAlpha * endpointAlpha;
+            ctx.beginPath();
+            ctx.arc(ex, ey, isWide ? 5.5 : 7, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = palette.cardBg;
+            ctx.lineWidth = 2;
+            ctx.stroke();
+            ctx.restore();
+          }
+
           const label =
             story.yMode === "relative"
               ? formatGrowthMultiplier(
@@ -1486,12 +1720,21 @@ export function drawStoryCardOnCanvas(
                   trend.points[trend.points.length - 1].value
                 )
               : formatValueHuman(latest.pt.value, trend.shortUnit);
+          const prevPt = pts.length >= 2 ? pts[pts.length - 2] : null;
+          const isFallingAtEnd = Boolean(prevPt && latest.y > prevPt.y + 6);
+          const nearBottom = oy + latest.y > plotBottom - 36;
+          const endX = isFallingAtEnd && nearBottom ? plotRight - 42 : plotRight;
+          const endY = isFallingAtEnd
+            ? nearBottom
+              ? Math.min(plotBottom - 10, oy + latest.y - 2)
+              : Math.min(plotBottom - 10, oy + latest.y + (isWide ? 22 : 28))
+            : Math.max(plotTop + badgeFontSize, oy + latest.y - (isWide ? 14 : 18));
           ctx.fillStyle = seriesIdx === 0 ? palette.accent : palette.textSecondary;
           drawPowerText(
             ctx,
             label,
-            plotRight,
-            Math.max(plotTop + badgeFontSize, oy + latest.y - (isWide ? 12 : 16)),
+            endX,
+            endY,
             "right",
             isWide ? 17 : 22,
             seriesIdx === 0 ? "600" : "400",
@@ -1504,7 +1747,7 @@ export function drawStoryCardOnCanvas(
     }
   }
 
-  // P0 Draw & Spike: Calm light-editorial live Year Counter pill while drawing
+  // P0 Draw & Spike / Scale Shock: Live Year Counter pill while drawing
   if (yearCounterLabel) {
     ctx.save();
     const ycFont = isWide ? 22 : 30;
@@ -1515,7 +1758,11 @@ export function drawStoryCardOnCanvas(
     const pillX = plotLeft + 10;
     const pillY = plotTop + 10;
     drawRoundedRect(ctx, pillX, pillY, pillW, pillH, pillH / 2);
-    ctx.fillStyle = yearCounterHighlight ? "#FFF5F0" : palette.cardBg;
+    ctx.fillStyle = yearCounterHighlight
+      ? isLight
+        ? "#FFF5F0"
+        : "rgba(249, 115, 22, 0.18)"
+      : palette.cardBg;
     ctx.fill();
     ctx.strokeStyle = yearCounterHighlight ? palette.accent : palette.cardBorder;
     ctx.lineWidth = yearCounterHighlight ? 2.5 : 1.6;

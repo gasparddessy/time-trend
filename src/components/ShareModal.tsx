@@ -186,7 +186,7 @@ export function ShareModal({
   const [draftMode, setDraftMode] = useState<"post" | "poll">("post");
   const [hookStyle, setHookStyle] = useState<HookStyle>("shocking");
   const [themeManuallyChosen, setThemeManuallyChosen] = useState(false);
-  const [videoStyle, setVideoStyle] = useState<VideoAnimationStyle>("draw_spike");
+  const [videoStyle, setVideoStyle] = useState<VideoAnimationStyle>("scale_shock");
   const [aiSuggesting, setAiSuggesting] = useState(false);
   const [aiBadge, setAiBadge] = useState<string | null>(null);
   const [videoExportProgress, setVideoExportProgress] = useState<number | null>(
@@ -470,6 +470,7 @@ export function ShareModal({
         story,
         trends,
         platform,
+        animationStyle: videoStyle,
         onProgress: (frac) => setVideoExportProgress(frac),
       });
       const gifName = `hucurve-${story.id}-4x5.gif`;
@@ -478,7 +479,7 @@ export function ShareModal({
         storyId: story.id,
         ext: "gif",
         format: "portrait",
-        style: "draw_spike",
+        style: videoStyle,
       });
       flashFeedback(`Saved 4:5 looping GIF (${gifName})!`, true);
     } catch (err) {
@@ -782,21 +783,25 @@ export function ShareModal({
                     type="button"
                     onClick={() =>
                       setVideoStyle((s) =>
-                        s === "draw_spike"
-                          ? "reveal"
-                          : s === "reveal"
-                            ? "powers_zoom"
-                            : "draw_spike"
+                        s === "scale_shock"
+                          ? "draw_spike"
+                          : s === "draw_spike"
+                            ? "reveal"
+                            : s === "reveal"
+                              ? "powers_zoom"
+                              : "scale_shock"
                       )
                     }
                     className="px-2 py-1.5 text-[10px] font-semibold text-[var(--hc-accent)] border-r border-[var(--hc-accent)]/25 hover:bg-[var(--hc-accent)]/15 cursor-pointer"
-                    title="Switch animation: Draw & Spike, Normal→Log Reveal, or Time Zoom"
+                    title="Switch animation: Scale Shock, Draw & Spike, Normal→Log Reveal, or Time Zoom"
                   >
-                    {videoStyle === "draw_spike"
-                      ? "Draw & Spike"
-                      : videoStyle === "powers_zoom"
-                        ? "Time Zoom"
-                        : "Reveal"}
+                    {videoStyle === "scale_shock"
+                      ? "Scale Shock"
+                      : videoStyle === "draw_spike"
+                        ? "Draw & Spike"
+                        : videoStyle === "powers_zoom"
+                          ? "Time Zoom"
+                          : "Reveal"}
                   </button>
                   <button
                     type="button"

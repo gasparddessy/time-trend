@@ -6,6 +6,7 @@ import type {
   Trend,
 } from "../types/trend";
 import { formatValueHuman } from "../utils/formatters";
+import { yearsBeforePresentPrecise, yearsSinceYear } from "./builtinTrends";
 
 export type StoryPresetId =
   | "speed"
@@ -25,7 +26,9 @@ export type StoryPresetId =
   | "carbon_emissions"
   | "solar_power_price"
   | "reading_genes"
-  | "plastic";
+  | "plastic"
+  | "ai_math_proofs"
+  | "cyber_vulnerabilities";
 
 export const DEFAULT_FRAME_LINE =
   "2 million years of human history on one fair log scale, where every era gets room.";
@@ -475,6 +478,68 @@ export const ALL_STORY_PRESETS: readonly StoryPreset[] = [
     showCredit: true,
     source: "human",
   },
+  {
+    id: "ai_math_proofs",
+    presetId: "ai_math_proofs",
+    order: 19,
+    addedAt: "2026-11-29",
+    label: "AI & Erdős Math Proofs",
+    shortLabel: "AI Math",
+    trendIds: ["erdos_lean_proofs"],
+    accentTrendId: "erdos_lean_proofs",
+    pinnedTrendIds: ["erdos_lean_proofs"],
+    yOffsets: {},
+    timeWindow: "century",
+    yMode: "multi",
+    yRatio: 1.0,
+    p: 0.55,
+    hook: "From 1 to 322 machine-verified Erdős proofs in 21 months.",
+    headline:
+      "Formal Lean-verified proofs in the Erdős open-problems database surged 322× between Feb 2025 and Nov 2026.",
+    frameLine: "Verified monthly from teorth/erdosproblems (Thomas Bloom & Terence Tao).",
+    subheading: "Linear months · Feb 2025 → Nov 2026",
+    inflection: {
+      ybp: yearsBeforePresentPrecise(2025, 12),
+      label: "AI + Lean wave, Dec 2025",
+      shiftRegimeColor: true,
+    },
+    showMilestoneStems: true,
+    showAreaFill: true,
+    theme: "dark",
+    showCredit: true,
+    source: "human",
+  },
+  {
+    id: "cyber_vulnerabilities",
+    presetId: "cyber_vulnerabilities",
+    order: 20,
+    addedAt: "2026-11-29",
+    label: "Software Vulnerabilities Surge",
+    shortLabel: "Cyber CVEs",
+    trendIds: ["cve_vulnerabilities"],
+    accentTrendId: "cve_vulnerabilities",
+    pinnedTrendIds: ["cve_vulnerabilities"],
+    yOffsets: {},
+    timeWindow: "century",
+    yMode: "multi",
+    yRatio: 1.0,
+    p: 0.55,
+    hook: "Software flaws jumped from 321 a year to 72,812 in 9 months.",
+    headline:
+      "Official published CVE records rose 227× since 1999 — with Q1–Q3 2026 already 51% above all of 2025.",
+    frameLine: "Official CVE Program published metrics (cve.org) · 1999 → Q3 2026.",
+    subheading: "Linear years · 1999 → Q3 2026",
+    inflection: {
+      ybp: yearsSinceYear(2024),
+      label: "AI-assisted discovery, 2024",
+      shiftRegimeColor: true,
+    },
+    showMilestoneStems: true,
+    showAreaFill: true,
+    theme: "dark",
+    showCredit: true,
+    source: "human",
+  },
 ];
 
 /**
@@ -719,6 +784,9 @@ export function buildActiveStory(params: {
       customHeadline?.trim() || buildPlainHeadline(activeTrends, matchedStory),
     frameLine: matchedStory?.frameLine ?? DEFAULT_FRAME_LINE,
     pinnedCallouts,
+    inflection: matchedStory?.inflection,
+    showMilestoneStems: matchedStory?.showMilestoneStems,
+    showAreaFill: matchedStory?.showAreaFill,
     theme,
     showCredit,
     source: matchedStory ? "human" : "template",

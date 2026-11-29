@@ -311,7 +311,7 @@ export function MobileShareSheet({
         trends,
         format: videoFormat,
         platform: videoFormat === "story" ? "instagram" : "linkedin",
-        animationStyle: "draw_spike",
+        animationStyle: "scale_shock",
         onProgress: (f) => setVideoProgress(f),
       });
       triggerDownload(res.blob, `hucurve-${story.id}-${ratioTag}.${res.ext}`, res.mimeType);
@@ -324,7 +324,7 @@ export function MobileShareSheet({
         storyId: story.id,
         ext: res.ext,
         format: videoFormat,
-        style: "draw_spike",
+        style: "scale_shock",
         source: "mobile_sheet",
       });
       showStatus(`Saved ${ratioLabel} video.`, true);
@@ -343,6 +343,7 @@ export function MobileShareSheet({
         story,
         trends,
         platform: "x",
+        animationStyle: "scale_shock",
         onProgress: (f) => setVideoProgress(f),
       });
       triggerDownload(res.blob, `hucurve-${story.id}-4x5.gif`, res.mimeType);
@@ -350,7 +351,7 @@ export function MobileShareSheet({
         storyId: story.id,
         ext: "gif",
         format: "portrait",
-        style: "draw_spike",
+        style: "scale_shock",
         source: "mobile_sheet",
       });
       showStatus("Saved 4:5 looping GIF.", true);

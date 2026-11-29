@@ -218,7 +218,7 @@ export function xScaleLinear(
   maxYbp: number = MAX_YBP
 ): number {
   const plotW = layout.width - layout.padLeft - layout.padRight;
-  const safeMax = Math.max(2, maxYbp);
+  const safeMax = Math.max(1.15, maxYbp);
   const clamped = Math.max(1, Math.min(MAX_YBP, ybp));
   const xNorm = 1 - (clamped - 1) / (safeMax - 1);
   return layout.padLeft + xNorm * plotW;
@@ -274,17 +274,20 @@ export function resolveSmartScaleProfile(params: {
   const xAxisKind: ScaleAxisKind =
     maxYbp <= 300 || oldestDataYbp <= 300 ? "linear" : "log";
 
+  const isSubYearSpan = oldestDataYbp <= 5;
   const windowStartYear = Math.round(currentYear - maxYbp);
   const rawOldestYear = Math.round(currentYear - oldestDataYbp);
   const rawSpanYears = Math.max(10, currentYear - rawOldestYear);
   const snapStep = rawSpanYears <= 35 ? 5 : 10;
   const snappedOldestYear = Math.floor(rawOldestYear / snapStep) * snapStep;
   // Tight-fit linear start year (e.g. Plastic -> 1950, Compute -> 1890, Child Survival -> 1800)
-  const linearStartYear = Math.max(
-    windowStartYear,
-    Math.min(currentYear - 10, snappedOldestYear)
-  );
-  const linearStartYbp = Math.max(2, yearsSinceYear(linearStartYear));
+  // For sub-year AI-era spans (<= 5 yr), fit tightly to actual oldestDataYbp (no forced 10-yr pad)
+  const linearStartYear = isSubYearSpan
+    ? Math.floor(currentYear - (oldestDataYbp - 1))
+    : Math.max(windowStartYear, Math.min(currentYear - 10, snappedOldestYear));
+  const linearStartYbp = isSubYearSpan
+    ? Math.max(1.25, oldestDataYbp)
+    : Math.max(2, yearsSinceYear(linearStartYear));
 
   // Rule 2: Linear Y-axis for single-curve small-range metrics (< 15×), Log for >= 15× or multi-curve
   const canToggleYScale = yMode === "multi" && activeTrends.length === 1;
@@ -314,7 +317,12 @@ export function resolveSmartScaleProfile(params: {
         : yAxisKind === "linear"
           ? `Linear scale${unitSuffix}`
           : "Log scale (×10)";
-  const xAxisLabel = xAxisKind === "linear" ? "Linear years" : "Log time";
+  const xAxisLabel =
+    xAxisKind === "linear"
+      ? isSubYearSpan
+        ? "Linear months"
+        : "Linear years"
+      : "Log time";
 
   return {
     xAxisKind,
@@ -463,6 +471,8 @@ export function computeYScales(params: {
   yOffsets?: Record<string, number>;
   theme?: "dark" | "light";
   yAxisKind?: ScaleAxisKind;
+  /** Optional dynamic Y-axis ceiling for "Scale Shock" auto-zooming animations */
+  overrideYMax?: number | null;
 }): ComputedChartScales {
   const {
     activeTrends,
@@ -473,6 +483,7 @@ export function computeYScales(params: {
     yOffsets = {},
     theme = "dark",
     yAxisKind: requestedYAxisKind,
+    overrideYMax = null,
   } = params;
   const gridStroke = theme === "light" ? "#e2e8f0" : "#1E293B";
   const gridBaseStroke = theme === "light" ? "#cbd5e1" : "#334155";
@@ -510,15 +521,26 @@ export function computeYScales(params: {
     const isPct = isPercentageUnit(trend.shortUnit, trend.unit);
     const vals = trend.points.map((pt) => pt.value).filter((v) => v > 0);
     const dataMin = vals.length > 0 ? Math.min(...vals) : 1;
-    const dataMax = vals.length > 0 ? Math.max(...vals) : 10;
-    const ratio = dataMax / Math.max(1e-12, dataMin);
+    const rawDataMax = vals.length > 0 ? Math.max(...vals) : 10;
+    const dataMax =
+      typeof overrideYMax === "number" && overrideYMax > dataMin
+        ? overrideYMax
+        : rawDataMax;
+    const ratio = rawDataMax / Math.max(1e-12, dataMin);
 
     resolvedYAxisKind =
       requestedYAxisKind ?? (ratio < 15 ? "linear" : "log");
 
     if (resolvedYAxisKind === "linear") {
       const lin = computeNiceLinearAxis(dataMin, dataMax, isPct);
-      const linSpan = Math.max(1e-9, lin.max - lin.min);
+      // Smooth continuous ceiling during Scale Shock animation instead of discrete jumps
+      const effectiveMax =
+        typeof overrideYMax === "number" && overrideYMax > dataMin
+          ? isPct
+            ? Math.min(100, overrideYMax)
+            : overrideYMax
+          : lin.max;
+      const linSpan = Math.max(1e-9, effectiveMax - lin.min);
       const yFn = (val: number) => {
         const frac = (val - lin.min) / linSpan;
         return plotBottom - frac * plotH;
@@ -573,7 +595,11 @@ export function computeYScales(params: {
 
     let tMin: number;
     let tMax: number;
-    if (rawSpan <= 3.2) {
+    if (typeof overrideYMax === "number" && overrideYMax > dataMin) {
+      // Smooth continuous log ceiling for Scale Shock auto-zooming animation
+      tMin = Math.floor(dataMinL);
+      tMax = Math.max(tMin + 1, dataMaxL + 0.08);
+    } else if (rawSpan <= 3.2) {
       // Snap tightly to 1-2-5 nice boundaries so curves fill 65-85% of height
       const snapDown = (l: number) => {
         const e = Math.floor(l);
@@ -634,7 +660,7 @@ export function computeYScales(params: {
             labelColor: trend.color,
           });
         }
-        if (Math.abs(lastTickY - y) >= 24) {
+        if (Math.abs(lastTickY - y) >= 28) {
           lastTickY = y;
           ticks.push({ y, label });
         }
@@ -1443,9 +1469,42 @@ export function computeCalmXAxisTicks(params: {
   const overlapsHoriz = (a: RectBox, b: RectBox) =>
     a.x < b.x + b.w + minClearGap && a.x + a.w + minClearGap > b.x;
 
-  // Linear calendar X-axis branch (modern <= 300-year spans): clean evenly spaced calendar ticks!
+  // Linear calendar X-axis branch (modern <= 300-year spans): clean evenly spaced calendar or monthly ticks!
   if (scaleProfile && scaleProfile.xAxisKind === "linear") {
     const currentYear = new Date().getFullYear();
+    const currentMonthIdx = new Date().getMonth(); // 0..11
+    const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+    // Sub-year monthly axis for short AI-era spans (e.g. Feb 2025 -> Nov 2026)
+    if (scaleProfile.linearStartYbp <= 5) {
+      const presentFrac = currentYear + currentMonthIdx / 12;
+      const startFrac = presentFrac - (scaleProfile.linearStartYbp - 1);
+      const formatMonthTick = (fracYr: number) => {
+        const totalMonths = Math.round(fracYr * 12);
+        const yr = Math.floor(totalMonths / 12);
+        const mo = ((totalMonths % 12) + 12) % 12;
+        return `${MONTH_NAMES[mo]} '${String(yr).slice(-2)}`;
+      };
+      const startTick = makeTick(formatMonthTick(startFrac), plotLeft, "start");
+      const endTick = makeTick(formatMonthTick(presentFrac), plotRight, "end");
+      const accepted: CalmXAxisTick[] = [startTick, endTick];
+
+      const totalSpanMonths = Math.max(4, Math.round((presentFrac - startFrac) * 12));
+      const monthStep = totalSpanMonths <= 14 ? 3 : totalSpanMonths <= 28 ? 6 : 12;
+      const startTotalMonths = Math.round(startFrac * 12);
+      const endTotalMonths = Math.round(presentFrac * 12);
+      for (let m = startTotalMonths + monthStep; m <= endTotalMonths - Math.max(2, monthStep * 0.45); m += monthStep) {
+        const frac = m / 12;
+        const ybp = Math.max(1, 1 + (presentFrac - frac));
+        const x = xScaleLinear(ybp, layout, scaleProfile.linearStartYbp);
+        const cand = makeTick(formatMonthTick(frac), x, "middle");
+        if (!accepted.some((t) => overlapsHoriz(cand.box, t.box))) {
+          accepted.push(cand);
+        }
+      }
+      return accepted.sort((a, b) => a.x - b.x);
+    }
+
     const startYear = scaleProfile.linearStartYear;
     const spanYears = Math.max(10, currentYear - startYear);
     const startTick = makeTick(String(startYear), plotLeft, "start");
@@ -1946,4 +2005,233 @@ export function placeKeyAnnotation(params: {
   }
 
   return best!;
+}
+
+export interface MilestoneStemLayout {
+  px: number;
+  py: number;
+  ybp: number;
+  labelX: number;
+  labelY: number;
+  stemEndX: number;
+  stemEndY: number;
+  anchor: "start" | "middle" | "end";
+  label: string;
+  timeLabel: string;
+  isPostInflection: boolean;
+  box: RectBox;
+}
+
+/**
+ * Phase A: Collision-free multi-milestone vertical/angled leader stems directly
+ * on the primary curve (inspired by editorial math/tech timeline charts).
+ * Places up to `maxCount` non-overlapping milestone callouts with crisp leader stems.
+ */
+export function computeMilestoneStems(params: {
+  primaryPts: ReadonlyArray<RenderedPoint>;
+  layout: ChartLayout;
+  isMobile: boolean;
+  inflectionYbp?: number | null;
+  endpointBoxes?: ReadonlyArray<RectBox>;
+  maxCount?: number;
+  /** Optional font-width calibration (e.g. ~11px on 1080px canvas vs ~6.9px on SVG) */
+  charWidth?: number;
+  boxHeight?: number;
+}): MilestoneStemLayout[] {
+  const {
+    primaryPts,
+    layout,
+    isMobile,
+    inflectionYbp = null,
+    endpointBoxes = [],
+    maxCount = isMobile ? 4 : 5,
+    charWidth,
+    boxHeight,
+  } = params;
+
+  if (primaryPts.length < 3) return [];
+
+  const plotLeft = layout.padLeft;
+  const plotRight = layout.width - layout.padRight;
+  const plotTop = layout.padTop;
+  const plotBottom = layout.height - layout.padBottom;
+  const plotW = plotRight - plotLeft;
+  const charW = charWidth ?? (isMobile ? 6.0 : 7.0);
+  const boxH = boxHeight ?? (isMobile ? 16 : 22);
+  const lastPt = primaryPts[primaryPts.length - 1];
+
+  // Score every interior milestone (skip last endpoint and points colliding right beside endpoint)
+  const candidates: Array<{
+    rp: RenderedPoint;
+    label: string;
+    score: number;
+  }> = [];
+
+  for (let i = 0; i < primaryPts.length - 1; i++) {
+    const rp = primaryPts[i];
+    if (rp.x < plotLeft + 10 || rp.x > plotRight - 14) continue;
+    // Leave generous breathing room around the final endpoint dot + value badge
+    if (
+      lastPt &&
+      plotRight - rp.x < plotW * 0.14 &&
+      Math.abs(rp.y - lastPt.y) < boxH * 2.5
+    ) {
+      continue;
+    }
+    const raw = (rp.pt.milestone || "").trim();
+    if (!raw || /^today$/i.test(raw)) continue;
+    const short =
+      raw.length > (isMobile ? 20 : 26)
+        ? `${raw.slice(0, isMobile ? 19 : 25)}…`
+        : raw;
+
+    let score = 20;
+    if (i === 0) score += 14;
+    if (i > 0) {
+      const prev = primaryPts[i - 1];
+      const jump = Math.abs(
+        Math.log10(Math.max(1e-12, rp.pt.value) / Math.max(1e-12, prev.pt.value))
+      );
+      score += Math.min(45, jump * 20);
+    }
+    if (
+      typeof inflectionYbp === "number" &&
+      rp.pt.yearsBeforePresent <= inflectionYbp * 1.05
+    ) {
+      score += 12;
+    }
+    candidates.push({ rp, label: short, score });
+  }
+
+  candidates.sort((a, b) => b.score - a.score);
+
+  const placed: MilestoneStemLayout[] = [];
+  const placedBoxes: RectBox[] = [...endpointBoxes];
+
+  const overlaps = (a: RectBox, b: RectBox, pad = 10) =>
+    a.x < b.x + b.w + pad &&
+    a.x + a.w + pad > b.x &&
+    a.y < b.y + b.h + pad &&
+    a.y + a.h + pad > b.y;
+
+  const hitsCurve = (box: RectBox) => {
+    const padBox: RectBox = {
+      x: box.x - 5,
+      y: box.y - 5,
+      w: box.w + 10,
+      h: box.h + 10,
+    };
+    for (let i = 1; i < primaryPts.length; i++) {
+      if (
+        segmentIntersectsRect(
+          primaryPts[i - 1].x,
+          primaryPts[i - 1].y,
+          primaryPts[i].x,
+          primaryPts[i].y,
+          padBox
+        )
+      ) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  const minDotHorizGap = Math.max(isMobile ? 42 : 58, plotW * 0.13);
+
+  for (const cand of candidates) {
+    if (placed.length >= maxCount) break;
+    const { rp, label } = cand;
+    // Spread stems cleanly across the timeline instead of bunching in one narrow band
+    if (
+      placed.some(
+        (p) => Math.abs(p.px - rp.x) < minDotHorizGap && Math.abs(p.py - rp.y) < boxH * 3.2
+      )
+    ) {
+      continue;
+    }
+
+    const boxW = Math.min(
+      Math.max(140, plotW * 0.34),
+      Math.max(60, Math.ceil(label.length * charW) + 14)
+    );
+    const isRightHalf = rp.x > plotLeft + plotW * 0.56;
+
+    const offsets: Array<{
+      dx: number;
+      dy: number;
+      anchor: "start" | "middle" | "end";
+    }> = isRightHalf
+      ? [
+          { dx: -20, dy: -26, anchor: "end" },
+          { dx: -24, dy: -56, anchor: "end" },
+          { dx: -22, dy: 28, anchor: "end" },
+          { dx: -28, dy: -88, anchor: "end" },
+        ]
+      : [
+          { dx: 0, dy: -54, anchor: "middle" },
+          { dx: 0, dy: -90, anchor: "middle" },
+          { dx: 16, dy: 34, anchor: "start" },
+          { dx: 0, dy: -34, anchor: "middle" },
+          { dx: 0, dy: -124, anchor: "middle" },
+        ];
+
+    for (const off of offsets) {
+      const rawAnchorX = rp.x + off.dx;
+      const boxY = Math.max(
+        plotTop + 14,
+        Math.min(plotBottom - boxH - 10, rp.y + off.dy - boxH / 2)
+      );
+      let boxX =
+        off.anchor === "end"
+          ? rawAnchorX - boxW
+          : off.anchor === "start"
+            ? rawAnchorX
+            : rawAnchorX - boxW / 2;
+      boxX = Math.max(plotLeft + 6, Math.min(plotRight - boxW - 6, boxX));
+
+      const box: RectBox = { x: boxX, y: boxY, w: boxW, h: boxH };
+      if (placedBoxes.some((b) => overlaps(box, b, 10))) continue;
+      if (hitsCurve(box)) continue;
+
+      const labelX =
+        off.anchor === "end"
+          ? boxX + boxW
+          : off.anchor === "start"
+            ? boxX
+            : boxX + boxW / 2;
+      const labelY = boxY + boxH * 0.74;
+      const stemEndX =
+        off.anchor === "end"
+          ? boxX + boxW + 6
+          : off.anchor === "start"
+            ? boxX - 6
+            : rp.x;
+      const stemEndY =
+        off.anchor === "middle"
+          ? boxY + boxH + 4
+          : boxY + boxH * 0.52;
+
+      placed.push({
+        px: rp.x,
+        py: rp.y,
+        ybp: rp.pt.yearsBeforePresent,
+        labelX,
+        labelY,
+        stemEndX,
+        stemEndY,
+        anchor: off.anchor,
+        label,
+        timeLabel: rp.pt.timeLabel,
+        isPostInflection:
+          typeof inflectionYbp === "number" &&
+          rp.pt.yearsBeforePresent <= inflectionYbp * 1.02,
+        box,
+      });
+      placedBoxes.push(box);
+      break;
+    }
+  }
+
+  return placed.sort((a, b) => a.px - b.px);
 }
