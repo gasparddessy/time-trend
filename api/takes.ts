@@ -1,5 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { verifyAdminToken } from "../server/adminAuth.js";
+import cardChatHandler from "../server/cardChatHandler.js";
+import takeStoryboardHandler from "../server/takeStoryboardHandler.js";
 import {
   buildActorKey,
   createCommunityTake,
@@ -73,6 +75,15 @@ export default async function handler(
   req: ServerlessRequest,
   res: ServerResponse
 ) {
+  const reqUrl = new URL(req.url || "/api/takes", "http://localhost");
+  const subRoute = reqUrl.searchParams.get("route");
+  if (subRoute === "card-chat" || reqUrl.pathname === "/api/card-chat") {
+    return cardChatHandler(req, res);
+  }
+  if (subRoute === "take-storyboard" || reqUrl.pathname === "/api/take-storyboard") {
+    return takeStoryboardHandler(req, res);
+  }
+
   res.setHeader("Content-Type", "application/json; charset=utf-8");
 
   const supabase = {

@@ -81,4 +81,11 @@ describe("Phase 13 — Vercel Node ESM Import Guardrail", () => {
 
     expect(violations).toEqual([]);
   });
+
+  it("keeps Serverless Function count in api/ at or below Vercel Hobby limit (12)", () => {
+    const apiFiles = fs
+      .readdirSync(API_DIR)
+      .filter((f) => /\.(ts|js|mjs)$/.test(f) && !f.endsWith(".test.ts"));
+    expect(apiFiles.length).toBeLessThanOrEqual(12);
+  });
 });
