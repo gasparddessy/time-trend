@@ -8,6 +8,7 @@ import { buildTakeShareUrl } from "../utils/urlState";
 import {
   isRevealVideoSupported,
   recordRevealVideo,
+  UNSUPPORTED_VIDEO_MESSAGE,
   type VideoFormat,
 } from "../utils/videoExporter";
 
@@ -344,6 +345,7 @@ export function TakeComposerModal({
         format: videoFormat,
         platform: videoFormat === "story" ? "instagram" : "linkedin",
         animationStyle: "draw_spike",
+        takeId: publishedTake.id,
         takeOverlay: {
           quote: publishedTake.text,
           authorName: publishedTake.authorName,
@@ -548,29 +550,35 @@ export function TakeComposerModal({
                   {initialSplitPair && !publishedTake ? "Save split card" : "Save card"}
                 </button>
               </div>
-              {publishedTake && videoSupported && (
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    disabled={videoProgress !== null}
-                    onClick={() => void handleExportTakeVideo("portrait")}
-                    className="ui-btn py-2 rounded-xl text-xs font-semibold border border-[var(--hc-rule)] text-[var(--hc-text)] hover:border-[var(--hc-accent)] hover:text-[var(--hc-accent)] disabled:opacity-50 cursor-pointer"
-                  >
-                    {videoProgress !== null
-                      ? `Recording ${Math.round(videoProgress * 100)}%…`
-                      : "▶ 4:5 Video"}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={videoProgress !== null}
-                    onClick={() => void handleExportTakeVideo("story")}
-                    className="ui-btn py-2 rounded-xl text-xs font-semibold border border-[var(--hc-rule)] text-[var(--hc-text)] hover:border-[var(--hc-accent)] hover:text-[var(--hc-accent)] disabled:opacity-50 cursor-pointer"
-                  >
-                    {videoProgress !== null
-                      ? `Recording ${Math.round(videoProgress * 100)}%…`
-                      : "▶ 9:16 Video"}
-                  </button>
-                </div>
+              {publishedTake && publishedTake.status === "published" && (
+                videoSupported ? (
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      disabled={videoProgress !== null}
+                      onClick={() => void handleExportTakeVideo("portrait")}
+                      className="ui-btn py-2 rounded-xl text-xs font-semibold border border-[var(--hc-rule)] text-[var(--hc-text)] hover:border-[var(--hc-accent)] hover:text-[var(--hc-accent)] disabled:opacity-50 cursor-pointer"
+                    >
+                      {videoProgress !== null
+                        ? `Recording ${Math.round(videoProgress * 100)}%…`
+                        : "▶ 4:5 MP4"}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={videoProgress !== null}
+                      onClick={() => void handleExportTakeVideo("story")}
+                      className="ui-btn py-2 rounded-xl text-xs font-semibold border border-[var(--hc-rule)] text-[var(--hc-text)] hover:border-[var(--hc-accent)] hover:text-[var(--hc-accent)] disabled:opacity-50 cursor-pointer"
+                    >
+                      {videoProgress !== null
+                        ? `Recording ${Math.round(videoProgress * 100)}%…`
+                        : "▶ 9:16 MP4"}
+                    </button>
+                  </div>
+                ) : (
+                  <div className="text-center text-[11px] text-[var(--hc-text-secondary)]">
+                    {UNSUPPORTED_VIDEO_MESSAGE}
+                  </div>
+                )
               )}
               {feedback && (
                 <div className="text-center text-xs font-medium text-[#1F7A4D]">

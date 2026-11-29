@@ -1,3 +1,4 @@
+import { ArrayBufferTarget, Muxer } from "mp4-muxer";
 import { getTimeWindow } from "../data/builtinTrends";
 import { orderTrendsForStory } from "../data/stories";
 import type { SharePlatform, Story, Trend } from "../types/trend";
@@ -14,10 +15,13 @@ export type VideoFormat = "portrait" | "story";
 
 export interface RevealVideoResult {
   blob: Blob;
-  ext: "mp4" | "webm";
+  ext: "mp4";
   mimeType: string;
   format: VideoFormat;
 }
+
+export const UNSUPPORTED_VIDEO_MESSAGE =
+  "Video export needs Chrome, Edge or Safari";
 
 export const DRAW_SPIKE_DRAW_END_MS = 3400;
 export const DRAW_SPIKE_PAUSE_END_MS = 4300;
@@ -32,26 +36,68 @@ export interface DrawSpikeFrame {
   yearCounterHighlight: boolean;
 }
 
+const MP4_MEDIA_RECORDER_MIMES = [
+  "video/mp4;codecs=avc1.42E01E",
+  "video/mp4;codecs=avc1.42001E",
+  "video/mp4",
+] as const;
+
+/**
+ * WP14.6: Returns an MP4 MediaRecorder MIME type if supported, else `null`.
+ * Never falls back to WebM.
+ */
+export function pickSupportedMp4MediaRecorderMime(): string | null {
+  if (typeof MediaRecorder === "undefined" || typeof MediaRecorder.isTypeSupported !== "function") {
+    return null;
+  }
+  for (const mime of MP4_MEDIA_RECORDER_MIMES) {
+    try {
+      if (MediaRecorder.isTypeSupported(mime)) return mime;
+    } catch {
+      // Ignore probe error
+    }
+  }
+  return null;
+}
+
+export function isWebCodecsMp4Supported(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    typeof (globalThis as Record<string, unknown>).VideoEncoder === "function" &&
+    typeof (globalThis as Record<string, unknown>).VideoFrame === "function"
+  );
+}
+
+/**
+ * WP14.6: Video export is enabled ONLY when we can produce a genuine H.264 `.mp4`
+ * (via native MP4 MediaRecorder OR WebCodecs VideoEncoder + mp4-muxer).
+ */
 export function isRevealVideoSupported(): boolean {
   if (typeof window === "undefined" || typeof document === "undefined") {
     return false;
   }
-  const canvas = document.createElement("canvas");
-  return (
-    typeof MediaRecorder !== "undefined" &&
-    typeof canvas.captureStream === "function"
-  );
+  const hasMp4Recorder =
+    pickSupportedMp4MediaRecorderMime() !== null &&
+    typeof document.createElement("canvas").captureStream === "function";
+  return hasMp4Recorder || isWebCodecsMp4Supported();
 }
 
 /**
  * Builds the permanent short URL drawn on every video frame: `hucurve.com/s/<slug>`.
  */
-export function buildVideoFooterUrlLabel(story: Pick<Story, "presetId" | "id">): string {
+export function buildVideoFooterUrlLabel(
+  story: Pick<Story, "presetId" | "id">,
+  takeId?: string | null
+): string {
   const slug = (story.presetId || story.id || "weapons")
     .trim()
     .toLowerCase()
     .replace(/[^a-z0-9_-]/g, "");
-  return `${APP_DISPLAY_DOMAIN}/s/${slug || "weapons"}`;
+  const base = `${APP_DISPLAY_DOMAIN}/s/${slug || "weapons"}`;
+  if (takeId && takeId.trim()) {
+    return `${base}?take=${takeId.trim()}`;
+  }
+  return base;
 }
 
 /**
@@ -76,9 +122,6 @@ export function formatDrawYearCounter(
   return `${m.toFixed(1).replace(/\.0$/, "")}M ya`;
 }
 
-/**
- * Computes the normalized X position (0..1) of a ybp timestamp on the log-power axis.
- */
 export function computeLogAxisFraction(ybp: number, maxYbp: number, p: number): number {
   const safeMax = Math.max(2, maxYbp);
   const clampedYbp = Math.max(1, Math.min(safeMax, ybp));
@@ -86,9 +129,6 @@ export function computeLogAxisFraction(ybp: number, maxYbp: number, p: number): 
   return Math.pow(Math.max(0, Math.min(1, linearLogFrac)), p);
 }
 
-/**
- * Inverse of `computeLogAxisFraction`: maps normalized X progress (0..1) back to ybp.
- */
 export function invertLogAxisFraction(frac: number, maxYbp: number, p: number): number {
   const safeMax = Math.max(2, maxYbp);
   const clamped = Math.max(0, Math.min(1, frac));
@@ -96,13 +136,6 @@ export function invertLogAxisFraction(frac: number, maxYbp: number, p: number): 
   return Math.pow(safeMax, 1 - linearLogFrac);
 }
 
-/**
- * Pure deterministic choreographer for the P0 "Draw & Spike" video animation:
- * 1. `0..3400ms`: Line draws smoothly from start -> key year with a live year counter.
- * 2. `3400..4300ms`: Short 900ms dramatic pause right at the key year.
- * 3. `4300..5200ms`: Spike from key year to Present.
- * 4. `5200..7200ms`: Full 2.0-second steady hold on the finished card.
- */
 export function computeDrawSpikeFrame(params: {
   elapsedMs: number;
   maxYbp: number;
@@ -173,25 +206,6 @@ export function computeDrawSpikeFrame(params: {
   };
 }
 
-function pickSupportedVideoMime(): { mimeType: string; ext: "mp4" | "webm" } {
-  const candidates: Array<{ mimeType: string; ext: "mp4" | "webm" }> = [
-    { mimeType: "video/mp4;codecs=avc1.42E01E", ext: "mp4" },
-    { mimeType: "video/mp4", ext: "mp4" },
-    { mimeType: "video/webm;codecs=vp9", ext: "webm" },
-    { mimeType: "video/webm;codecs=vp8", ext: "webm" },
-    { mimeType: "video/webm", ext: "webm" },
-  ];
-  for (const c of candidates) {
-    if (
-      typeof MediaRecorder !== "undefined" &&
-      MediaRecorder.isTypeSupported(c.mimeType)
-    ) {
-      return c;
-    }
-  }
-  return { mimeType: "video/webm", ext: "webm" };
-}
-
 function formatZoomSpanCaption(ybp: number): string {
   if (ybp >= 500_000) return "Span: 2,000,000 years";
   if (ybp >= 10_000) return `Span: ${Math.round(ybp / 1000)}k years`;
@@ -200,10 +214,112 @@ function formatZoomSpanCaption(ybp: number): string {
 }
 
 /**
- * Records a crisp 30fps video in 4:5 (`portrait`, 1080×1350) or 9:16 (`story`, 1080×1920):
- * - Tries H.264 MP4 before WebM.
- * - Default `draw_spike`: live year counter while line draws -> short pause at key year -> spike -> 2s hold.
- * - Always draws `hucurve.com/s/<slug>` on every frame while strictly preserving attribution rules.
+ * WP14.6: Encodes deterministic 30fps H.264 MP4 directly via WebCodecs VideoEncoder + mp4-muxer.
+ * Guarantees genuine `.mp4` output on Chrome & Edge even when MediaRecorder only supports WebM.
+ */
+async function encodeCanvasWithWebCodecsMp4(params: {
+  canvas: HTMLCanvasElement;
+  totalMs: number;
+  fps?: number;
+  drawFrameAt: (elapsedMs: number) => void;
+  onProgress?: (fraction: number) => void;
+}): Promise<Blob> {
+  const { canvas, totalMs, fps = 30, drawFrameAt, onProgress } = params;
+  // H.264 requires even dimensions
+  const width = canvas.width % 2 === 0 ? canvas.width : canvas.width - 1;
+  const height = canvas.height % 2 === 0 ? canvas.height : canvas.height - 1;
+  if (canvas.width !== width) canvas.width = width;
+  if (canvas.height !== height) canvas.height = height;
+
+  const target = new ArrayBufferTarget();
+  const muxer = new Muxer({
+    target,
+    video: {
+      codec: "avc",
+      width,
+      height,
+    },
+    fastStart: "in-memory",
+    firstTimestampBehavior: "offset",
+  });
+
+  let encodeError: Error | null = null;
+  const encoder = new VideoEncoder({
+    output: (chunk, meta) => {
+      muxer.addVideoChunk(chunk, meta);
+    },
+    error: (err) => {
+      encodeError = err instanceof Error ? err : new Error("H.264 encoding failed.");
+    },
+  });
+
+  const codecCandidates = ["avc1.640028", "avc1.4d0028", "avc1.420028", "avc1.42E01E"];
+  let selectedCodec: string | null = null;
+  for (const codec of codecCandidates) {
+    try {
+      const support = await VideoEncoder.isConfigSupported({
+        codec,
+        width,
+        height,
+        bitrate: 5_000_000,
+        framerate: fps,
+      });
+      if (support.supported) {
+        selectedCodec = codec;
+        break;
+      }
+    } catch {
+      // Try next profile
+    }
+  }
+  if (!selectedCodec) {
+    throw new Error(UNSUPPORTED_VIDEO_MESSAGE);
+  }
+
+  encoder.configure({
+    codec: selectedCodec,
+    width,
+    height,
+    bitrate: 5_000_000,
+    framerate: fps,
+  });
+
+  const totalFrames = Math.max(1, Math.round((totalMs / 1000) * fps));
+  const frameDurationUs = Math.round(1_000_000 / fps);
+
+  for (let i = 0; i <= totalFrames; i++) {
+    if (encodeError) throw encodeError;
+    const elapsedMs = (i / fps) * 1000;
+    drawFrameAt(Math.min(totalMs, elapsedMs));
+
+    const vf = new VideoFrame(canvas, {
+      timestamp: i * frameDurationUs,
+      duration: frameDurationUs,
+    });
+    const keyFrame = i % (fps * 2) === 0;
+    encoder.encode(vf, { keyFrame });
+    vf.close();
+
+    onProgress?.(Math.min(0.98, i / totalFrames));
+    // Yield periodically to keep UI responsive
+    if (i % 6 === 0) {
+      await new Promise((r) => setTimeout(r, 0));
+    }
+  }
+
+  await encoder.flush();
+  encoder.close();
+  if (encodeError) throw encodeError;
+
+  muxer.finalize();
+  return new Blob([target.buffer], { type: "video/mp4" });
+}
+
+/**
+ * Records a crisp 30fps H.264 `.mp4` video in 4:5 (`portrait`) or 9:16 (`story`):
+ * - Uses native MP4 MediaRecorder when available, otherwise WebCodecs VideoEncoder + mp4-muxer.
+ * - NEVER emits `.webm`.
+ * - Draws `hucurve.com/s/<slug>` on every frame while strictly preserving attribution rules.
  */
 export async function recordRevealVideo(params: {
   story: Story;
@@ -212,6 +328,7 @@ export async function recordRevealVideo(params: {
   platform?: SharePlatform;
   animationStyle?: VideoAnimationStyle;
   takeOverlay?: TakeCardOverlay | null;
+  takeId?: string | null;
   onProgress?: (fraction: number) => void;
 }): Promise<RevealVideoResult> {
   const {
@@ -221,11 +338,12 @@ export async function recordRevealVideo(params: {
     platform = "instagram",
     animationStyle = "draw_spike",
     takeOverlay = null,
+    takeId = null,
     onProgress,
   } = params;
 
   if (!isRevealVideoSupported()) {
-    throw new Error("In-browser video export is not supported in this browser.");
+    throw new Error(UNSUPPORTED_VIDEO_MESSAGE);
   }
 
   if (document.fonts?.ready) {
@@ -241,30 +359,8 @@ export async function recordRevealVideo(params: {
   canvas.width = spec.width;
   canvas.height = spec.height;
 
-  const { mimeType, ext } = pickSupportedVideoMime();
-  const stream = canvas.captureStream(30);
-  const chunks: BlobPart[] = [];
-
-  const recorder = new MediaRecorder(stream, {
-    mimeType,
-    videoBitsPerSecond: 5_000_000,
-  });
-
-  recorder.ondataavailable = (e) => {
-    if (e.data && e.data.size > 0) chunks.push(e.data);
-  };
-
-  const stopped = new Promise<Blob>((resolve, reject) => {
-    recorder.onstop = () => {
-      resolve(new Blob(chunks, { type: mimeType }));
-    };
-    recorder.onerror = () => {
-      reject(new Error("Video recording failed."));
-    };
-  });
-
   const targetMaxYbp = getTimeWindow(story.timeWindow).maxYbp;
-  const shareUrlLabel = buildVideoFooterUrlLabel(story);
+  const shareUrlLabel = buildVideoFooterUrlLabel(story, takeId);
   const orderedActive = orderTrendsForStory(
     trends.filter((t) => story.trendIds.includes(t.id)),
     story
@@ -334,7 +430,6 @@ export async function recordRevealVideo(params: {
       return;
     }
 
-    // Legacy linear -> log reveal
     const HOLD_LINEAR_MS = 1500;
     const MORPH_MS = 2300;
     let morphT = 1;
@@ -365,33 +460,57 @@ export async function recordRevealVideo(params: {
     });
   };
 
-  // Render initial frame before starting recorder so frame 0 has the URL & layout
-  drawFrameAt(0);
-
-  recorder.start(250);
-  const startTs = performance.now();
-
-  await new Promise<void>((resolve) => {
-    const tick = (now: number) => {
-      const elapsed = now - startTs;
-      const frac = Math.min(1, elapsed / TOTAL_MS);
-      onProgress?.(frac);
-      drawFrameAt(elapsed);
-
-      if (elapsed < TOTAL_MS) {
-        requestAnimationFrame(tick);
-      } else {
-        resolve();
-      }
+  // Path 1: Native MP4 MediaRecorder (Safari / modern Chrome)
+  const mp4Mime = pickSupportedMp4MediaRecorderMime();
+  if (mp4Mime && typeof canvas.captureStream === "function") {
+    const stream = canvas.captureStream(30);
+    const chunks: BlobPart[] = [];
+    const recorder = new MediaRecorder(stream, {
+      mimeType: mp4Mime,
+      videoBitsPerSecond: 5_000_000,
+    });
+    recorder.ondataavailable = (e) => {
+      if (e.data && e.data.size > 0) chunks.push(e.data);
     };
+    const stopped = new Promise<Blob>((resolve, reject) => {
+      recorder.onstop = () => resolve(new Blob(chunks, { type: "video/mp4" }));
+      recorder.onerror = () => reject(new Error("MP4 recording failed."));
+    });
 
-    requestAnimationFrame(tick);
-  });
+    drawFrameAt(0);
+    recorder.start(250);
+    const startTs = performance.now();
 
-  recorder.stop();
-  stream.getTracks().forEach((tr) => tr.stop());
-  const blob = await stopped;
-  onProgress?.(1);
+    await new Promise<void>((resolve) => {
+      const tick = (now: number) => {
+        const elapsed = now - startTs;
+        onProgress?.(Math.min(1, elapsed / TOTAL_MS));
+        drawFrameAt(elapsed);
+        if (elapsed < TOTAL_MS) requestAnimationFrame(tick);
+        else resolve();
+      };
+      requestAnimationFrame(tick);
+    });
 
-  return { blob, ext, mimeType, format };
+    recorder.stop();
+    stream.getTracks().forEach((tr) => tr.stop());
+    const blob = await stopped;
+    onProgress?.(1);
+    return { blob, ext: "mp4", mimeType: "video/mp4", format };
+  }
+
+  // Path 2: WebCodecs VideoEncoder + mp4-muxer (universal H.264 MP4 without WebM fallback)
+  if (isWebCodecsMp4Supported()) {
+    const blob = await encodeCanvasWithWebCodecsMp4({
+      canvas,
+      totalMs: TOTAL_MS,
+      fps: 30,
+      drawFrameAt,
+      onProgress,
+    });
+    onProgress?.(1);
+    return { blob, ext: "mp4", mimeType: "video/mp4", format };
+  }
+
+  throw new Error(UNSUPPORTED_VIDEO_MESSAGE);
 }

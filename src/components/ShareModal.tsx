@@ -33,6 +33,7 @@ import { buildStoryEmbedCode, buildStoryShareUrl } from "../utils/urlState";
 import {
   isRevealVideoSupported,
   recordRevealVideo,
+  UNSUPPORTED_VIDEO_MESSAGE,
   type VideoAnimationStyle,
   type VideoFormat,
 } from "../utils/videoExporter";
@@ -738,7 +739,7 @@ export function ShareModal({
                 <span>Copy Image</span>
               </button>
 
-              {videoSupported && (
+              {videoSupported ? (
                 <div className="inline-flex items-center rounded-xl border border-[var(--hc-accent)]/35 bg-[var(--hc-accent)]/8 overflow-hidden">
                   <button
                     type="button"
@@ -765,12 +766,12 @@ export function ShareModal({
                     disabled={videoExportProgress !== null || activeTrends.length === 0}
                     onClick={() => void handleExportRevealVideo("portrait")}
                     className="ui-btn inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-[var(--hc-accent)] border-r border-[var(--hc-accent)]/25 hover:bg-[var(--hc-accent)]/15 disabled:opacity-60 cursor-pointer"
-                    title="Record a 4:5 Feed video (LinkedIn, X, Instagram)"
+                    title="Record a 4:5 MP4 video (LinkedIn, X, Instagram)"
                   >
                     <span>
                       {videoExportProgress !== null
                         ? `${Math.round(videoExportProgress * 100)}%…`
-                        : "▶ 4:5 Video"}
+                        : "▶ 4:5 MP4"}
                     </span>
                   </button>
                   <button
@@ -778,11 +779,15 @@ export function ShareModal({
                     disabled={videoExportProgress !== null || activeTrends.length === 0}
                     onClick={() => void handleExportRevealVideo("story")}
                     className="ui-btn inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-[var(--hc-accent)] hover:bg-[var(--hc-accent)]/15 disabled:opacity-60 cursor-pointer"
-                    title="Record a 9:16 vertical video (Reels, TikTok, Shorts)"
+                    title="Record a 9:16 vertical MP4 video (Reels, TikTok, Shorts)"
                   >
-                    <span>▶ 9:16 Video</span>
+                    <span>▶ 9:16 MP4</span>
                   </button>
                 </div>
+              ) : (
+                <span className="text-[11px] text-[var(--hc-text-secondary)]">
+                  {UNSUPPORTED_VIDEO_MESSAGE}
+                </span>
               )}
 
               <button
