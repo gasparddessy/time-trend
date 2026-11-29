@@ -1,4 +1,35 @@
-# Humanity Curve roadmap: Phases 10–11
+# Humanity Curve — Product Definition & Roadmap (Phase 17)
+
+## The product (Phase 17: "Simple, animated, working")
+
+Humanity Curve does three things, and only these three:
+
+1. **Scroll through cards.** Each card is one real-data chart with one headline. Cards animate in and keep moving on a single shared 6 s timeline, loading endlessly in stable batches of 8 with no counter or dots.
+2. **Create or edit a card with AI.** **Edit with AI** is the only way to change a card, and **New card with AI** is the only way to make one. Every edit creates the visitor's own `/s/<id>` version (never changing curated cards and never crediting Gaspard on visitor versions).
+3. **Share a card.** One simple, animated-by-default Share sheet (**Post video**, **Send link**, **Save GIF**, plus a quiet **Save image** link). Every exported MP4 and GIF plays the exact same timeline animation as the live card, with `hucurve.com/s/<slug>` (and `Unverified data` when applicable) on every frame.
+
+### Hidden features & feature flags (`src/config/features.ts`)
+
+Removed UI features are hidden behind off-by-default flags in [`src/config/features.ts`](../src/config/features.ts) so any item can be brought back without losing its data, routes, or APIs:
+
+| Flag (`FEATURES.*`) | Default | What it hides |
+| --- | --- | --- |
+| `communityTakes` | `false` | Hope/Worry votes, "What's your take?", takes list, composer, hero quote & featured-take carousel slides (APIs & data kept) |
+| `oneTapAiChips` | `false` | Inline "Improve in one tap" chips directly on the card screen |
+| `continueChip` | `false` | "Continue: `<story>`" chip above the chart |
+| `scaleToggleAndBadge` | `false` | Linear / Log ×10 toggle & "Log scale / Log time / Log growth" lines (switched via AI "make it a normal chart") |
+| `legendControls` | `false` | Legend "MAIN" tag, "Make main", and "×" buttons |
+| `carouselDotsAndCounter` | `false` | `1/23` counter, progress dots, and Play/Pause pill (replaced by thin progress line + tap-chart pause) |
+| `moreSheet` | `false` | "More" button, Play modes (Why log, Your lifetime, Guess, Scroll history), Adjust, Suggest an improvement, legacy Share Studio |
+| `classroomAndEmbedUi` | `false` | Visible Classroom mode and Embed buttons (routes remain active) |
+| `curveOfTheWeekBadge` | `false` | "Curve of the Week" & "New" badges on the card (Curve of the Week still decides the opening card) |
+| `darkTheme` | `false` | Dark mode switch & dark card surfaces (pure light tokens enforced) |
+| `extendedMenu` | `false` | Extra menu links (menu keeps only All cards, New card with AI, Why Humanity Curve, Terms & Privacy) |
+| `inlineHeaderEdit` | `false` | Direct click-to-edit headline textarea on the card screen |
+
+---
+
+## Historical Archive: Phases 10–11
 
 Approved by Gaspard Dessy on 28 Nov 2026. Based on a review of hucurve.com and of this repo at commit `60a6ec3`. Implement in the order given in the brief below.
 
