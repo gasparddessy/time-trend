@@ -127,11 +127,28 @@ export interface HoverSelection {
   pointIndex: number;
 }
 
+export type AiRequestMode = "new_card" | "edit_card" | "add";
+
+export interface CardPatch {
+  replaceAllTrends?: boolean;
+  removeTrendIds?: string[];
+  addExistingTrendIds?: string[];
+  addNewTrends?: RawTrendInput[];
+  savedNewTrends?: Trend[];
+  heroTrendId?: string;
+  timeWindow?: TimeWindowId;
+  yMode?: AxisMode;
+  theme?: StoryTheme;
+  hook?: string | null;
+  headline?: string | null;
+  autoFit?: boolean;
+}
+
 export interface AiSuggestedAction {
   label: string;
   kind: "prompt" | "autofit" | "open_share";
   prompt?: string;
-  mode?: "new_card" | "add";
+  mode?: AiRequestMode;
 }
 
 export interface SavedCard {
@@ -160,6 +177,8 @@ export interface ChatUiMessage {
   suggestedHeadline?: string;
   suggestedActions?: AiSuggestedAction[];
   sources?: SourceCitation[];
+  patchSummary?: string;
+  canUndo?: boolean;
   isError?: boolean;
 }
 
@@ -171,6 +190,8 @@ export interface ResearchTrendApiResponse {
   savedTrends?: Trend[];
   existingTrend?: Trend;
   existingTrends?: Trend[];
+  cardPatch?: CardPatch;
+  patchSummary?: string;
   isDuplicate?: boolean;
   persistedToDb?: boolean;
   replaceActive?: boolean;

@@ -125,7 +125,12 @@ interface LogChartSVGProps {
   onChangeTheme: (theme: StoryTheme) => void;
   onChangeShowCredit: (show: boolean) => void;
   onCompareWithTrend: (trendId: string) => void;
-  onOpenExplorer?: () => void;
+  onRemoveTrend?: (id: string) => void;
+  onPromoteHero?: (id: string) => void;
+  onUndo?: () => void;
+  canUndo?: boolean;
+  onOpenExplorer?: (mode?: "edit_card" | "new_card") => void;
+  onQuickEditPrompt?: (prompt: string) => void;
   onStartRemix?: (sourceId: string) => void;
   onSurpriseMe?: () => void;
   onOpenScrollHistory?: () => void;
@@ -184,7 +189,13 @@ export function LogChartSVG({
   onChangeHeadline,
   onChangeTheme,
   onChangeShowCredit,
+  onCompareWithTrend,
+  onRemoveTrend,
+  onPromoteHero,
+  onUndo,
+  canUndo = false,
   onOpenExplorer,
+  onQuickEditPrompt,
   onStartRemix,
   onSurpriseMe,
   onOpenScrollHistory,
@@ -227,6 +238,7 @@ export function LogChartSVG({
   const [impInitialText, setImpInitialText] = useState("");
   const [impInitialSource, setImpInitialSource] = useState("");
   const [showEraBands, setShowEraBands] = useState(false);
+  const [showAdvancedScale, setShowAdvancedScale] = useState(false);
   const [lifetimeOpen, setLifetimeOpen] = useState(false);
   const [lifetimeBirthYear, setLifetimeBirthYear] = useState<number | null>(null);
   const [guessOpen, setGuessOpen] = useState(false);
@@ -2047,7 +2059,7 @@ export function LogChartSVG({
         </div>
       )}
 
-      {/* Clean Two-Line Editorial Legend (matching docs/design/v1-story.png) */}
+      {/* Clean Editorial Legend (direct × remove & Make main on custom/edited cards only) */}
       <div className="mt-3 space-y-1.5 text-[13px] text-[var(--hc-text)]">
         {activeTrends.map((t, idx) => {
           const mult = formatGrowthMultiplier(
@@ -2055,20 +2067,84 @@ export function LogChartSVG({
             t.points[t.points.length - 1].value
           );
           const lineColor = getCalmSeriesColor(idx, currentStory.theme);
+          const isCustomCard = !currentStory.presetId && !isEmbed && !isClassroom;
           return (
-            <div key={t.id} className="flex items-center gap-2.5">
-              <span
-                className="w-4 h-[2.5px] rounded-full shrink-0"
-                style={{ backgroundColor: lineColor }}
-                aria-hidden="true"
-              />
-              <span className="font-medium text-[var(--hc-text)]">{t.name}</span>
-              <span className="font-mono-num text-xs text-[var(--hc-text-secondary)]">
-                {mult}
-              </span>
+            <div key={t.id} className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span
+                  className="w-4 h-[2.5px] rounded-full shrink-0"
+                  style={{ backgroundColor: lineColor }}
+                  aria-hidden="true"
+                />
+                <span className="font-medium text-[var(--hc-text)] truncate">{t.name}</span>
+                <span className="font-mono-num text-xs text-[var(--hc-text-secondary)] shrink-0">
+                  {mult}
+                </span>
+                {isCustomCard && idx === 0 && activeTrends.length > 1 && (
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--hc-accent)] shrink-0">
+                    Main
+                  </span>
+                )}
+              </div>
+              {isCustomCard && activeTrends.length > 1 && (
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {idx > 0 && onPromoteHero && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onPromoteHero(t.id);
+                        showToast(`Made ${t.name} the main curve`);
+                      }}
+                      className="px-2 py-0.5 rounded-full text-[10px] font-medium border border-[var(--hc-rule)] text-[var(--hc-text-secondary)] hover:border-[var(--hc-accent)] hover:text-[var(--hc-accent)] cursor-pointer"
+                      title={`Make ${t.name} the main orange curve`}
+                    >
+                      Make main
+                    </button>
+                  )}
+                  {onRemoveTrend && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onRemoveTrend(t.id);
+                        showToast(`Removed ${t.name}`);
+                      }}
+                      aria-label={`Remove ${t.name} from card`}
+                      title={`Remove ${t.name}`}
+                      className="w-6 h-6 rounded-full flex items-center justify-center text-[var(--hc-text-secondary)] hover:text-rose-600 hover:bg-[var(--hc-subtle)] text-sm font-bold cursor-pointer"
+                    >
+                      ×
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           );
         })}
+
+        {!currentStory.presetId && !isEmbed && !isClassroom && onOpenExplorer && (
+          <div className="pt-1.5 flex items-center gap-2 flex-wrap">
+            <button
+              type="button"
+              onClick={() => onOpenExplorer("edit_card")}
+              className="ui-btn inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold border border-[var(--hc-accent)]/40 bg-[var(--hc-accent)]/8 text-[var(--hc-accent)] hover:bg-[var(--hc-accent)]/14 cursor-pointer"
+            >
+              <span>✦</span>
+              <span>Edit with AI</span>
+            </button>
+            {canUndo && onUndo && (
+              <button
+                type="button"
+                onClick={() => {
+                  onUndo();
+                  showToast("Undid last change");
+                }}
+                className="ui-btn px-2.5 py-1 rounded-full text-xs font-medium border border-[var(--hc-rule)] text-[var(--hc-text-secondary)] hover:text-[var(--hc-text)] cursor-pointer"
+              >
+                ↶ Undo
+              </button>
+            )}
+          </div>
+        )}
       </div>
           </div>
         </div>
@@ -2346,19 +2422,34 @@ export function LogChartSVG({
             </div>
           </div>
 
-          {/* Primary CTA row matching v2-story.png: "What's your take?" + "Share" */}
+          {/* Primary CTA row: "What's your take?" on curated stories; "Edit with AI" on custom/new cards */}
           <div className="grid grid-cols-[1.55fr_1fr] gap-2.5">
-            <button
-              type="button"
-              data-first-screen-action="take"
-              onClick={() => {
-                markFirstInteraction("take_open");
-                setChatOpen(true);
-              }}
-              className="ui-btn min-h-[46px] px-4 py-2.5 rounded-xl bg-[var(--hc-accent)] hover:opacity-95 text-white text-[15px] font-semibold inline-flex items-center justify-center cursor-pointer"
-            >
-              What&apos;s your take?
-            </button>
+            {!currentStory.presetId && onOpenExplorer ? (
+              <button
+                type="button"
+                data-first-screen-action="take"
+                onClick={() => {
+                  markFirstInteraction("edit_with_ai");
+                  onOpenExplorer("edit_card");
+                }}
+                className="ui-btn min-h-[46px] px-4 py-2.5 rounded-xl bg-[var(--hc-accent)] hover:opacity-95 text-white text-[15px] font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <span aria-hidden="true">✦</span>
+                <span>Edit with AI</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                data-first-screen-action="take"
+                onClick={() => {
+                  markFirstInteraction("take_open");
+                  setChatOpen(true);
+                }}
+                className="ui-btn min-h-[46px] px-4 py-2.5 rounded-xl bg-[var(--hc-accent)] hover:opacity-95 text-white text-[15px] font-semibold inline-flex items-center justify-center cursor-pointer"
+              >
+                What&apos;s your take?
+              </button>
+            )}
             <button
               type="button"
               data-first-screen-action="share"
@@ -2604,10 +2695,28 @@ export function LogChartSVG({
           setImpInitialSource(sourceUrl || "");
           setTakeModalOpen(true);
         }}
-        onConfirmCompare={() => {
+        onConfirmCompare={(datasetName) => {
           setChatOpen(false);
-          if (onOpenExplorer) onOpenExplorer();
-          else handleOpenRemix();
+          const q = datasetName.trim().toLowerCase();
+          const matched = allTrends.find(
+            (t) =>
+              t.name.toLowerCase() === q ||
+              t.name.toLowerCase().includes(q) ||
+              q.includes(t.name.toLowerCase()) ||
+              t.id.replace(/_/g, " ") === q
+          );
+          if (matched) {
+            onCompareWithTrend(matched.id);
+            showToast(`Added ${matched.name} to compare`);
+            return;
+          }
+          if (onQuickEditPrompt) {
+            onQuickEditPrompt(`Add ${datasetName}`);
+          } else if (onOpenExplorer) {
+            onOpenExplorer("edit_card");
+          } else {
+            handleOpenRemix();
+          }
         }}
       />
 
@@ -2670,16 +2779,35 @@ export function LogChartSVG({
                 type="button"
                 onClick={() => {
                   setMoreMenuOpen(false);
-                  markFirstInteraction("make_your_own");
-                  if (onOpenExplorer) onOpenExplorer();
+                  markFirstInteraction("edit_with_ai");
+                  if (onOpenExplorer) onOpenExplorer("edit_card");
                   else handleOpenRemix();
                 }}
                 className="w-full text-left py-3 flex items-center justify-between gap-3 hover:text-[var(--hc-accent)] cursor-pointer"
               >
                 <div>
-                  <div className="text-[14px] font-semibold">Make your own</div>
+                  <div className="text-[14px] font-semibold">Edit this card with AI</div>
                   <div className="text-[12px] text-[var(--hc-text-secondary)]">
-                    Combine datasets or research a new curve with AI
+                    Remove or add curves, change main line, or sharpen the title
+                  </div>
+                </div>
+                <span className="text-[var(--hc-text-secondary)]">→</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMoreMenuOpen(false);
+                  markFirstInteraction("make_your_own");
+                  if (onOpenExplorer) onOpenExplorer("new_card");
+                  else handleOpenRemix();
+                }}
+                className="w-full text-left py-3 flex items-center justify-between gap-3 hover:text-[var(--hc-accent)] cursor-pointer"
+              >
+                <div>
+                  <div className="text-[14px] font-semibold">+ New card with AI</div>
+                  <div className="text-[12px] text-[var(--hc-text-secondary)]">
+                    Start fresh from a blank slate with any historical topic
                   </div>
                 </div>
                 <span className="text-[var(--hc-text-secondary)]">→</span>
@@ -2964,8 +3092,28 @@ export function LogChartSVG({
               </div>
             </div>
 
-            {/* Appearance (Light default / Dark option) & Era Bands */}
+            {/* Tip: Prefer conversational AI edits */}
+            {onOpenExplorer && (
+              <button
+                type="button"
+                onClick={() => {
+                  setAdjustOpen(false);
+                  onOpenExplorer("edit_card");
+                }}
+                className="w-full text-left px-3 py-2 rounded-xl bg-[var(--hc-accent)]/8 border border-[var(--hc-accent)]/30 text-xs text-[var(--hc-text)] flex items-center justify-between gap-2 hover:bg-[var(--hc-accent)]/12 cursor-pointer"
+              >
+                <span>
+                  <strong className="text-[var(--hc-accent)]">✦ Edit with AI</strong> — remove or add curves, zoom, or rewrite in plain English
+                </span>
+                <span className="text-[var(--hc-accent)] font-semibold shrink-0">→</span>
+              </button>
+            )}
+
+            {/* Appearance (Light default / Dark option) */}
             <div className="flex items-center justify-between gap-2 pb-2 border-b border-[var(--hc-rule)] text-xs">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--hc-text-secondary)]">
+                Appearance
+              </span>
               <div className="inline-flex items-center gap-1 p-0.5 rounded-lg bg-[var(--hc-subtle)] border border-[var(--hc-rule)]">
                 {(["light", "dark"] as const).map((th) => (
                   <button
@@ -2982,13 +3130,29 @@ export function LogChartSVG({
                   </button>
                 ))}
               </div>
-              <button
-                type="button"
-                onClick={() => setShowEraBands((b) => !b)}
-                className="px-2.5 py-1 rounded-lg border border-[var(--hc-rule)] text-[var(--hc-text-secondary)] hover:text-[var(--hc-text)] cursor-pointer"
-              >
-                Era bands: {showEraBands ? "On" : "Off"}
-              </button>
+            </div>
+
+            {/* Time Window */}
+            <div className="space-y-1.5">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--hc-text-secondary)]">
+                Time Window
+              </div>
+              <div className="grid grid-cols-4 gap-1.5 p-1 rounded-xl bg-[var(--hc-subtle)] border border-[var(--hc-rule)]">
+                {TIME_WINDOWS.map((win) => (
+                  <button
+                    key={win.id}
+                    type="button"
+                    onClick={() => onChangeTimeWindow(win.id)}
+                    className={
+                      timeWindow === win.id
+                        ? "ui-btn py-1.5 rounded-lg text-xs font-semibold bg-[var(--hc-accent)] text-white cursor-pointer"
+                        : "ui-btn py-1.5 rounded-lg text-xs font-medium text-[var(--hc-text-secondary)] cursor-pointer"
+                    }
+                  >
+                    {win.shortLabel}
+                  </button>
+                ))}
+              </div>
             </div>
 
             {/* Y-Axis Mode */}
@@ -3014,111 +3178,113 @@ export function LogChartSVG({
               </div>
             </div>
 
-            {/* Scale Lock (Absolute mode with 2+ datasets) */}
-            {yMode === "multi" && activeTrends.length >= 2 && (
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--hc-text-secondary)]">
-                    Y-Axis Scale Lock
-                  </span>
-                  <span className="text-xs font-mono-num font-semibold text-[var(--hc-accent)]">
-                    {yRatio.toFixed(2)}×
-                  </span>
-                </div>
-                <div className="grid grid-cols-3 gap-1.5">
-                  {RATIO_PRESETS.map((preset) => {
-                    const match = Math.abs(preset.value - yRatio) < 0.03;
-                    return (
-                      <button
-                        key={preset.value}
-                        type="button"
-                        onClick={() => onChangeYRatio(preset.value)}
-                        className={
-                          match
-                            ? "ui-btn py-1.5 px-2 rounded-xl text-[11px] font-semibold bg-[var(--hc-accent)] text-white cursor-pointer"
-                            : "ui-btn py-1.5 px-2 rounded-xl text-[11px] font-medium bg-[var(--hc-subtle)] border border-[var(--hc-rule)] text-[var(--hc-text)] cursor-pointer"
-                        }
-                      >
-                        {preset.value === 1 ? "1:1 Locked" : `${preset.value}:1`}
-                      </button>
-                    );
-                  })}
-                </div>
-                <input
-                  type="range"
-                  min={1.0}
-                  max={3.5}
-                  step={0.05}
-                  value={yRatio}
-                  onChange={(e) => onChangeYRatio(parseFloat(e.target.value))}
-                  className="w-full h-1.5 bg-[var(--hc-rule)] rounded-lg cursor-pointer"
-                  aria-label="Secondary Y-axis stretch ratio"
-                />
-              </div>
-            )}
+            {/* Collapsed Advanced Scale Controls (power-user sliders tucked away by default) */}
+            <div className="pt-1 border-t border-[var(--hc-rule)]">
+              <button
+                type="button"
+                onClick={() => setShowAdvancedScale((v) => !v)}
+                className="w-full py-1.5 flex items-center justify-between text-xs font-semibold text-[var(--hc-text-secondary)] hover:text-[var(--hc-text)] cursor-pointer"
+              >
+                <span>Advanced scale</span>
+                <span>{showAdvancedScale ? "▴" : "▾"}</span>
+              </button>
 
-            {/* Time Window */}
-            <div className="space-y-1.5">
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--hc-text-secondary)]">
-                Time Window
-              </div>
-              <div className="grid grid-cols-4 gap-1.5 p-1 rounded-xl bg-[var(--hc-subtle)] border border-[var(--hc-rule)]">
-                {TIME_WINDOWS.map((win) => (
-                  <button
-                    key={win.id}
-                    type="button"
-                    onClick={() => onChangeTimeWindow(win.id)}
-                    className={
-                      timeWindow === win.id
-                        ? "ui-btn py-1.5 rounded-lg text-xs font-semibold bg-[var(--hc-accent)] text-white cursor-pointer"
-                        : "ui-btn py-1.5 rounded-lg text-xs font-medium text-[var(--hc-text-secondary)] cursor-pointer"
-                    }
-                  >
-                    {win.shortLabel}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Compression */}
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--hc-text-secondary)]">
-                  Timeline Compression
-                </span>
-                <span className="text-xs font-mono-num font-semibold text-[var(--hc-text)]">
-                  p = {p.toFixed(2)}
-                </span>
-              </div>
-              <div className="grid grid-cols-3 gap-1.5">
-                {X_PRESETS.map((preset) => {
-                  const match = Math.abs(preset.value - p) < 0.015;
-                  return (
+              {showAdvancedScale && (
+                <div className="pt-2 space-y-4">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-[var(--hc-text-secondary)]">Era background bands</span>
                     <button
-                      key={preset.value}
                       type="button"
-                      onClick={() => onChangeP(preset.value)}
-                      className={
-                        match
-                          ? "ui-btn py-1.5 rounded-xl text-xs font-mono-num font-semibold bg-[var(--hc-accent)] text-white cursor-pointer"
-                          : "ui-btn py-1.5 rounded-xl text-xs font-mono-num font-medium bg-[var(--hc-subtle)] border border-[var(--hc-rule)] text-[var(--hc-text)] cursor-pointer"
-                      }
+                      onClick={() => setShowEraBands((b) => !b)}
+                      className="px-2.5 py-1 rounded-lg border border-[var(--hc-rule)] text-[var(--hc-text)] hover:border-[var(--hc-accent)] cursor-pointer"
                     >
-                      p = {preset.label}
+                      {showEraBands ? "On" : "Off"}
                     </button>
-                  );
-                })}
-              </div>
-              <input
-                type="range"
-                min={0.25}
-                max={1.0}
-                step={0.01}
-                value={p}
-                onChange={(e) => onChangeP(parseFloat(e.target.value))}
-                className="w-full h-1.5 bg-[var(--hc-rule)] rounded-lg cursor-pointer"
-                aria-label="Timeline compression exponent"
-              />
+                  </div>
+
+                  {yMode === "multi" && activeTrends.length >= 2 && (
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--hc-text-secondary)]">
+                          Y-Axis Scale Lock
+                        </span>
+                        <span className="text-xs font-mono-num font-semibold text-[var(--hc-accent)]">
+                          {yRatio.toFixed(2)}×
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {RATIO_PRESETS.map((preset) => {
+                          const match = Math.abs(preset.value - yRatio) < 0.03;
+                          return (
+                            <button
+                              key={preset.value}
+                              type="button"
+                              onClick={() => onChangeYRatio(preset.value)}
+                              className={
+                                match
+                                  ? "ui-btn py-1.5 px-2 rounded-xl text-[11px] font-semibold bg-[var(--hc-accent)] text-white cursor-pointer"
+                                  : "ui-btn py-1.5 px-2 rounded-xl text-[11px] font-medium bg-[var(--hc-subtle)] border border-[var(--hc-rule)] text-[var(--hc-text)] cursor-pointer"
+                              }
+                            >
+                              {preset.value === 1 ? "1:1 Locked" : `${preset.value}:1`}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <input
+                        type="range"
+                        min={1.0}
+                        max={3.5}
+                        step={0.05}
+                        value={yRatio}
+                        onChange={(e) => onChangeYRatio(parseFloat(e.target.value))}
+                        className="w-full h-1.5 bg-[var(--hc-rule)] rounded-lg cursor-pointer"
+                        aria-label="Secondary Y-axis stretch ratio"
+                      />
+                    </div>
+                  )}
+
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--hc-text-secondary)]">
+                        Timeline Compression
+                      </span>
+                      <span className="text-xs font-mono-num font-semibold text-[var(--hc-text)]">
+                        p = {p.toFixed(2)}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {X_PRESETS.map((preset) => {
+                        const match = Math.abs(preset.value - p) < 0.015;
+                        return (
+                          <button
+                            key={preset.value}
+                            type="button"
+                            onClick={() => onChangeP(preset.value)}
+                            className={
+                              match
+                                ? "ui-btn py-1.5 rounded-xl text-xs font-mono-num font-semibold bg-[var(--hc-accent)] text-white cursor-pointer"
+                                : "ui-btn py-1.5 rounded-xl text-xs font-mono-num font-medium bg-[var(--hc-subtle)] border border-[var(--hc-rule)] text-[var(--hc-text)] cursor-pointer"
+                            }
+                          >
+                            p = {preset.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <input
+                      type="range"
+                      min={0.25}
+                      max={1.0}
+                      step={0.01}
+                      value={p}
+                      onChange={(e) => onChangeP(parseFloat(e.target.value))}
+                      className="w-full h-1.5 bg-[var(--hc-rule)] rounded-lg cursor-pointer"
+                      aria-label="Timeline compression exponent"
+                    />
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Export Actions */}

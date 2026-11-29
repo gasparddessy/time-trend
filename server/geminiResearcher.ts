@@ -476,14 +476,25 @@ export function hasResearchedMilestones(text: string): boolean {
 
 function shouldReplaceActive(
   promptText: string,
-  requestedMode?: "new_card" | "add"
+  requestedMode?: "new_card" | "edit_card" | "add"
 ): boolean {
-  if (requestedMode === "add") return false;
+  if (requestedMode === "add" || requestedMode === "edit_card") return false;
   if (requestedMode === "new_card") return true;
   if (/\b(add to|overlay on|append|keep current|alongside current)\b/i.test(promptText)) {
     return false;
   }
   return true;
+}
+
+function promptMentionsTrend(promptText: string, trend: Trend): boolean {
+  const hay = promptText.toLowerCase();
+  const nameTokens = trend.name
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((w) => w.length >= 4 && !["global", "human", "world", "total", "rate", "cost", "price", "power", "per"].includes(w));
+  if (hay.includes(trend.name.toLowerCase())) return true;
+  if (hay.includes(trend.id.replace(/_/g, " "))) return true;
+  return nameTokens.some((tok) => hay.includes(tok));
 }
 
 function buildCatalogPrompt(existingTrends: Trend[]): string {
@@ -596,7 +607,7 @@ export async function handleResearchTrendRequest(
     };
   }
 
-  const body = rawBody as { history?: unknown; mode?: "new_card" | "add" };
+  const body = rawBody as { history?: unknown; mode?: "new_card" | "edit_card" | "add" };
   if (!body || !Array.isArray(body.history) || body.history.length === 0) {
     return {
       status: 400,
@@ -819,6 +830,13 @@ export async function handleResearchTrendRequest(
         }
       }
 
+      // Guardrail: In blank-slate `new_card` mode, never sneak in unrequested existing datasets
+      // (such as Weapon Power or Global Population) when the user asked for a single new topic.
+      const finalMatchedExisting =
+        body.mode === "new_card" && addedTrends.length > 0 && !looksMultiTrend
+          ? matchedExisting.filter((t) => promptMentionsTrend(lastPromptClean, t))
+          : matchedExisting;
+
       const rawInsight = typeof args.insight === "string" ? args.insight.trim() : "";
       let rawHook =
         typeof args.suggestedHook === "string" && args.suggestedHook.trim()
@@ -834,7 +852,7 @@ export async function handleResearchTrendRequest(
       if (rawHook && isHookTooLong(rawHook)) {
         const retried = await retryShorterEditorialHook({
           rawHook,
-          fallbackName: primaryForCopy?.name || matchedExisting[0]?.name || "Curve",
+          fallbackName: primaryForCopy?.name || finalMatchedExisting[0]?.name || "Curve",
           askShorten: async (promptText) => {
             const shortenRes = await ai.models.generateContent({
               model: config.model,
@@ -856,12 +874,12 @@ export async function handleResearchTrendRequest(
           })
         : null;
 
-      const suggestedHook = enforced?.suggestedHook ?? (rawHook ? normalizeEditorialHook(rawHook, matchedExisting[0]?.name || "Curve") : undefined);
+      const suggestedHook = enforced?.suggestedHook ?? (rawHook ? normalizeEditorialHook(rawHook, finalMatchedExisting[0]?.name || "Curve") : undefined);
       const suggestedHeadline = enforced?.suggestedHeadline ?? rawHeadline;
 
       const names = [
         ...addedTrends.map((t) => t.name),
-        ...matchedExisting.map((t) => t.name),
+        ...finalMatchedExisting.map((t) => t.name),
       ];
       const replyText =
         enforced?.insight ||
@@ -876,8 +894,8 @@ export async function handleResearchTrendRequest(
           replyText,
           addedTrend: addedTrends[0],
           addedTrends: addedTrends.length > 0 ? addedTrends : undefined,
-          existingTrend: matchedExisting[0],
-          existingTrends: matchedExisting.length > 0 ? matchedExisting : undefined,
+          existingTrend: finalMatchedExisting[0],
+          existingTrends: finalMatchedExisting.length > 0 ? finalMatchedExisting : undefined,
           replaceActive,
           suggestedHook,
           suggestedHeadline,

@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { handleCardEditRequest, type CardEditorState } from "../server/cardEditor.js";
 import { handleResearchTrendRequest } from "../server/geminiResearcher.js";
 import { checkResearchRateLimit } from "../server/rateLimiter.js";
 import { listTrendsFromDb, saveAiTrendToDb } from "../server/supabaseTrends.js";
@@ -97,22 +98,41 @@ export default async function handler(
   }
 
   try {
-    const body = await getBody(req);
+    const body = (await getBody(req)) as Record<string, unknown>;
     const existing = await listTrendsFromDb(supabaseCfg, { status: "approved" });
 
-    const result = await handleResearchTrendRequest(body, {
-      apiKey: process.env.GEMINI_API_KEY || "",
-      model: process.env.GEMINI_MODEL || "gemini-3-flash-preview",
-      existingTrends: existing.trends,
-    });
+    const isEditMode = body?.mode === "edit_card";
+    const result = isEditMode
+      ? await handleCardEditRequest(
+          {
+            prompt: typeof body.prompt === "string" ? body.prompt : undefined,
+            history: Array.isArray(body.history)
+              ? (body.history as Array<{ role: string; text: string }>)
+              : undefined,
+            cardState: body.cardState as CardEditorState | undefined,
+          },
+          {
+            apiKey: process.env.GEMINI_API_KEY || "",
+            model: process.env.GEMINI_MODEL || "gemini-3-flash-preview",
+            existingTrends: existing.trends,
+          }
+        )
+      : await handleResearchTrendRequest(body, {
+          apiKey: process.env.GEMINI_API_KEY || "",
+          model: process.env.GEMINI_MODEL || "gemini-3-flash-preview",
+          existingTrends: existing.trends,
+        });
 
     if (result.status === 200) {
       const incomingRaw =
-        result.body.addedTrends && result.body.addedTrends.length > 0
-          ? result.body.addedTrends
-          : result.body.addedTrend
-            ? [result.body.addedTrend]
-            : [];
+        result.body.cardPatch?.addNewTrends &&
+        result.body.cardPatch.addNewTrends.length > 0
+          ? result.body.cardPatch.addNewTrends
+          : result.body.addedTrends && result.body.addedTrends.length > 0
+            ? result.body.addedTrends
+            : result.body.addedTrend
+              ? [result.body.addedTrend]
+              : [];
 
       if (incomingRaw.length > 0) {
         const savedTrends: typeof existing.trends = [];
@@ -139,15 +159,27 @@ export default async function handler(
           result.body.savedTrends = savedTrends;
           result.body.savedTrend = savedTrends[0];
           result.body.persistedToDb = anyPersisted;
+          if (result.body.cardPatch) {
+            result.body.cardPatch.savedNewTrends = savedTrends;
+          }
         }
         if (matchedExisting.length > 0) {
           result.body.existingTrends = matchedExisting;
+          if (result.body.cardPatch) {
+            const existingIds = new Set(
+              result.body.cardPatch.addExistingTrendIds ?? []
+            );
+            for (const m of matchedExisting) existingIds.add(m.id);
+            result.body.cardPatch.addExistingTrendIds = Array.from(existingIds);
+          }
           if (!result.body.savedTrend) {
             result.body.addedTrend = undefined;
             result.body.existingTrend = matchedExisting[0];
             result.body.isDuplicate = true;
             result.body.persistedToDb = false;
-            result.body.replyText = `A similar dataset (**${matchedExisting[0].name}**, in \`${matchedExisting[0].unit}\`) already exists in the library, so I plotted it on your chart instead of creating a duplicate.`;
+            if (!result.body.cardPatch) {
+              result.body.replyText = `A similar dataset (**${matchedExisting[0].name}**, in \`${matchedExisting[0].unit}\`) already exists in the library, so I plotted it on your chart instead of creating a duplicate.`;
+            }
           }
         }
       }

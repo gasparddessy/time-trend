@@ -10,6 +10,7 @@ import { StoryCarouselBar } from "../StoryCarouselBar";
 import { SourcesSheet } from "../SourcesSheet";
 import { getTrendSources } from "../../data/curatedSources";
 import { TakeComposerModal } from "../TakeComposerModal";
+import { AiSidebar } from "../AiSidebar";
 
 afterEach(() => {
   cleanup();
@@ -320,5 +321,60 @@ describe("Phase 13 — React Component & Critical User Flow Tests", () => {
     expect(screen.getByText(/plotted on a fair 1:1 log scale/i)).toBeTruthy();
     expect(screen.getByText(/nuclear weapon archive/i)).toBeTruthy();
     expect(screen.getByText(/ana, tom/i)).toBeTruthy();
+  });
+
+  it("renders unified Edit with AI co-editor with 1-tap remove, hero switch, Undo, and blank-slate + New card tab", () => {
+    const onRemove = vi.fn();
+    const onPromote = vi.fn();
+    const onSend = vi.fn();
+    const onUndo = vi.fn();
+
+    render(
+      <AiSidebar
+        trends={allTrends}
+        activeTrends={weaponsActive}
+        initialMode="edit_card"
+        messages={[]}
+        isLoading={false}
+        geminiConfigured={true}
+        dbSource="supabase"
+        dbWarning={null}
+        modelName="gemini-3-flash-preview"
+        activeCount={weaponsActive.length}
+        yMode="multi"
+        focusTrigger={0}
+        canUndo={true}
+        lastUndoLabel="Removed Weapon Power"
+        onUndo={onUndo}
+        onToggleTrend={() => {}}
+        onRemoveTrend={onRemove}
+        onPromoteHero={onPromote}
+        onRemoveCustomTrend={() => {}}
+        onSendMessage={onSend}
+        onClearChat={() => {}}
+        onSwitchToRelative={() => {}}
+      />
+    );
+
+    // 1-tap remove directly on the Active Curves Strip
+    const removeWeaponBtn = screen.getByRole("button", {
+      name: /remove weapon power from card/i,
+    });
+    fireEvent.click(removeWeaponBtn);
+    expect(onRemove).toHaveBeenCalledWith("weapon_power");
+
+    // 1-tap Undo
+    fireEvent.click(screen.getByRole("button", { name: /undo/i }));
+    expect(onUndo).toHaveBeenCalledTimes(1);
+
+    // Switching to + New card shows blank-slate reassurance and sends mode: "new_card"
+    fireEvent.click(screen.getByRole("button", { name: /\+ new card/i }));
+    expect(
+      screen.getByText(/starts fresh from a blank slate/i)
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /cost of solar panels/i }));
+    expect(onSend).toHaveBeenCalledWith("Cost of solar panels", {
+      mode: "new_card",
+    });
   });
 });

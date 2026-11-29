@@ -13,6 +13,7 @@ import {
 } from "../data/stories";
 import type {
   AxisMode,
+  CardPatch,
   RawTrendInput,
   ShareFormat,
   Story,
@@ -169,6 +170,29 @@ export function useTrendsStore() {
   const [remixedFrom, setRemixedFrom] = useState<string | undefined>(
     () => initialUrlRef.current?.remixedFrom
   );
+  const [heroTrendId, setHeroTrendId] = useState<string | null>(
+    () =>
+      initialPreset?.accentTrendId ??
+      initialUrlRef.current?.trendIds?.[0] ??
+      null
+  );
+  const [undoStack, setUndoStack] = useState<
+    Array<{
+      label: string;
+      activeIds: string[];
+      heroTrendId: string | null;
+      pinnedTrendIds: string[];
+      timeWindow: TimeWindowId;
+      yMode: AxisMode;
+      yRatio: number;
+      p: number;
+      yOffsets: Record<string, number>;
+      customHook: string | null;
+      customHeadline: string | null;
+      theme: StoryTheme;
+      remixedFrom?: string;
+    }>
+  >([]);
   const [isAutoFit, setIsAutoFit] = useState<boolean>(true);
   const [hasUserNavigated, setHasUserNavigated] = useState<boolean>(() =>
     Boolean(initialUrlRef.current)
@@ -232,10 +256,17 @@ export function useTrendsStore() {
     () => findMatchingStory(rawActiveTrends, timeWindow, yMode),
     [rawActiveTrends, timeWindow, yMode]
   );
-  // WP3a: Always order activeTrends so the story's accentTrendId is index 0 (burnt vermilion #C2410C)
+  // WP3a + Co-Editor: Always order activeTrends so explicit heroTrendId (or preset accentTrendId) is index 0
+  const effectiveHeroId = useMemo(() => {
+    if (heroTrendId && rawActiveTrends.some((t) => t.id === heroTrendId)) {
+      return heroTrendId;
+    }
+    return activeStoryPreset?.accentTrendId ?? null;
+  }, [heroTrendId, rawActiveTrends, activeStoryPreset]);
+
   const activeTrends = useMemo(
-    () => orderTrendsForStory(rawActiveTrends, activeStoryPreset),
-    [rawActiveTrends, activeStoryPreset]
+    () => orderTrendsForStory(rawActiveTrends, activeStoryPreset, effectiveHeroId),
+    [rawActiveTrends, activeStoryPreset, effectiveHeroId]
   );
 
   const resolvedPinnedIds = useMemo(
@@ -259,6 +290,7 @@ export function useTrendsStore() {
         theme,
         showCredit,
         remixedFrom,
+        heroTrendId: effectiveHeroId,
       }),
     [
       activeTrends,
@@ -274,6 +306,7 @@ export function useTrendsStore() {
       theme,
       showCredit,
       remixedFrom,
+      effectiveHeroId,
     ]
   );
 
@@ -494,6 +527,113 @@ export function useTrendsStore() {
     return { ...existing, active: true };
   }, []);
 
+  const pushUndoSnapshot = useCallback(
+    (label: string) => {
+      const snap = {
+        label,
+        activeIds: trends.filter((t) => t.active).map((t) => t.id),
+        heroTrendId: effectiveHeroId,
+        pinnedTrendIds: [...resolvedPinnedIds],
+        timeWindow,
+        yMode,
+        yRatio,
+        p,
+        yOffsets: { ...yOffsets },
+        customHook,
+        customHeadline,
+        theme,
+        remixedFrom,
+      };
+      setUndoStack((prev) => [...prev.slice(-9), snap]);
+    },
+    [
+      trends,
+      effectiveHeroId,
+      resolvedPinnedIds,
+      timeWindow,
+      yMode,
+      yRatio,
+      p,
+      yOffsets,
+      customHook,
+      customHeadline,
+      theme,
+      remixedFrom,
+    ]
+  );
+
+  const undoLastChange = useCallback((): string | null => {
+    const last = undoStack[undoStack.length - 1];
+    if (!last) return null;
+    setUndoStack((prev) => prev.slice(0, -1));
+    const activeSet = new Set(last.activeIds);
+    setTrends((prev) =>
+      prev.map((t) => ({ ...t, active: activeSet.has(t.id) }))
+    );
+    setHeroTrendId(last.heroTrendId);
+    setPinnedTrendIds(last.pinnedTrendIds);
+    setTimeWindow(last.timeWindow);
+    setYMode(last.yMode);
+    setYRatio(last.yRatio);
+    setP(last.p);
+    setYOffsets(last.yOffsets);
+    setCustomHook(last.customHook);
+    setCustomHeadline(last.customHeadline);
+    setTheme(last.theme);
+    setRemixedFrom(last.remixedFrom);
+    setIsAutoFit(true);
+    return last.label;
+  }, [undoStack]);
+
+  const removeTrendFromCard = useCallback(
+    (id: string) => {
+      const currentActive = trends.filter((t) => t.active);
+      if (currentActive.length <= 1) return;
+      const target = currentActive.find((t) => t.id === id);
+      if (!target) return;
+      pushUndoSnapshot(`Removed ${target.name}`);
+      setHasUserNavigated(true);
+      const nextTrends = trends.map((t) =>
+        t.id === id ? { ...t, active: false } : t
+      );
+      setTrends(nextTrends);
+      const nextActive = nextTrends.filter((t) => t.active);
+      const nextHero =
+        effectiveHeroId === id || !nextActive.some((t) => t.id === effectiveHeroId)
+          ? nextActive[0]?.id ?? null
+          : effectiveHeroId;
+      setHeroTrendId(nextHero);
+      setCustomHook(null);
+      setCustomHeadline(null);
+      if (nextActive.length > 0) {
+        const fit = autoFit(nextActive, "workspace");
+        setTimeWindow(fit.timeWindow);
+        setP(fit.p);
+        setYMode(fit.yMode);
+        setPinnedTrendIds(fit.pinnedTrendIds);
+        setYOffsets(fit.yOffsets);
+        setYRatio(1.0);
+        setIsAutoFit(true);
+      }
+    },
+    [trends, effectiveHeroId, pushUndoSnapshot]
+  );
+
+  const promoteHeroTrend = useCallback(
+    (id: string) => {
+      const target = trends.find((t) => t.id === id && t.active);
+      if (!target || effectiveHeroId === id) return;
+      pushUndoSnapshot(`Made ${target.name} main curve`);
+      setHasUserNavigated(true);
+      setHeroTrendId(id);
+      setPinnedTrendIds((prev) => {
+        const rest = prev.filter((x) => x !== id);
+        return [id, ...rest].slice(0, MAX_PINNED_RAILS);
+      });
+    },
+    [trends, effectiveHeroId, pushUndoSnapshot]
+  );
+
   const applyAiCard = useCallback(
     (opts: {
       newTrends: Array<Trend | RawTrendInput>;
@@ -502,6 +642,9 @@ export function useTrendsStore() {
       suggestedHook?: string;
       suggestedHeadline?: string;
     }): Trend[] => {
+      pushUndoSnapshot(
+        opts.replaceActive ? "Created new card" : "Added curve to card"
+      );
       setHasUserNavigated(true);
       let workingTrends = [...trends];
       const plottedIds = new Set<string>();
@@ -555,14 +698,36 @@ export function useTrendsStore() {
         }));
       }
 
+      const primaryHeroId =
+        opts.replaceActive && plottedList.length > 0
+          ? plottedList[0].id
+          : effectiveHeroId && workingTrends.some((t) => t.id === effectiveHeroId && t.active)
+            ? effectiveHeroId
+            : plottedList[0]?.id ?? null;
+
       setTrends(workingTrends);
+      setHeroTrendId(primaryHeroId);
+
       const nextActive = workingTrends.filter((t) => t.active);
       if (nextActive.length > 0) {
-        const fit = autoFit(nextActive, "workspace");
+        const orderedNext = primaryHeroId
+          ? [
+              ...nextActive.filter((t) => t.id === primaryHeroId),
+              ...nextActive.filter((t) => t.id !== primaryHeroId),
+            ]
+          : nextActive;
+        const fit = autoFit(orderedNext, "workspace");
         setTimeWindow(fit.timeWindow);
         setP(fit.p);
         setYMode(fit.yMode);
-        setPinnedTrendIds(fit.pinnedTrendIds);
+        setPinnedTrendIds(
+          primaryHeroId
+            ? [
+                primaryHeroId,
+                ...fit.pinnedTrendIds.filter((id) => id !== primaryHeroId),
+              ].slice(0, MAX_PINNED_RAILS)
+            : fit.pinnedTrendIds
+        );
         setYOffsets(fit.yOffsets);
         setYRatio(1.0);
         setIsAutoFit(true);
@@ -570,10 +735,159 @@ export function useTrendsStore() {
 
       setCustomHook(opts.suggestedHook?.trim() || null);
       setCustomHeadline(opts.suggestedHeadline?.trim() || null);
-      setRemixedFrom(undefined);
+      if (opts.replaceActive) {
+        setRemixedFrom(undefined);
+      }
       return plottedList;
     },
-    [trends]
+    [trends, effectiveHeroId, pushUndoSnapshot]
+  );
+
+  const applyCardPatch = useCallback(
+    (patch: CardPatch, summary?: string): Trend[] => {
+      pushUndoSnapshot(summary || "Edited card with AI");
+      setHasUserNavigated(true);
+      let workingTrends = [...trends];
+      const addedList: Trend[] = [];
+      const newlyActivatedIds = new Set<string>();
+
+      const incomingNew: Array<Trend | RawTrendInput> =
+        patch.savedNewTrends && patch.savedNewTrends.length > 0
+          ? patch.savedNewTrends
+          : patch.addNewTrends ?? [];
+
+      for (const item of incomingNew) {
+        const created: Trend =
+          "id" in item && typeof item.id === "string"
+            ? {
+                ...item,
+                color: resolveLuminousColor(item.color),
+                active: true,
+                isCustom: true,
+              }
+            : sanitizeTrendInput(item, workingTrends);
+
+        if (workingTrends.some((t) => t.id === created.id)) {
+          workingTrends = workingTrends.map((t) =>
+            t.id === created.id ? { ...created, active: true } : t
+          );
+        } else {
+          workingTrends = [...workingTrends, created];
+        }
+        newlyActivatedIds.add(created.id);
+        addedList.push(created);
+      }
+
+      for (const existingId of patch.addExistingTrendIds ?? []) {
+        const match = workingTrends.find((t) => t.id === existingId);
+        if (match) {
+          workingTrends = workingTrends.map((t) =>
+            t.id === existingId ? { ...t, active: true } : t
+          );
+          newlyActivatedIds.add(existingId);
+          if (!addedList.some((x) => x.id === existingId)) {
+            addedList.push({ ...match, active: true });
+          }
+        }
+      }
+
+      if (patch.replaceAllTrends && newlyActivatedIds.size > 0) {
+        workingTrends = workingTrends.map((t) => ({
+          ...t,
+          active: newlyActivatedIds.has(t.id),
+        }));
+      }
+
+      if (patch.removeTrendIds && patch.removeTrendIds.length > 0) {
+        const removeSet = new Set(patch.removeTrendIds);
+        const remainingCount = workingTrends.filter(
+          (t) => t.active && !removeSet.has(t.id)
+        ).length;
+        if (remainingCount > 0) {
+          workingTrends = workingTrends.map((t) =>
+            removeSet.has(t.id) ? { ...t, active: false } : t
+          );
+        }
+      }
+
+      const nextActive = workingTrends.filter((t) => t.active);
+      let nextHero = effectiveHeroId;
+      if (patch.heroTrendId && nextActive.some((t) => t.id === patch.heroTrendId)) {
+        nextHero = patch.heroTrendId;
+      } else if (patch.replaceAllTrends && addedList[0]) {
+        nextHero = addedList[0].id;
+      } else if (!nextHero || !nextActive.some((t) => t.id === nextHero)) {
+        nextHero = addedList[0]?.id ?? nextActive[0]?.id ?? null;
+      }
+
+      setTrends(workingTrends);
+      setHeroTrendId(nextHero);
+
+      const curvesChanged =
+        Boolean(patch.replaceAllTrends) ||
+        (patch.removeTrendIds?.length ?? 0) > 0 ||
+        (patch.addExistingTrendIds?.length ?? 0) > 0 ||
+        incomingNew.length > 0;
+
+      if (nextActive.length > 0 && (patch.autoFit ?? curvesChanged)) {
+        const orderedNext = nextHero
+          ? [
+              ...nextActive.filter((t) => t.id === nextHero),
+              ...nextActive.filter((t) => t.id !== nextHero),
+            ]
+          : nextActive;
+        const fit = autoFit(orderedNext, "workspace");
+        setTimeWindow(patch.timeWindow ?? fit.timeWindow);
+        setP(fit.p);
+        setYMode(patch.yMode ?? fit.yMode);
+        setPinnedTrendIds(
+          nextHero
+            ? [
+                nextHero,
+                ...fit.pinnedTrendIds.filter((id) => id !== nextHero),
+              ].slice(0, MAX_PINNED_RAILS)
+            : fit.pinnedTrendIds
+        );
+        setYOffsets(fit.yOffsets);
+        setYRatio(1.0);
+        setIsAutoFit(true);
+      } else {
+        if (patch.timeWindow) {
+          setTimeWindow(patch.timeWindow);
+          setIsAutoFit(false);
+        }
+        if (patch.yMode) {
+          setYMode(patch.yMode);
+          setIsAutoFit(false);
+        }
+        if (nextHero && patch.heroTrendId) {
+          setPinnedTrendIds((prev) =>
+            [nextHero!, ...prev.filter((id) => id !== nextHero)].slice(
+              0,
+              MAX_PINNED_RAILS
+            )
+          );
+        }
+      }
+
+      if (patch.theme) setTheme(patch.theme);
+      if (patch.hook !== undefined) {
+        setCustomHook(patch.hook ? patch.hook.trim() : null);
+      } else if (curvesChanged && patch.removeTrendIds?.length) {
+        setCustomHook(null);
+      }
+      if (patch.headline !== undefined) {
+        setCustomHeadline(patch.headline ? patch.headline.trim() : null);
+      } else if (curvesChanged && patch.removeTrendIds?.length) {
+        setCustomHeadline(null);
+      }
+      if (patch.replaceAllTrends) {
+        setRemixedFrom(undefined);
+      }
+
+      return addedList;
+    },
+    [trends, effectiveHeroId, pushUndoSnapshot]
   );
 
   const polishCurrentCard = useCallback(() => {
@@ -598,6 +912,7 @@ export function useTrendsStore() {
         active: targetSet.has(t.id),
       }))
     );
+    setHeroTrendId(story.accentTrendId ?? story.trendIds[0] ?? null);
     setPinnedTrendIds([...story.pinnedTrendIds]);
     setTimeWindow(story.timeWindow);
     setYMode(story.yMode);
@@ -649,6 +964,7 @@ export function useTrendsStore() {
     setCustomHook(null);
     setCustomHeadline(null);
     setRemixedFrom(undefined);
+    setHeroTrendId(chosen[0]);
     setTrends(nextTrends);
 
     const fit = autoFit(nextActive, "workspace");
@@ -671,6 +987,7 @@ export function useTrendsStore() {
       }))
     );
     setYMode("multi");
+    setHeroTrendId("weapon_power");
     setPinnedTrendIds(["weapon_power", "global_population"]);
     setYRatio(1.0);
     setP(0.55);
@@ -793,9 +1110,16 @@ export function useTrendsStore() {
     currentStory,
     applyStoryPreset,
     toggleTrend,
+    removeTrendFromCard,
+    promoteHeroTrend,
+    heroTrendId: effectiveHeroId,
     removeCustomTrend,
     addAiTrend,
     applyAiCard,
+    applyCardPatch,
+    undoLastChange,
+    canUndo: undoStack.length > 0,
+    lastUndoLabel: undoStack[undoStack.length - 1]?.label ?? null,
     polishCurrentCard,
     activateExistingTrend,
     resetView,
