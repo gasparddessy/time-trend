@@ -233,8 +233,52 @@ const KEEP_UPPERCASE_WORDS = new Set([
   "Humanity",
 ]);
 
+export const MAX_EDITORIAL_HOOK_WORDS = 9;
+export const MAX_EDITORIAL_HOOK_CHARS = 78;
+
+const DANGLING_END_WORD_RE =
+  /^(a|an|the|of|to|in|on|for|with|and|or|by|as|at|from|since|into|than|first|last|very|more|most|their|its|our|his|her)$/i;
+
+export function buildFallbackEditorialHook(
+  fallbackName: string,
+  canonicalMult?: string
+): string {
+  const cleanName = (fallbackName || "This curve").trim();
+  return canonicalMult
+    ? `${cleanName} grew ${canonicalMult} across history`
+    : `How ${cleanName.toLowerCase()} changed across history`;
+}
+
+export function isHookTooLong(rawHook: string | undefined): boolean {
+  const cleaned = (rawHook || "")
+    .replace(/[!]+/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!cleaned) return false;
+  const words = cleaned.split(" ").filter(Boolean);
+  return words.length > MAX_EDITORIAL_HOOK_WORDS || cleaned.length > MAX_EDITORIAL_HOOK_CHARS;
+}
+
+function toSentenceCaseWords(words: string[]): string {
+  const normalized = words.map((w, idx) => {
+    const bare = w.replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g, "");
+    if (idx === 0) {
+      if (KEEP_UPPERCASE_WORDS.has(bare)) return w;
+      return w.charAt(0).toUpperCase() + w.slice(1).toLowerCase();
+    }
+    if (KEEP_UPPERCASE_WORDS.has(bare) || /\d/.test(bare)) return w;
+    if (/^[A-Z][a-z]+$/.test(bare) || /^[A-Z]{2,}$/.test(bare)) {
+      return w.toLowerCase();
+    }
+    return w;
+  });
+  return normalized.join(" ").replace(/[.,;:—–-]+$/, "").trim();
+}
+
 /**
- * WP6: Enforces concise sentence-case editorial hooks (< 10 words, calm preset tone).
+ * WP6 + WP15.3: Enforces concise sentence-case editorial hooks (< 10 words, calm preset tone).
+ * NEVER slices words mid-sentence: if a hook exceeds the length limit or ends in a dangling word,
+ * falls back cleanly to the complete canonical template (`<Name> grew <canonical multiplier> across history`).
  */
 export function normalizeEditorialHook(
   rawHook: string | undefined,
@@ -247,40 +291,68 @@ export function normalizeEditorialHook(
     .trim();
 
   if (!cleaned) {
-    return canonicalMult
-      ? `${fallbackName} grew ${canonicalMult} across history`
-      : `How ${fallbackName.toLowerCase()} changed across history`;
+    return buildFallbackEditorialHook(fallbackName, canonicalMult);
   }
 
-  let words = cleaned.split(" ").filter(Boolean);
-  if (words.length >= 10) {
-    words = words.slice(0, 9);
-    // Avoid dangling prepositions/articles at the end
-    while (
-      words.length > 4 &&
-      /^(a|an|the|of|to|in|on|for|with|and|or|by|as|at|from)$/i.test(
-        words[words.length - 1].replace(/[.,;:—–-]+$/, "")
-      )
+  // If the text contains multiple sentences and the first complete sentence fits, use it intact (never slice mid-sentence)
+  let candidate = cleaned;
+  if (isHookTooLong(candidate)) {
+    const firstSentence = candidate.split(/(?<=[.?])\s+/)[0]?.trim() || "";
+    if (
+      firstSentence &&
+      firstSentence !== candidate &&
+      !isHookTooLong(firstSentence)
     ) {
-      words.pop();
+      candidate = firstSentence;
+    } else {
+      return buildFallbackEditorialHook(fallbackName, canonicalMult);
     }
   }
 
-  const normalized = words.map((w, idx) => {
-    const bare = w.replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g, "");
-    if (idx === 0) {
-      if (KEEP_UPPERCASE_WORDS.has(bare)) return w;
-      return w.charAt(0).toUpperCase() + w.slice(1).toLowerCase();
-    }
-    if (KEEP_UPPERCASE_WORDS.has(bare) || /\d/.test(bare)) return w;
-    // If word looks like Title Case (Capital + lowercase letters) or ALL CAPS, lowercase it
-    if (/^[A-Z][a-z]+$/.test(bare) || /^[A-Z]{2,}$/.test(bare)) {
-      return w.toLowerCase();
-    }
-    return w;
-  });
+  const words = candidate.split(" ").filter(Boolean);
+  if (words.length === 0 || words.length > MAX_EDITORIAL_HOOK_WORDS) {
+    return buildFallbackEditorialHook(fallbackName, canonicalMult);
+  }
 
-  return normalized.join(" ").replace(/[.,;:—–-]+$/, "").trim();
+  const lastWord = words[words.length - 1].replace(/[^A-Za-z0-9]+$/g, "");
+  if (DANGLING_END_WORD_RE.test(lastWord)) {
+    return buildFallbackEditorialHook(fallbackName, canonicalMult);
+  }
+
+  return toSentenceCaseWords(words);
+}
+
+/**
+ * WP15.3: When Gemini generates a hook that is too long, ask it once more for a shorter complete sentence.
+ * If the retry is still too long or fails, returns undefined so `normalizeEditorialHook` uses the canonical fallback.
+ */
+export async function retryShorterEditorialHook(params: {
+  rawHook: string;
+  fallbackName: string;
+  canonicalMult?: string;
+  askShorten: (prompt: string) => Promise<string | undefined>;
+}): Promise<string> {
+  if (!isHookTooLong(params.rawHook)) {
+    return normalizeEditorialHook(
+      params.rawHook,
+      params.fallbackName,
+      params.canonicalMult
+    );
+  }
+  try {
+    const prompt = `Rewrite this chart hook as ONE complete sentence of at most ${MAX_EDITORIAL_HOOK_WORDS} words (no exclamation marks, no trailing fragments). Original: "${params.rawHook}"`;
+    const shortened = await params.askShorten(prompt);
+    if (shortened && !isHookTooLong(shortened)) {
+      return normalizeEditorialHook(
+        shortened,
+        params.fallbackName,
+        params.canonicalMult
+      );
+    }
+  } catch {
+    // Fall through to complete canonical fallback
+  }
+  return buildFallbackEditorialHook(params.fallbackName, params.canonicalMult);
 }
 
 function formatCompactRawValue(v: number, shortUnit: string): string {
@@ -748,9 +820,9 @@ export async function handleResearchTrendRequest(
       }
 
       const rawInsight = typeof args.insight === "string" ? args.insight.trim() : "";
-      const rawHook =
+      let rawHook =
         typeof args.suggestedHook === "string" && args.suggestedHook.trim()
-          ? args.suggestedHook.trim().slice(0, 140)
+          ? args.suggestedHook.trim().slice(0, 220)
           : undefined;
       const rawHeadline =
         typeof args.suggestedHeadline === "string" && args.suggestedHeadline.trim()
@@ -758,6 +830,23 @@ export async function handleResearchTrendRequest(
           : undefined;
 
       const primaryForCopy = addedTrends[0];
+      // WP15.3: If the model's hook is too long, ask once more for a shorter complete sentence instead of slicing words.
+      if (rawHook && isHookTooLong(rawHook)) {
+        const retried = await retryShorterEditorialHook({
+          rawHook,
+          fallbackName: primaryForCopy?.name || matchedExisting[0]?.name || "Curve",
+          askShorten: async (promptText) => {
+            const shortenRes = await ai.models.generateContent({
+              model: config.model,
+              contents: [{ role: "user", parts: [{ text: promptText }] }],
+              config: { maxOutputTokens: 48, temperature: 0.2 },
+            });
+            return shortenRes.text?.replace(/^["'\s]+|["'\s]+$/g, "").trim();
+          },
+        });
+        rawHook = retried;
+      }
+
       const enforced = primaryForCopy
         ? enforceCanonicalAiCardCopy({
             rawTrend: primaryForCopy,

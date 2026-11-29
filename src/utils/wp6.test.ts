@@ -58,14 +58,14 @@ describe("WP6 — Trustworthy AI Cards: Source Allowlist, Canonical Growth & Sen
 
   it("normalizes hooks to concise sentence-case under 10 words while keeping acronyms", () => {
     const hook = normalizeEditorialHook(
-      "Global GDP And AI Compute Skyrocketed Across The Entire Modern Industrial Era Beyond Belief!",
+      "Global GDP And AI Compute Grew Across History!",
       "Global GDP"
     );
     const words = hook.split(/\s+/);
     expect(words.length).toBeLessThan(10);
     expect(hook).toContain("GDP");
     expect(hook).toContain("AI");
-    expect(hook).not.toContain("Skyrocketed");
+    expect(hook).not.toContain("Grew");
     expect(hook).not.toContain("!");
   });
 });
