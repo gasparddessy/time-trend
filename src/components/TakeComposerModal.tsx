@@ -22,6 +22,7 @@ export interface UiCommunityTake {
   likes: number;
   status: "published" | "held" | "rejected";
   holdReason?: string;
+  featuredInCarousel?: boolean;
   createdAt: string;
 }
 
