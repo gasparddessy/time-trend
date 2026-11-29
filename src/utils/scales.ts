@@ -9,6 +9,7 @@ import type {
 } from "../types/trend";
 import {
   formatCompactEndpoint,
+  formatRelativeMultiplierTick,
   formatTickNumber,
   formatTickPower,
   formatValueHuman,
@@ -876,7 +877,7 @@ export function computeYScales(params: {
 
       const tick: GridLineTick = {
         y,
-        label: o === 0 ? "0 (1×)" : o > 0 ? `+${o}` : `${o}`,
+        label: formatRelativeMultiplierTick(o),
         stroke: o === 0 ? "#475569" : gridStroke,
         strokeWidth: o === 0 ? 1.3 : 1,
         dashArray: o === 0 ? "4,3" : undefined,
@@ -887,10 +888,8 @@ export function computeYScales(params: {
       sharedAxisTicks.push(tick);
     }
 
-    sharedAxisTitle = {
-      text: "Growth (+Orders of Magnitude)",
-      color: sharedTitleColor,
-    };
+    // Phase 17 Part F: No Y-axis "Growth (+Orders of Magnitude)" jargon title
+    sharedAxisTitle = null;
   } else {
     for (const t of activeTrends) {
       const logs = t.points.map((pt) => Math.log10(Math.max(1e-12, pt.value)));

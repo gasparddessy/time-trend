@@ -237,9 +237,12 @@ describe("LogScale mathematical specifications", () => {
 describe("Formatters, sanitization, export & rate limiting", () => {
   it("formats human-readable values and tick powers cleanly", () => {
     expect(formatValueHuman(8_200_000_000, "people")).toBe("8.20B people");
-    expect(formatValueHuman(2.1e17, "J")).toBe("2.1×10¹⁷ J");
+    expect(formatValueHuman(2.1e17, "J")).toBe("210,000T J");
+    expect(formatValueHuman(1.8e23, "bits")).toBe("1.8×10²³ bits");
     expect(formatTickPower(9, "people")).toBe("1B");
-    expect(formatTickPower(12, "J")).toBe("10¹² J");
+    expect(formatTickPower(12, "J")).toBe("1T J");
+    expect(formatTickPower(17, "J")).toBe("100,000T J");
+    expect(formatTickPower(19, "bits")).toBe("10¹⁹ bits");
   });
 
   it("clamps ybp, filters non-positive values, preserves safe sources, and sorts oldest to newest", () => {
