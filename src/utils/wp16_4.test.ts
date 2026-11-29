@@ -94,7 +94,8 @@ describe("WP16.4 — Chart labels: full wrapped names, unified key point, zero c
           primary.pts,
           maxYbp,
           active[0],
-          active.slice(1)
+          active.slice(1),
+          preset.keyMoment
         );
         expect(keyPt).not.toBeNull();
         if (!keyPt) continue;
@@ -105,11 +106,12 @@ describe("WP16.4 — Chart labels: full wrapped names, unified key point, zero c
           isMobile,
         });
 
+        const milestoneText = preset.keyMoment?.milestone ?? keyPt.pt.milestone;
         const placed = placeKeyAnnotation({
           px: keyPt.x,
           py: keyPt.y,
-          timeLabel: keyPt.pt.timeLabel,
-          milestone: keyPt.pt.milestone,
+          timeLabel: preset.keyMoment?.label ?? keyPt.pt.timeLabel,
+          milestone: milestoneText,
           seriesPaths,
           endpointBoxes: endpointLabels.map((e) => e.box),
           layout,
@@ -118,7 +120,7 @@ describe("WP16.4 — Chart labels: full wrapped names, unified key point, zero c
 
         // Full milestone preserved across 1-2 lines (never cut mid-word)
         expect(placed.milestoneLines.length).toBeLessThanOrEqual(2);
-        const cleanExpected = keyPt.pt.milestone.replace(/\s*\([^)]*\)/g, "").trim();
+        const cleanExpected = milestoneText.replace(/\s*\([^)]*\)/g, "").trim();
         expect(placed.milestoneLines.join(" ")).toBe(cleanExpected);
 
         // Zero curve crossings (including Reach "Voyager 1"!)

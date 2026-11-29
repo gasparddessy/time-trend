@@ -30,6 +30,7 @@ import {
   lerp,
   placeKeyAnnotation,
   resolveSmartScaleProfile,
+  resolveStoryKeyMoment,
   selectCanonicalKeyPoint,
   xScaleLinear,
   xScaleSmart,
@@ -890,7 +891,10 @@ export function drawStoryCardOnCanvas(
       overrideYMax,
     });
 
-    const keyMoment = findKeyMomentTick(activeTrends, maxYbp);
+    const canonicalKeyMoment = resolveStoryKeyMoment(story, activeTrends, maxYbp);
+    const keyMoment = canonicalKeyMoment
+      ? { label: canonicalKeyMoment.label, ybp: canonicalKeyMoment.ybp }
+      : findKeyMomentTick(activeTrends, maxYbp);
     const xTicks =
       scaleProfile.xAxisKind === "linear"
         ? computeCalmXAxisTicks({
@@ -1705,7 +1709,8 @@ export function drawStoryCardOnCanvas(
             primarySeries.pts,
             maxYbp,
             activeTrends[0],
-            activeTrends.slice(1)
+            activeTrends.slice(1),
+            canonicalKeyMoment
           );
           if (bestPt) {
             const px = ox + bestPt.x;
@@ -1717,8 +1722,8 @@ export function drawStoryCardOnCanvas(
               const placed = placeKeyAnnotation({
                 px: bestPt.x,
                 py: bestPt.y,
-                timeLabel: bestPt.pt.timeLabel,
-                milestone: bestPt.pt.milestone,
+                timeLabel: canonicalKeyMoment?.label ?? bestPt.pt.timeLabel,
+                milestone: canonicalKeyMoment?.milestone ?? bestPt.pt.milestone,
                 seriesPaths,
                 endpointBoxes: inlineEndpoints.map((e) => e.box),
                 layout,

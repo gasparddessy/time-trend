@@ -60,10 +60,10 @@ import {
   computeYScales,
   easeInOutCubic,
   findNearestRenderedPoint,
-  getStoryKeyYear,
   lerp,
   placeKeyAnnotation,
   resolveSmartScaleProfile,
+  resolveStoryKeyMoment,
   selectCanonicalKeyPoint,
   xScaleLinear,
   xScaleSmart,
@@ -1085,9 +1085,16 @@ export function LogChartSVG({
   const logChromeOpacity = Math.max(0, Math.min(1, (morphT - 0.5) / 0.5));
   const linearChromeOpacity = Math.max(0, Math.min(1, (0.45 - morphT) / 0.45));
   const palette = getEditorialPalette(currentStory.theme);
+  const canonicalKeyMoment = useMemo(
+    () => resolveStoryKeyMoment(currentStory, activeTrends, maxYbp),
+    [currentStory, activeTrends, maxYbp]
+  );
   const keyMomentTick = useMemo(
-    () => getStoryKeyYear(activeTrends[0], maxYbp, activeTrends.slice(1)),
-    [activeTrends, maxYbp]
+    () =>
+      canonicalKeyMoment
+        ? { label: canonicalKeyMoment.label, ybp: canonicalKeyMoment.ybp }
+        : null,
+    [canonicalKeyMoment]
   );
 
   const inlineEndpointLayout = useMemo(
@@ -1100,8 +1107,7 @@ export function LogChartSVG({
     [seriesPaths, layout, isMobile]
   );
 
-  // WP10 + WP16.4: Single canonical key-moment annotation shared with storyCardRenderer.ts,
-  // wrapped cleanly onto 1–2 lines (never cut) and placed with exact curve-collision checks.
+  // WP10 + WP16.4 + Phase 17 Part E: Single canonical key-moment annotation shared with storyCardRenderer.ts
   const primaryKeyAnnotation = useMemo(() => {
     const primary = seriesPaths[0];
     if (!primary || primary.pts.length < 2) return null;
@@ -1110,21 +1116,30 @@ export function LogChartSVG({
       primary.pts,
       maxYbp,
       activeTrends[0],
-      activeTrends.slice(1)
+      activeTrends.slice(1),
+      canonicalKeyMoment
     );
     if (!bestPt) return null;
 
     return placeKeyAnnotation({
       px: bestPt.x,
       py: bestPt.y,
-      timeLabel: bestPt.pt.timeLabel,
-      milestone: bestPt.pt.milestone,
+      timeLabel: canonicalKeyMoment?.label ?? bestPt.pt.timeLabel,
+      milestone: canonicalKeyMoment?.milestone ?? bestPt.pt.milestone,
       seriesPaths,
       endpointBoxes: inlineEndpointLayout.map((e) => e.box),
       layout,
       isMobile,
     });
-  }, [seriesPaths, activeTrends, maxYbp, inlineEndpointLayout, layout, isMobile]);
+  }, [
+    seriesPaths,
+    activeTrends,
+    maxYbp,
+    canonicalKeyMoment,
+    inlineEndpointLayout,
+    layout,
+    isMobile,
+  ]);
 
   const primaryMilestoneStems = useMemo(() => {
     const primary = seriesPaths[0];

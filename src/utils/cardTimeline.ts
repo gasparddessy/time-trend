@@ -3,9 +3,9 @@ import type { ChartLayout, Story, Trend } from "../types/trend";
 import { formatValueHuman } from "./formatters";
 import { formatCanonicalMultiplier } from "./multiplierMath";
 import {
-  getStoryKeyYear,
   lerp,
   resolveSmartScaleProfile,
+  resolveStoryKeyMoment,
   xScaleSmart,
 } from "./scales";
 
@@ -201,17 +201,17 @@ export function computeKeyMomentXFrac(
         ? story.scaleMode
         : undefined,
   });
-  const keyYear = getStoryKeyYear(primary, maxYbp, [...activeTrends.slice(1)]);
-  if (!keyYear) return null;
+  const keyMoment = resolveStoryKeyMoment(story, activeTrends, maxYbp);
+  if (!keyMoment) return null;
 
   // Match the exact closest plotted data point on the primary curve (mirrors selectCanonicalKeyPoint)
   let bestPt = primary.points[0];
   let bestDist = Infinity;
   for (const pt of primary.points) {
-    if (pt.yearsBeforePresent > maxYbp * 1.005) continue;
+    if (pt.yearsBeforePresent > maxYbp * 1.02) continue;
     const d = Math.abs(
       Math.log10(Math.max(0.5, pt.yearsBeforePresent + 1)) -
-        Math.log10(Math.max(0.5, keyYear.ybp + 1))
+        Math.log10(Math.max(0.5, keyMoment.ybp + 1))
     );
     if (d < bestDist) {
       bestDist = d;
