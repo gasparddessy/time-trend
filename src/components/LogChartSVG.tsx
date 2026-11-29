@@ -268,20 +268,18 @@ export function LogChartSVG({
     [currentStory.id]
   );
 
-  // WP2: Permanently stop carousel auto-advance when the visitor scrolls past the chart or starts typing
+  // WP2: Stop carousel auto-advance when the visitor scrolls well past the chart or types in an input
   useEffect(() => {
     if (carouselStopped || isEmbed || isClassroom) return;
     const onScroll = () => {
-      if (window.scrollY > 80) {
+      if (window.scrollY > 140) {
         markFirstInteraction("scroll");
       }
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (
         e.target instanceof HTMLInputElement ||
-        e.target instanceof HTMLTextAreaElement ||
-        e.key === "ArrowLeft" ||
-        e.key === "ArrowRight"
+        e.target instanceof HTMLTextAreaElement
       ) {
         markFirstInteraction("typing");
       }
@@ -399,14 +397,12 @@ export function LogChartSVG({
   const handleSelectCarouselIndex = useCallback(
     (idx: number, source: "auto" | "manual") => {
       const clamped = Math.max(0, Math.min(carouselSlides.length - 1, idx));
-      if (source === "manual") {
-        markFirstInteraction("carousel_tap");
-      } else {
-        trackEvent("carousel_advanced", {
-          toIndex: clamped,
-          slideId: carouselSlides[clamped]?.id || "unknown",
-        });
-      }
+      // Reels / Stories UX: tapping a segment or Prev/Next jumps cleanly WITHOUT killing auto-play
+      trackEvent("carousel_advanced", {
+        source,
+        toIndex: clamped,
+        slideId: carouselSlides[clamped]?.id || "unknown",
+      });
 
       if (clamped >= STORY_PRESETS.length) {
         setCreateSlideActive(true);
@@ -1102,13 +1098,7 @@ export function LogChartSVG({
   };
 
   return (
-    <div
-      className="bg-transparent"
-      onPointerDown={() => markFirstInteraction("story_touch")}
-      onTouchStart={() => markFirstInteraction("story_touch")}
-      onMouseEnter={() => setCarouselHoverPaused(true)}
-      onMouseLeave={() => setCarouselHoverPaused(false)}
-    >
+    <div className="bg-transparent">
       {/* WP9: Single column on mobile (<1024px), spacious 2-column editorial spread on desktop (>=1024px) */}
       <div
         className={
@@ -1125,7 +1115,7 @@ export function LogChartSVG({
               : "contents"
           }
         >
-          {/* Calm Segmented Story Progress Bar ("1 of 7") */}
+          {/* Calm Segmented Story Progress Bar (Stories / Reels style with Prev/Next & Play/Pause) */}
           {!isEmbed && !isClassroom && (
             <div className="order-1">
               <StoryCarouselBar
@@ -1139,11 +1129,14 @@ export function LogChartSVG({
                   adjustOpen ||
                   playMenuOpen ||
                   lifetimeOpen ||
-                  guessOpen
+                  guessOpen ||
+                  takeModalOpen ||
+                  editingHeader
                 }
                 onSelectIndex={handleSelectCarouselIndex}
                 onResumeCarousel={() => {
                   clearCarouselSessionInteracted();
+                  setCarouselHoverPaused(false);
                   setCarouselStopped(false);
                 }}
                 onPauseToggle={(paused) =>
@@ -1686,8 +1679,19 @@ export function LogChartSVG({
                   const dy =
                     e.changedTouches[0].clientY - touchSwipeStartRef.current.y;
                   touchSwipeStartRef.current = null;
-                  // Swipe up on chart opens Remix Studio on phones
-                  if (dy <= -60 && Math.abs(dx) < 45) {
+                  // Horizontal swipe on mobile advances/rewinds stories like Reels / Instagram Stories
+                  if (dx <= -55 && Math.abs(dy) < 45 && !isEmbed && !isClassroom) {
+                    handleSelectCarouselIndex(
+                      (carouselIndex + 1) % carouselSlides.length,
+                      "manual"
+                    );
+                  } else if (dx >= 55 && Math.abs(dy) < 45 && !isEmbed && !isClassroom) {
+                    handleSelectCarouselIndex(
+                      (carouselIndex - 1 + carouselSlides.length) % carouselSlides.length,
+                      "manual"
+                    );
+                  } else if (dy <= -60 && Math.abs(dx) < 45) {
+                    // Swipe up on chart opens Remix Studio on phones
                     handleOpenRemix();
                   }
                 }

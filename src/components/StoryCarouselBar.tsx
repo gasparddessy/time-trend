@@ -104,27 +104,41 @@ export function StoryCarouselBar({
 
   const isPausedVisual = !isRunning;
 
+  const goPrev = () => {
+    const prevIdx = (activeIndex - 1 + slides.length) % slides.length;
+    onSelectIndex(prevIdx, "manual");
+  };
+
+  const goNext = () => {
+    const nextIdx = (activeIndex + 1) % slides.length;
+    onSelectIndex(nextIdx, "manual");
+  };
+
   return (
     <div
-      className="mb-3 flex items-center gap-2.5"
+      className="mb-3 flex items-center gap-2"
       aria-label="Story carousel progress"
     >
-      {/* Calm editorial segmented progress bar matching v1-story.png */}
+      {/* Calm editorial segmented progress bar (Stories / Reels style) */}
       <div className="flex-1 flex items-center gap-1.5 min-w-0">
         {slides.map((slide, idx) => {
           const fillPct =
             idx < activeIndex
               ? 100
               : idx === activeIndex
-                ? stoppedPermanently
-                  ? 100
+                ? isPausedVisual
+                  ? Math.max(18, Math.round(progress * 100))
                   : Math.max(12, Math.round(progress * 100))
                 : 0;
           return (
             <button
               key={slide.id}
               type="button"
-              onClick={() => onSelectIndex(idx, "manual")}
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                onSelectIndex(idx, "manual");
+              }}
               title={slide.label}
               aria-label={`Jump to story ${idx + 1}: ${slide.label}`}
               aria-current={idx === activeIndex ? "step" : undefined}
@@ -132,7 +146,11 @@ export function StoryCarouselBar({
             >
               <div className="h-[3px] w-full rounded-full bg-[var(--hc-rule)] overflow-hidden">
                 <div
-                  className="h-full rounded-full bg-[var(--hc-text)] transition-[width] duration-75"
+                  className={`h-full rounded-full transition-[width] duration-75 ${
+                    idx === activeIndex && !isPausedVisual
+                      ? "bg-[var(--hc-accent)]"
+                      : "bg-[var(--hc-text)]"
+                  }`}
                   style={{ width: `${fillPct}%` }}
                 />
               </div>
@@ -141,41 +159,83 @@ export function StoryCarouselBar({
         })}
       </div>
 
-      {/* Story counter ("1 of 7") + subtle WCAG Pause/Play button */}
-      <div className="flex items-center gap-1.5 shrink-0">
-        <span className="text-xs font-mono-num text-[var(--hc-text-secondary)]">
-          {activeIndex + 1} of {slides.length}
+      {/* Stories / Reels Controls: ‹ 1/8 › + Clear Play/Pause Pill */}
+      <div className="flex items-center gap-1 shrink-0">
+        <button
+          type="button"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation();
+            goPrev();
+          }}
+          className="ui-btn w-7 h-7 rounded-full border border-[var(--hc-rule)] text-[var(--hc-text-secondary)] hover:text-[var(--hc-text)] hover:border-[var(--hc-text)] flex items-center justify-center cursor-pointer"
+          aria-label="Previous story"
+          title="Previous story"
+        >
+          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <polyline points="15 18 9 12 15 6" />
+          </svg>
+        </button>
+
+        <span className="text-[11px] font-mono-num text-[var(--hc-text-secondary)] px-0.5">
+          {activeIndex + 1}/{slides.length}
         </span>
+
+        <button
+          type="button"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation();
+            goNext();
+          }}
+          className="ui-btn w-7 h-7 rounded-full border border-[var(--hc-rule)] text-[var(--hc-text-secondary)] hover:text-[var(--hc-text)] hover:border-[var(--hc-text)] flex items-center justify-center cursor-pointer"
+          aria-label="Next story"
+          title="Next story"
+        >
+          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <polyline points="9 18 15 12 9 6" />
+          </svg>
+        </button>
+
         {!prefersReduced && (
           <button
             type="button"
             onPointerDown={(e) => e.stopPropagation()}
             onClick={(e) => {
               e.stopPropagation();
-              if (stoppedPermanently) {
+              if (stoppedPermanently || isPausedVisual) {
                 setUserPaused(false);
                 onResumeCarousel?.();
                 onPauseToggle?.(false);
               } else {
-                const next = !userPaused;
-                setUserPaused(next);
-                onPauseToggle?.(next);
+                setUserPaused(true);
+                onPauseToggle?.(true);
               }
             }}
-            className="ui-btn w-7 h-7 rounded-full text-[var(--hc-text-secondary)] hover:text-[var(--hc-text)] flex items-center justify-center text-[11px] cursor-pointer"
-            aria-label={isPausedVisual ? "Resume story carousel" : "Pause story carousel"}
-            aria-pressed={isPausedVisual}
-            title={isPausedVisual ? "Resume auto-advance" : "Pause auto-advance"}
+            className={
+              isPausedVisual
+                ? "ui-btn h-7 px-2.5 rounded-full border border-[var(--hc-accent)] bg-[var(--hc-accent)]/8 text-[var(--hc-accent)] hover:bg-[var(--hc-accent)]/15 inline-flex items-center gap-1 text-[11px] font-semibold cursor-pointer"
+                : "ui-btn h-7 px-2.5 rounded-full border border-[var(--hc-rule)] text-[var(--hc-text-secondary)] hover:text-[var(--hc-text)] hover:border-[var(--hc-text)] inline-flex items-center gap-1 text-[11px] font-medium cursor-pointer"
+            }
+            aria-label={isPausedVisual ? "Play stories" : "Pause stories"}
+            aria-pressed={!isPausedVisual}
+            title={isPausedVisual ? "Auto-play stories" : "Pause auto-play"}
           >
             {isPausedVisual ? (
-              <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                <polygon points="6,4 20,12 6,20" />
-              </svg>
+              <>
+                <svg width="9" height="9" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <polygon points="6,4 20,12 6,20" />
+                </svg>
+                <span>Play</span>
+              </>
             ) : (
-              <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                <rect x="6" y="4" width="4" height="16" />
-                <rect x="14" y="4" width="4" height="16" />
-              </svg>
+              <>
+                <svg width="9" height="9" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <rect x="6" y="4" width="4" height="16" />
+                  <rect x="14" y="4" width="4" height="16" />
+                </svg>
+                <span>Pause</span>
+              </>
             )}
           </button>
         )}

@@ -6,6 +6,7 @@ import { STORY_PRESETS } from "../../data/stories";
 import { HelpModal } from "../HelpModal";
 import { MobileShareSheet } from "../MobileShareSheet";
 import { TermsPage, WhyPage } from "../StaticPages";
+import { StoryCarouselBar } from "../StoryCarouselBar";
 import { TakeComposerModal } from "../TakeComposerModal";
 
 afterEach(() => {
@@ -184,5 +185,52 @@ describe("Phase 13 — React Component & Critical User Flow Tests", () => {
     rerender(<HelpModal open={true} onClose={() => {}} />);
     expect(screen.getByText(/about humanity curve/i)).toBeTruthy();
     expect(screen.getByText(/a personal project by gaspard dessy, ceo of portcities/i)).toBeTruthy();
+  });
+
+  it("renders Stories/Reels carousel controls with clear Play/Pause pill and Prev/Next arrows", () => {
+    const onSelect = vi.fn();
+    const onResume = vi.fn();
+    const slides = [
+      { id: "weapons", label: "Weapons" },
+      { id: "information", label: "Information" },
+      { id: "reach", label: "Reach" },
+    ];
+
+    const { rerender } = render(
+      <StoryCarouselBar
+        slides={slides}
+        activeIndex={0}
+        stoppedPermanently={true}
+        externalPaused={false}
+        onSelectIndex={onSelect}
+        onResumeCarousel={onResume}
+      />
+    );
+
+    // Clear "Play" pill visible when paused
+    const playBtn = screen.getByRole("button", { name: /play stories/i });
+    expect(playBtn.textContent).toContain("Play");
+    fireEvent.click(playBtn);
+    expect(onResume).toHaveBeenCalledTimes(1);
+
+    // Next & Prev arrows step cleanly
+    fireEvent.click(screen.getByRole("button", { name: /next story/i }));
+    expect(onSelect).toHaveBeenCalledWith(1, "manual");
+
+    fireEvent.click(screen.getByRole("button", { name: /previous story/i }));
+    expect(onSelect).toHaveBeenCalledWith(2, "manual");
+
+    // When active & unpaused, shows "Pause" pill
+    rerender(
+      <StoryCarouselBar
+        slides={slides}
+        activeIndex={1}
+        stoppedPermanently={false}
+        externalPaused={false}
+        onSelectIndex={onSelect}
+        onResumeCarousel={onResume}
+      />
+    );
+    expect(screen.getByRole("button", { name: /pause stories/i }).textContent).toContain("Pause");
   });
 });
