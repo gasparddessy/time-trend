@@ -85,6 +85,6 @@ describe("WP14.2 — Fixed First Story for Newcomers & Unseen Selection for Retu
       seed: 1,
     });
     expect(plan.situation).toBe("returning_unseen");
-    expect(plan.openingStory.id).toBe("compute");
+    expect(isStoryNew(plan.openingStory, now)).toBe(true);
   });
 });

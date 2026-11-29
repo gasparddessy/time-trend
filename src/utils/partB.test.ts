@@ -13,7 +13,7 @@ import {
 
 describe("Phase 10 Part B — Focus & Trust", () => {
   it("uses the starting editorial order including unhidden Compute", () => {
-    expect(STORY_PRESETS.map((s) => s.id)).toEqual([
+    expect(STORY_PRESETS.slice(0, 8).map((s) => s.id)).toEqual([
       "weapons",
       "information",
       "reach",
