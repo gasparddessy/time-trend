@@ -9,6 +9,12 @@ import { interpolateTrendValueAtYbp } from "../utils/lifetimeStats";
 import { computeLayout, computeYScales, xScale } from "../utils/scales";
 import { buildNativeImageSharePayload, classifyShareError } from "../utils/shareFlow";
 import { renderStoryCardBlob } from "../utils/storyCardRenderer";
+import {
+  isRevealVideoSupported,
+  recordTemplateGif,
+  recordTemplateVideo,
+  UNSUPPORTED_VIDEO_MESSAGE,
+} from "../utils/videoExporter";
 
 interface GuessCurveGameProps {
   open: boolean;
@@ -35,6 +41,8 @@ export function GuessCurveGame({
   const [cardBlob, setCardBlob] = useState<Blob | null>(null);
   const [cardUrl, setCardUrl] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
+  const [animProgress, setAnimProgress] = useState<number | null>(null);
+  const videoSupported = useMemo(() => isRevealVideoSupported(), []);
 
   const layout = useMemo(() => computeLayout(660, 1, true), []);
   const maxYbp = 2_000_000;
@@ -232,6 +240,56 @@ export function GuessCurveGame({
 
     triggerDownload(cardBlob, filename, "image/png");
     setStatus(`Saved ${filename} — ready to share!`);
+  };
+
+  const handleShareAnimatedGuess = async (kind: "mp4" | "gif") => {
+    if (!resultStory || !result || !primaryTrend || animProgress !== null) return;
+    setAnimProgress(0.03);
+    const guessOverlay = result.overlay;
+    try {
+      const videoFormat = format === "story" ? "story" : "portrait";
+      if (kind === "gif") {
+        const res = await recordTemplateGif({
+          template: "you_vs_history",
+          story: resultStory,
+          trends: allTrends,
+          platform: "x",
+          guessOverlay,
+          onProgress: (f) => setAnimProgress(f),
+        });
+        triggerDownload(
+          res.blob,
+          `hucurve-guess-${primaryTrend.id}-4x5.gif`,
+          res.mimeType
+        );
+        setStatus("Saved animated Guess GIF!");
+      } else {
+        const res = await recordTemplateVideo({
+          template: "you_vs_history",
+          story: resultStory,
+          trends: allTrends,
+          format: videoFormat,
+          platform: videoFormat === "story" ? "instagram" : "linkedin",
+          guessOverlay,
+          onProgress: (f) => setAnimProgress(f),
+        });
+        triggerDownload(
+          res.blob,
+          `hucurve-guess-${primaryTrend.id}-${videoFormat === "story" ? "9x16" : "4x5"}.mp4`,
+          res.mimeType
+        );
+        setStatus("Saved animated Guess MP4!");
+      }
+      trackEvent("guess_result_shared", {
+        trendId: primaryTrend.id,
+        format: kind,
+        storyId: story.id,
+      });
+    } catch {
+      setStatus(UNSUPPORTED_VIDEO_MESSAGE);
+    } finally {
+      setAnimProgress(null);
+    }
   };
 
   // Visible historical path (ybp >= 300) + full path (when revealed)
@@ -461,25 +519,49 @@ export function GuessCurveGame({
                     </svg>
                   </div>
 
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setRevealed(false);
-                        setDrawnPoints([]);
-                      }}
-                      className="ui-btn flex-1 py-2 rounded-xl text-xs font-medium bg-slate-800 text-slate-200 hover:bg-slate-700 cursor-pointer"
-                    >
-                      Play again
-                    </button>
-                    <button
-                      type="button"
-                      disabled={!cardBlob}
-                      onClick={handleShareResult}
-                      className="ui-btn flex-1 py-2 rounded-xl text-xs font-bold bg-sky-400 text-slate-950 hover:bg-sky-300 disabled:opacity-40 cursor-pointer"
-                    >
-                      Share Result
-                    </button>
+                  <div className="space-y-2">
+                    <div className="flex items-center gap-2">
+                      {videoSupported && (
+                        <button
+                          type="button"
+                          disabled={animProgress !== null}
+                          onClick={() => void handleShareAnimatedGuess("mp4")}
+                          className="ui-btn flex-1 py-2 rounded-xl text-xs font-bold bg-[var(--hc-accent)] text-white hover:opacity-95 disabled:opacity-40 cursor-pointer"
+                        >
+                          {animProgress !== null
+                            ? `${Math.round(animProgress * 100)}%…`
+                            : "▶ Share Animated MP4"}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={animProgress !== null}
+                        onClick={() => void handleShareAnimatedGuess("gif")}
+                        className="ui-btn px-3 py-2 rounded-xl text-xs font-semibold border border-[var(--hc-accent)] text-[var(--hc-accent)] bg-[var(--hc-surface)] hover:bg-[var(--hc-accent)]/10 disabled:opacity-40 cursor-pointer"
+                      >
+                        4:5 GIF
+                      </button>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRevealed(false);
+                          setDrawnPoints([]);
+                        }}
+                        className="ui-btn flex-1 py-2 rounded-xl text-xs font-medium bg-[var(--hc-subtle)] border border-[var(--hc-rule)] text-[var(--hc-text)] hover:border-[var(--hc-text)] cursor-pointer"
+                      >
+                        Play again
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!cardBlob}
+                        onClick={handleShareResult}
+                        className="ui-btn flex-1 py-2 rounded-xl text-xs font-semibold bg-[var(--hc-surface)] border border-[var(--hc-rule)] text-[var(--hc-text)] hover:border-[var(--hc-text)] disabled:opacity-40 cursor-pointer"
+                      >
+                        Save PNG
+                      </button>
+                    </div>
                   </div>
 
                   {status && (

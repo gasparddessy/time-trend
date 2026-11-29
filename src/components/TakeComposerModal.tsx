@@ -1,15 +1,23 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ShareFormat, Story, Trend } from "../types/trend";
 import { triggerDownload } from "../utils/exporters";
-import { renderStoryCardBlob } from "../utils/storyCardRenderer";
+import {
+  drawStoryCardOnCanvas,
+  formatGrowthMultiplier,
+  renderStoryCardBlob,
+} from "../utils/storyCardRenderer";
 import { getClientDeviceId } from "../utils/deviceId";
 import { applyCoachMultiplierFix } from "../utils/voteDisplay";
 import { buildTakeShareUrl } from "../utils/urlState";
 import {
+  ANIMATION_TEMPLATE_LABELS,
+  computeTemplateFrameOptions,
+  DRAW_SPIKE_TOTAL_MS,
   isRevealVideoSupported,
-  recordRevealGif,
-  recordRevealVideo,
+  recordTemplateGif,
+  recordTemplateVideo,
   UNSUPPORTED_VIDEO_MESSAGE,
+  type AnimationTemplateId,
   type VideoFormat,
 } from "../utils/videoExporter";
 
@@ -92,6 +100,85 @@ export function TakeComposerModal({
   const [draftPreviewUrl, setDraftPreviewUrl] = useState<string | null>(null);
   const [videoProgress, setVideoProgress] = useState<number | null>(null);
   const videoSupported = useMemo(() => isRevealVideoSupported(), []);
+
+  // WP16.1: "Make it move" AI storyboard + live 6-8s looping canvas preview
+  const [animateOpen, setAnimateOpen] = useState(false);
+  const [storyboardLoading, setStoryboardLoading] = useState(false);
+  const [selectedTemplate, setSelectedTemplate] = useState<AnimationTemplateId>("draw_spike");
+  const [selectedHighlightYear, setSelectedHighlightYear] = useState<number | null>(null);
+  const [storyboardTrendIds, setStoryboardTrendIds] = useState<string[] | null>(null);
+  const [storyboardCaption, setStoryboardCaption] = useState<string | null>(null);
+  const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  const highlightYearChoices = useMemo(() => {
+    const primary = activeTrends[0];
+    if (!primary) return [];
+    const yrs: number[] = [];
+    for (const pt of primary.points) {
+      const m = pt.timeLabel.match(/\b(1[5-9]\d{2}|20[0-2]\d)\b/);
+      if (m) {
+        const y = Number(m[1]);
+        if (!yrs.includes(y)) yrs.push(y);
+      }
+    }
+    return yrs.slice(-6);
+  }, [activeTrends]);
+
+  const animatedStory = useMemo<Story>(() => {
+    if (!storyboardTrendIds || storyboardTrendIds.length === 0) return story;
+    return { ...story, trendIds: storyboardTrendIds };
+  }, [story, storyboardTrendIds]);
+
+  useEffect(() => {
+    if (!animateOpen || !publishedTake || publishedTake.status !== "published") return;
+    const canvas = previewCanvasRef.current;
+    if (!canvas) return;
+    const sourceLine = activeTrends[0]?.sources?.[0]?.title || "Curated historical records";
+    let raf = 0;
+    const startTs = performance.now();
+    const tick = (now: number) => {
+      const elapsedMs = (now - startTs) % DRAW_SPIKE_TOTAL_MS;
+      try {
+        drawStoryCardOnCanvas(
+          canvas,
+          computeTemplateFrameOptions({
+            template: selectedTemplate,
+            elapsedMs,
+            story: animatedStory,
+            trends,
+            format: "portrait",
+            platform: "x",
+            takeId: publishedTake.id,
+            highlightYear: selectedHighlightYear,
+            caption: storyboardCaption,
+            takeOverlay: {
+              quote: publishedTake.text,
+              authorName: publishedTake.authorName,
+              authorHandle: publishedTake.authorHandle,
+              dataChecked: publishedTake.dataChecked,
+              factLine: story.headline,
+              sourceLine,
+            },
+          })
+        );
+      } catch {
+        // Ignore headless canvas environments
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [
+    animateOpen,
+    publishedTake,
+    selectedTemplate,
+    selectedHighlightYear,
+    storyboardCaption,
+    animatedStory,
+    trends,
+    activeTrends,
+    story.headline,
+  ]);
 
   // WP1a: Live 4:5 card preview as the user types (debounced 220ms)
   useEffect(() => {
@@ -382,18 +469,76 @@ export function TakeComposerModal({
     }
   };
 
+  const handleOpenMakeItMove = async () => {
+    if (!publishedTake || publishedTake.status !== "published") return;
+    setAnimateOpen(true);
+    setStoryboardLoading(true);
+    try {
+      const libraryTrends = trends.slice(0, 24).map((t) => {
+        const mult =
+          t.points.length >= 2
+            ? formatGrowthMultiplier(t.points[0].value, t.points[t.points.length - 1].value)
+            : undefined;
+        return {
+          id: t.id,
+          name: t.name,
+          unit: t.unit,
+          multiplierLabel: mult,
+          unverified: t.status === "pending" || Boolean(t.isCustom),
+        };
+      });
+      const res = await fetch("/api/take-storyboard", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          takeText: publishedTake.text,
+          cardKey: story.id,
+          storyTitle: story.label,
+          currentTrendIds: story.trendIds,
+          libraryTrends,
+          defaultKeyYear: highlightYearChoices[highlightYearChoices.length - 2] ?? null,
+          factLine: story.headline,
+        }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as {
+          plan?: {
+            template?: AnimationTemplateId;
+            trendIds?: string[];
+            highlightYear?: number | null;
+            caption?: string;
+          };
+        };
+        if (data.plan?.template) setSelectedTemplate(data.plan.template);
+        if (Array.isArray(data.plan?.trendIds) && data.plan.trendIds.length > 0) {
+          setStoryboardTrendIds(data.plan.trendIds);
+        }
+        if (typeof data.plan?.highlightYear === "number") {
+          setSelectedHighlightYear(data.plan.highlightYear);
+        }
+        setStoryboardCaption(data.plan?.caption ?? null);
+      }
+    } catch {
+      // Deterministic client defaults stay active
+    } finally {
+      setStoryboardLoading(false);
+    }
+  };
+
   const handleExportTakeVideo = async (videoFormat: VideoFormat) => {
-    if (!publishedTake || videoProgress !== null) return;
+    if (!publishedTake || publishedTake.status !== "published" || videoProgress !== null) return;
     setVideoProgress(0.03);
     try {
       const sourceLine = activeTrends[0]?.sources?.[0]?.title || "Curated historical records";
-      const result = await recordRevealVideo({
-        story,
+      const result = await recordTemplateVideo({
+        template: selectedTemplate,
+        story: animatedStory,
         trends,
         format: videoFormat,
         platform: videoFormat === "story" ? "instagram" : "linkedin",
-        animationStyle: "draw_spike",
         takeId: publishedTake.id,
+        highlightYear: selectedHighlightYear,
+        caption: storyboardCaption,
         takeOverlay: {
           quote: publishedTake.text,
           authorName: publishedTake.authorName,
@@ -418,10 +563,10 @@ export function TakeComposerModal({
             : "4:5";
       triggerDownload(
         result.blob,
-        `hucurve-take-${story.id}-${ratioTag}.${result.ext}`,
+        `hucurve-take-${story.id}-${selectedTemplate}-${ratioTag}.${result.ext}`,
         result.mimeType
       );
-      setFeedback(`Saved ${ratioLabel} video!`);
+      setFeedback(`Saved ${ratioLabel} animated video!`);
     } catch {
       setFeedback(UNSUPPORTED_VIDEO_MESSAGE);
     } finally {
@@ -430,15 +575,18 @@ export function TakeComposerModal({
   };
 
   const handleExportTakeGif = async () => {
-    if (!publishedTake || videoProgress !== null) return;
+    if (!publishedTake || publishedTake.status !== "published" || videoProgress !== null) return;
     setVideoProgress(0.03);
     try {
       const sourceLine = activeTrends[0]?.sources?.[0]?.title || "Curated historical records";
-      const result = await recordRevealGif({
-        story,
+      const result = await recordTemplateGif({
+        template: selectedTemplate,
+        story: animatedStory,
         trends,
         platform: "x",
         takeId: publishedTake.id,
+        highlightYear: selectedHighlightYear,
+        caption: storyboardCaption,
         takeOverlay: {
           quote: publishedTake.text,
           authorName: publishedTake.authorName,
@@ -451,7 +599,7 @@ export function TakeComposerModal({
       });
       triggerDownload(
         result.blob,
-        `hucurve-take-${story.id}-4x5.gif`,
+        `hucurve-take-${story.id}-${selectedTemplate}-4x5.gif`,
         result.mimeType
       );
       setFeedback("Saved 4:5 looping GIF!");
@@ -643,59 +791,149 @@ export function TakeComposerModal({
                 </button>
               </div>
               {publishedTake && publishedTake.status === "published" && (
-                <div className="space-y-1.5">
-                  {videoSupported ? (
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                      <button
-                        type="button"
-                        disabled={videoProgress !== null}
-                        onClick={() => void handleExportTakeVideo("portrait")}
-                        className="ui-btn py-2 rounded-xl text-xs font-semibold border border-[var(--hc-rule)] text-[var(--hc-text)] hover:border-[var(--hc-accent)] hover:text-[var(--hc-accent)] disabled:opacity-50 cursor-pointer"
-                      >
-                        {videoProgress !== null
-                          ? `${Math.round(videoProgress * 100)}%…`
-                          : "▶ 4:5 MP4"}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={videoProgress !== null}
-                        onClick={() => void handleExportTakeVideo("story")}
-                        className="ui-btn py-2 rounded-xl text-xs font-semibold border border-[var(--hc-rule)] text-[var(--hc-text)] hover:border-[var(--hc-accent)] hover:text-[var(--hc-accent)] disabled:opacity-50 cursor-pointer"
-                      >
-                        ▶ 9:16 MP4
-                      </button>
-                      <button
-                        type="button"
-                        disabled={videoProgress !== null}
-                        onClick={() => void handleExportTakeVideo("landscape")}
-                        className="ui-btn py-2 rounded-xl text-xs font-semibold border border-[var(--hc-rule)] text-[var(--hc-text)] hover:border-[var(--hc-accent)] hover:text-[var(--hc-accent)] disabled:opacity-50 cursor-pointer"
-                      >
-                        ▶ 16:9 MP4
-                      </button>
-                      <button
-                        type="button"
-                        disabled={videoProgress !== null}
-                        onClick={() => void handleExportTakeGif()}
-                        className="ui-btn py-2 rounded-xl text-xs font-semibold border border-[var(--hc-rule)] text-[var(--hc-text)] hover:border-[var(--hc-accent)] hover:text-[var(--hc-accent)] disabled:opacity-50 cursor-pointer"
-                      >
-                        4:5 GIF
-                      </button>
-                    </div>
+                <div className="space-y-2.5 pt-1 border-t border-[var(--hc-rule)]">
+                  {!animateOpen ? (
+                    <button
+                      type="button"
+                      onClick={() => void handleOpenMakeItMove()}
+                      className="ui-btn w-full py-2.5 rounded-xl text-sm font-semibold border border-[var(--hc-accent)] bg-[var(--hc-accent)]/8 text-[var(--hc-accent)] hover:bg-[var(--hc-accent)]/15 cursor-pointer"
+                    >
+                      Make it move →
+                    </button>
                   ) : (
-                    <div className="space-y-1.5 text-center">
-                      <button
-                        type="button"
-                        disabled={videoProgress !== null}
-                        onClick={() => void handleExportTakeGif()}
-                        className="ui-btn w-full py-2 rounded-xl text-xs font-semibold border border-[var(--hc-rule)] text-[var(--hc-text)] hover:border-[var(--hc-accent)] hover:text-[var(--hc-accent)] disabled:opacity-50 cursor-pointer"
-                      >
-                        {videoProgress !== null
-                          ? `Encoding GIF ${Math.round(videoProgress * 100)}%…`
-                          : "Save 4:5 looping GIF"}
-                      </button>
-                      <div className="text-[11px] text-[var(--hc-text-secondary)]">
-                        {UNSUPPORTED_VIDEO_MESSAGE}
+                    <div className="space-y-2.5 p-3 rounded-2xl bg-[var(--hc-subtle)] border border-[var(--hc-rule)]">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-[var(--hc-text)]">
+                          Animated take preview (6–8s)
+                        </span>
+                        {storyboardLoading && (
+                          <span className="text-[11px] text-[var(--hc-text-secondary)]">
+                            Picking best motion…
+                          </span>
+                        )}
                       </div>
+
+                      <div className="rounded-xl overflow-hidden border border-[var(--hc-rule)] bg-white flex justify-center">
+                        <canvas
+                          ref={previewCanvasRef}
+                          width={1080}
+                          height={1350}
+                          className="max-h-[260px] w-auto object-contain"
+                        />
+                      </div>
+
+                      {/* Template switcher */}
+                      <div className="flex flex-wrap gap-1.5">
+                        {(Object.keys(ANIMATION_TEMPLATE_LABELS) as AnimationTemplateId[]).map((tpl) => (
+                          <button
+                            key={tpl}
+                            type="button"
+                            onClick={() => setSelectedTemplate(tpl)}
+                            className={`px-2.5 py-1 rounded-full text-[11px] font-medium border cursor-pointer ${
+                              selectedTemplate === tpl
+                                ? "bg-[var(--hc-text)] text-[var(--hc-bg)] border-[var(--hc-text)]"
+                                : "bg-[var(--hc-surface)] text-[var(--hc-text-secondary)] border-[var(--hc-rule)] hover:text-[var(--hc-text)]"
+                            }`}
+                          >
+                            {ANIMATION_TEMPLATE_LABELS[tpl]}
+                          </button>
+                        ))}
+                      </div>
+
+                      {/* Highlight year picker */}
+                      {highlightYearChoices.length > 0 && (
+                        <div className="flex items-center flex-wrap gap-1.5">
+                          <span className="text-[11px] text-[var(--hc-text-secondary)]">
+                            Highlight year:
+                          </span>
+                          {highlightYearChoices.map((yr) => (
+                            <button
+                              key={yr}
+                              type="button"
+                              onClick={() => setSelectedHighlightYear(yr)}
+                              className={`px-2 py-0.5 rounded-full text-[11px] font-mono-num border cursor-pointer ${
+                                selectedHighlightYear === yr
+                                  ? "border-[var(--hc-accent)] bg-[var(--hc-accent)]/10 text-[var(--hc-accent)] font-semibold"
+                                  : "border-[var(--hc-rule)] bg-[var(--hc-surface)] text-[var(--hc-text-secondary)]"
+                              }`}
+                            >
+                              {yr}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+
+                      {/* Optional data caption (user can delete it) */}
+                      {storyboardCaption && (
+                        <div className="flex items-center justify-between gap-2 px-2.5 py-1 rounded-lg bg-[var(--hc-surface)] border border-[var(--hc-rule)] text-[11px]">
+                          <span className="text-[var(--hc-text-secondary)] truncate">
+                            Data caption: <strong className="text-[var(--hc-text)]">{storyboardCaption}</strong>
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setStoryboardCaption(null)}
+                            className="text-[var(--hc-text-secondary)] hover:text-[var(--hc-text)] cursor-pointer"
+                            aria-label="Remove caption"
+                          >
+                            ×
+                          </button>
+                        </div>
+                      )}
+
+                      {videoSupported ? (
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                          <button
+                            type="button"
+                            disabled={videoProgress !== null}
+                            onClick={() => void handleExportTakeVideo("portrait")}
+                            className="ui-btn py-2 rounded-xl text-xs font-semibold border border-[var(--hc-rule)] bg-[var(--hc-surface)] text-[var(--hc-text)] hover:border-[var(--hc-accent)] hover:text-[var(--hc-accent)] disabled:opacity-50 cursor-pointer"
+                          >
+                            {videoProgress !== null
+                              ? `${Math.round(videoProgress * 100)}%…`
+                              : "▶ 4:5 MP4"}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={videoProgress !== null}
+                            onClick={() => void handleExportTakeVideo("story")}
+                            className="ui-btn py-2 rounded-xl text-xs font-semibold border border-[var(--hc-rule)] bg-[var(--hc-surface)] text-[var(--hc-text)] hover:border-[var(--hc-accent)] hover:text-[var(--hc-accent)] disabled:opacity-50 cursor-pointer"
+                          >
+                            ▶ 9:16 MP4
+                          </button>
+                          <button
+                            type="button"
+                            disabled={videoProgress !== null}
+                            onClick={() => void handleExportTakeVideo("landscape")}
+                            className="ui-btn py-2 rounded-xl text-xs font-semibold border border-[var(--hc-rule)] bg-[var(--hc-surface)] text-[var(--hc-text)] hover:border-[var(--hc-accent)] hover:text-[var(--hc-accent)] disabled:opacity-50 cursor-pointer"
+                          >
+                            ▶ 16:9 MP4
+                          </button>
+                          <button
+                            type="button"
+                            disabled={videoProgress !== null}
+                            onClick={() => void handleExportTakeGif()}
+                            className="ui-btn py-2 rounded-xl text-xs font-semibold border border-[var(--hc-rule)] bg-[var(--hc-surface)] text-[var(--hc-text)] hover:border-[var(--hc-accent)] hover:text-[var(--hc-accent)] disabled:opacity-50 cursor-pointer"
+                          >
+                            4:5 GIF
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="space-y-1.5 text-center">
+                          <button
+                            type="button"
+                            disabled={videoProgress !== null}
+                            onClick={() => void handleExportTakeGif()}
+                            className="ui-btn w-full py-2 rounded-xl text-xs font-semibold border border-[var(--hc-rule)] bg-[var(--hc-surface)] text-[var(--hc-text)] hover:border-[var(--hc-accent)] hover:text-[var(--hc-accent)] disabled:opacity-50 cursor-pointer"
+                          >
+                            {videoProgress !== null
+                              ? `Encoding GIF ${Math.round(videoProgress * 100)}%…`
+                              : "Save 4:5 looping GIF"}
+                          </button>
+                          <div className="text-[11px] text-[var(--hc-text-secondary)]">
+                            {UNSUPPORTED_VIDEO_MESSAGE}
+                          </div>
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>

@@ -395,6 +395,23 @@ export interface RenderStoryCardOptions {
   /** WP16.5: optional explicit pixel dimensions (e.g. 1280×720 for 16:9 HD video) */
   overrideWidth?: number;
   overrideHeight?: number;
+  /** WP16.1 Then vs Now template: two comparison panels with counting multiplier */
+  thenVsNowOverlay?: {
+    thenYearLabel: string;
+    thenValueLabel: string;
+    nowYearLabel: string;
+    nowValueLabel: string;
+    multiplierLabel: string;
+    revealT: number;
+  } | null;
+  /** WP16.1 Crossover template: vermilion pulse ring & badge at overtake/highlight year */
+  crossoverPulse?: {
+    ybp: number;
+    label: string;
+    pulseT: number;
+  } | null;
+  /** WP16.1 You vs History (Guess) template: 0 = user guess, 1 = morphed into truth */
+  guessMorphT?: number;
 }
 
 /**
@@ -425,6 +442,9 @@ export function drawStoryCardOnCanvas(
     shareUrlLabel = null,
     overrideWidth,
     overrideHeight,
+    thenVsNowOverlay = null,
+    crossoverPulse = null,
+    guessMorphT,
   } = opts;
   const spec = SHARE_FORMAT_SPECS[format];
   const W = overrideWidth ?? spec.width;
@@ -497,11 +517,11 @@ export function drawStoryCardOnCanvas(
   ctx.font = `600 ${isWide ? 22 : 26}px ${SANS}`;
   ctx.fillText("Humanity Curve", contentX + logoSize + 14, cursorY + logoSize * 0.68);
 
-  // Phase 10 Part B (Issue #2) & WP11: "Unverified data" ribbon on pending AI datasets,
+  // Phase 10 Part B (Issue #2) & WP11 + WP16.1: "Unverified data" ribbon on pending or AI-built custom datasets,
   // OR green "✓ Data-checked" seal (#1F7A4D) on curated preset cards and verified take/split cards
   const hasPendingDataset = trends
     .filter((t) => story.trendIds.includes(t.id))
-    .some((t) => t.status === "pending");
+    .some((t) => t.status === "pending" || Boolean(t.isCustom));
   if (hasPendingDataset) {
     const badgeText = "Unverified data";
     ctx.font = `600 ${isWide ? 15 : 17}px ${SANS}`;
@@ -664,10 +684,10 @@ export function drawStoryCardOnCanvas(
 
   const hookLineH = Math.round(hookFontSize * 1.16);
   if (typeof hookElapsedMs === "number") {
-    // Word-by-word fade + 4px rise + multiplier count-up + accent underline in 9:16 video
-    const motion = computeHookMotionFrame(story.hook, hookElapsedMs, false);
+    // Word-by-word fade + 4px rise + multiplier count-up + accent underline
+    const motion = computeHookMotionFrame(displayHookText, hookElapsedMs, false);
     ctx.textAlign = "left";
-    ctx.font = `500 ${hookFontSize}px ${SERIF}`;
+    ctx.font = `${hookFontStyle} ${hookFontSize}px ${SERIF}`;
     const spaceW = ctx.measureText(" ").width;
     let wx = contentX;
     let wy = cursorY + hookLineH;
@@ -1076,41 +1096,186 @@ export function drawStoryCardOnCanvas(
       ctx.restore();
     });
 
-    // Optional Phase 8 "Guess the curve" prediction dashed line vs. true curve
+    // Optional Phase 8 + WP16.1 "Guess the curve" prediction dashed line morphing into truth
     if (guessOverlay && guessOverlay.guessPoints.length >= 2) {
       const yFn = scales.yMapByTrend.get(guessOverlay.trendId);
+      const targetTrend = activeTrends.find((t) => t.id === guessOverlay.trendId);
+      const mT =
+        typeof guessMorphT === "number"
+          ? Math.max(0, Math.min(1, guessMorphT))
+          : 0;
+      const sampleTrueVal = (ybp: number): number | null => {
+        if (!targetTrend || targetTrend.points.length < 2) return null;
+        const pts = targetTrend.points;
+        if (ybp >= pts[0].yearsBeforePresent) return pts[0].value;
+        if (ybp <= pts[pts.length - 1].yearsBeforePresent) return pts[pts.length - 1].value;
+        for (let i = 1; i < pts.length; i++) {
+          const a = pts[i - 1];
+          const b = pts[i];
+          if (ybp <= a.yearsBeforePresent && ybp >= b.yearsBeforePresent) {
+            const span = Math.max(1e-6, a.yearsBeforePresent - b.yearsBeforePresent);
+            const frac = (a.yearsBeforePresent - ybp) / span;
+            const logA = Math.log10(Math.max(1e-12, a.value));
+            const logB = Math.log10(Math.max(1e-12, b.value));
+            return Math.pow(10, lerp(logA, logB, frac));
+          }
+        }
+        return null;
+      };
+
       if (yFn) {
         ctx.save();
-        ctx.strokeStyle = "#FBBF24";
+        ctx.strokeStyle = "#F59E0B";
         ctx.lineWidth = isWide ? 4 : 5;
         ctx.setLineDash([12, 8]);
         ctx.lineCap = "round";
         ctx.lineJoin = "round";
         ctx.beginPath();
+        let lastGx = 0;
+        let lastGy = 0;
         guessOverlay.guessPoints.forEach((gpt, idx) => {
           const gx = ox + xScale(gpt.yearsBeforePresent, story.p, layout, maxYbp);
-          const gy = oy + yFn(gpt.value);
+          const rawGy = oy + yFn(gpt.value);
+          const trueVal = mT > 0 ? sampleTrueVal(gpt.yearsBeforePresent) : null;
+          const trueGy = trueVal !== null ? oy + yFn(trueVal) : rawGy;
+          const gy = lerp(rawGy, trueGy, mT);
+          lastGx = gx;
+          lastGy = gy;
           if (idx === 0) ctx.moveTo(gx, gy);
           else ctx.lineTo(gx, gy);
         });
         ctx.stroke();
 
-        const lastG = guessOverlay.guessPoints[guessOverlay.guessPoints.length - 1];
-        const endGx = ox + xScale(lastG.yearsBeforePresent, story.p, layout, maxYbp);
-        const endGy = oy + yFn(lastG.value);
         ctx.setLineDash([]);
-        ctx.fillStyle = "#FBBF24";
+        ctx.fillStyle = "#F59E0B";
         ctx.beginPath();
-        ctx.arc(endGx, endGy, 7, 0, Math.PI * 2);
+        ctx.arc(lastGx, lastGy, 7, 0, Math.PI * 2);
         ctx.fill();
 
         ctx.font = `700 ${isWide ? 14 : 18}px ${SANS}`;
         ctx.textAlign = "right";
-        ctx.fillText("My guess", endGx - 14, Math.max(plotTop + 24, endGy - 10));
+        ctx.fillText(
+          mT > 0.75 ? "Your guess → Reality" : "My guess",
+          lastGx - 14,
+          Math.max(plotTop + 24, lastGy - 10)
+        );
         ctx.restore();
       }
     }
     ctx.restore();
+
+    // WP16.1 Crossover template: vermilion pulse ring & badge at overtake/highlight year
+    if (crossoverPulse && crossoverPulse.pulseT > 0.01 && seriesPaths[0]) {
+      const cx = ox + xScale(crossoverPulse.ybp, story.p, layout, maxYbp);
+      const primaryPts = seriesPaths[0].pts;
+      let cy = plotTop + plotH * 0.5;
+      for (let i = 1; i < primaryPts.length; i++) {
+        const a = primaryPts[i - 1];
+        const b = primaryPts[i];
+        if (cx >= ox + a.x && cx <= ox + b.x) {
+          const segT = b.x > a.x ? (cx - (ox + a.x)) / (b.x - a.x) : 0;
+          cy = lerp(oy + a.y, oy + b.y, segT);
+          break;
+        }
+      }
+      const pT = Math.max(0, Math.min(1, crossoverPulse.pulseT));
+      ctx.save();
+      ctx.strokeStyle = palette.accent;
+      ctx.globalAlpha = Math.max(0.15, (1 - pT * 0.6) * 0.55);
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.arc(cx, cy, (isWide ? 14 : 18) + pT * (isWide ? 24 : 34), 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = palette.accent;
+      ctx.beginPath();
+      ctx.arc(cx, cy, isWide ? 7 : 9, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.font = `700 ${isWide ? 15 : 19}px ${MONO}`;
+      const pillTxt = crossoverPulse.label;
+      const pw = ctx.measureText(pillTxt).width + 26;
+      const ph = isWide ? 30 : 36;
+      const px = Math.min(plotRight - pw - 6, Math.max(plotLeft + 6, cx - pw / 2));
+      const py = Math.max(plotTop + 10, cy - ph - 18);
+      drawRoundedRect(ctx, px, py, pw, ph, ph / 2);
+      ctx.fillStyle = palette.accent;
+      ctx.fill();
+      ctx.fillStyle = "#FFFFFF";
+      ctx.textAlign = "center";
+      ctx.fillText(pillTxt, px + pw / 2, py + ph * 0.66);
+      ctx.restore();
+    }
+
+    // WP16.1 Then vs Now template: two crisp editorial comparison panels + counting multiplier
+    if (thenVsNowOverlay) {
+      const gap = isWide ? 14 : 20;
+      const panelH = isWide ? 78 : 108;
+      const panelW = (contentW - gap) / 2;
+      const panelY = plotTop + 8;
+      const tAlpha = Math.max(0.15, Math.min(1, thenVsNowOverlay.revealT));
+
+      ctx.save();
+      // Left panel: THEN
+      drawRoundedRect(ctx, contentX, panelY, panelW, panelH, 16);
+      ctx.fillStyle = "rgba(255, 255, 255, 0.94)";
+      ctx.fill();
+      ctx.strokeStyle = palette.cardBorder;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      ctx.textAlign = "left";
+      ctx.fillStyle = palette.textSecondary;
+      ctx.font = `600 ${isWide ? 13 : 16}px ${SANS}`;
+      ctx.fillText(
+        `THEN · ${thenVsNowOverlay.thenYearLabel}`,
+        contentX + 18,
+        panelY + (isWide ? 26 : 34)
+      );
+      ctx.fillStyle = palette.textPrimary;
+      ctx.font = `700 ${isWide ? 24 : 34}px ${MONO}`;
+      ctx.fillText(
+        thenVsNowOverlay.thenValueLabel,
+        contentX + 18,
+        panelY + (isWide ? 60 : 80)
+      );
+
+      // Right panel: TODAY + counting multiplier
+      const rightX = contentX + panelW + gap;
+      ctx.globalAlpha = tAlpha;
+      drawRoundedRect(ctx, rightX, panelY, panelW, panelH, 16);
+      ctx.fillStyle = "rgba(255, 255, 255, 0.96)";
+      ctx.fill();
+      ctx.strokeStyle = palette.accent;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      ctx.fillStyle = palette.accent;
+      ctx.font = `700 ${isWide ? 13 : 16}px ${SANS}`;
+      ctx.fillText(
+        `TODAY · ${thenVsNowOverlay.nowYearLabel}`,
+        rightX + 18,
+        panelY + (isWide ? 26 : 34)
+      );
+      ctx.fillStyle = palette.textPrimary;
+      ctx.font = `700 ${isWide ? 22 : 30}px ${MONO}`;
+      ctx.fillText(
+        thenVsNowOverlay.nowValueLabel,
+        rightX + 18,
+        panelY + (isWide ? 60 : 80)
+      );
+      // Multiplier badge in top-right of TODAY panel
+      ctx.textAlign = "right";
+      ctx.fillStyle = palette.accent;
+      ctx.font = `700 ${isWide ? 20 : 28}px ${MONO}`;
+      ctx.fillText(
+        thenVsNowOverlay.multiplierLabel,
+        rightX + panelW - 18,
+        panelY + (isWide ? 60 : 80)
+      );
+      ctx.restore();
+    }
 
     // P0 Draw & Spike: live active tip dot + key-year pulse ring while drawing
     if (isDrawingPhase && seriesPaths[0] && seriesPaths[0].pts.length >= 2) {
