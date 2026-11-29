@@ -316,7 +316,7 @@ export function LogChartSVG({
   useEffect(() => {
     if (externalShareTrigger === 0 || activeTrends.length === 0) return;
     markFirstInteraction("header_share");
-    if (typeof window !== "undefined" && window.innerWidth < 768) {
+    if (!FEATURES.moreSheet || (typeof window !== "undefined" && window.innerWidth < 768)) {
       setMobileShareOpen(true);
     } else {
       setShareOpen(true);
@@ -3009,7 +3009,7 @@ export function LogChartSVG({
               data-first-screen-action="share"
               onClick={() => {
                 markFirstInteraction("share");
-                if (typeof window !== "undefined" && window.innerWidth < 768) {
+                if (!FEATURES.moreSheet || (typeof window !== "undefined" && window.innerWidth < 768)) {
                   openMobileShareSheet();
                 } else {
                   openShareStudio();
