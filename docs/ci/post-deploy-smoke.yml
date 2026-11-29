@@ -18,11 +18,20 @@ jobs:
           node -e '
           (async () => {
             const base = "https://www.hucurve.com";
-            for (const p of ["/", "/why", "/terms", "/stories", "/scroll"]) {
+            for (const p of ["/", "/why", "/terms", "/stories", "/scroll", "/sitemap.xml", "/robots.txt"]) {
               const r = await fetch(base + p);
               if (r.status !== 200) throw new Error(`Route ${p} returned ${r.status}`);
               console.log("OK", p, r.status);
             }
+            const weaponsPage = await fetch(base + "/s/weapons", { redirect: "manual" });
+            if (weaponsPage.status !== 200) {
+              throw new Error(`/s/weapons returned ${weaponsPage.status}, expected 200 (no redirect)`);
+            }
+            const weaponsHtml = await weaponsPage.text();
+            if (!weaponsHtml.includes("Weapons got 25")) {
+              throw new Error("/s/weapons missing story-specific og:title");
+            }
+            console.log("OK /s/weapons 200 with story-specific og:title");
             const health = await fetch(base + "/api/health");
             if (health.status !== 200) throw new Error(`/api/health returned ${health.status}`);
             const hJson = await health.json();
