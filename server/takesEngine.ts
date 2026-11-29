@@ -1374,3 +1374,75 @@ export async function listImprovementSuggestions(
 
   return [...memoryImprovements];
 }
+
+/**
+ * WP15.4: Sanitizes a contributor display name for "Improved by <Name>".
+ * Strips URLs, domains, @handles, emails, and phone numbers.
+ * Never returns Gaspard's name for someone else's improvement.
+ */
+export function sanitizeContributorName(raw: string): string | null {
+  if (!raw || typeof raw !== "string") return null;
+  let s = raw
+    .replace(/https?:\/\/\S+/gi, "")
+    .replace(/www\.\S+/gi, "")
+    .replace(/\b[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}\b/gi, "")
+    .replace(/\b[a-z0-9][a-z0-9-]{1,}\.(?:com|org|net|io|co|ai|app|xyz|me|gg|ly|to|info|biz)\b/gi, "")
+    .replace(/(?:^|[\s(])@[a-z0-9_]+/gi, "")
+    .replace(/\+?\d[\d\s().-]{6,}\d/g, "")
+    .replace(/[<>[\]{}|\\/*]/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 32);
+
+  if (s.length < 2) return null;
+  const lower = s.toLowerCase();
+  if (lower === "reader" || lower === "anonymous" || lower === "anon") return null;
+  if (/\bgaspard\b/i.test(s) || /\bportcities\b/i.test(s)) return null;
+  return s;
+}
+
+/**
+ * WP15.4: Returns deduplicated, sanitized contributor names for approved improvements on a card.
+ */
+export async function listApprovedContributorsForCard(
+  supabase: SupabaseConfig,
+  cardKey: string
+): Promise<string[]> {
+  if (!cardKey) return [];
+  let rawNames: string[] = [];
+
+  if (hasSupabase(supabase)) {
+    try {
+      const res = await fetch(
+        `${supabase.url.replace(/\/+$/, "")}/rest/v1/card_improvements?card_key=eq.${encodeURIComponent(cardKey)}&status=eq.approved&select=contributor_name&order=created_at.asc&limit=30`,
+        { headers: sbHeaders(supabase) }
+      );
+      if (res.ok) {
+        const rows = (await res.json()) as Array<Record<string, unknown>>;
+        if (Array.isArray(rows)) {
+          rawNames = rows.map((r) => String(r.contributor_name ?? ""));
+        }
+      }
+    } catch {
+      // Fall back cleanly
+    }
+  } else {
+    rawNames = [...memoryImprovements]
+      .reverse()
+      .filter((i) => i.cardKey === cardKey && i.status === "approved")
+      .map((i) => i.contributorName);
+  }
+
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of rawNames) {
+    const clean = sanitizeContributorName(raw);
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(clean);
+    if (out.length >= 6) break;
+  }
+  return out;
+}

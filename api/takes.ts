@@ -7,6 +7,7 @@ import {
   generateAiTakeCoachResponse,
   getCardReactions,
   likeCommunityTake,
+  listApprovedContributorsForCard,
   listImprovementSuggestions,
   listTakesForCard,
   moderateCommunityTake,
@@ -91,14 +92,15 @@ export default async function handler(
     const cardKey = (url.searchParams.get("cardKey") || "").trim();
     const wantAdmin = url.searchParams.get("admin") === "1" && isAdmin;
 
-    const [takes, reactions, improvements] = await Promise.all([
+    const [takes, reactions, improvedBy, improvements] = await Promise.all([
       listTakesForCard(supabase, cardKey, wantAdmin),
       cardKey ? getCardReactions(supabase, cardKey) : Promise.resolve(null),
+      cardKey ? listApprovedContributorsForCard(supabase, cardKey) : Promise.resolve([]),
       wantAdmin ? listImprovementSuggestions(supabase) : Promise.resolve(undefined),
     ]);
 
     res.statusCode = 200;
-    res.end(JSON.stringify({ takes, reactions, improvements }));
+    res.end(JSON.stringify({ takes, reactions, improvedBy, improvements }));
     return;
   }
 

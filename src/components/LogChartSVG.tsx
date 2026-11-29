@@ -1009,6 +1009,7 @@ export function LogChartSVG({
 
   // Phase 11: Community takes + one-tap Hope/Worry reaction split per card
   const [cardTakes, setCardTakes] = useState<UiCommunityTake[]>([]);
+  const [improvedBy, setImprovedBy] = useState<string[]>([]);
   const [reactionSummary, setReactionSummary] = useState<{
     hope: number;
     worry: number;
@@ -1054,6 +1055,7 @@ export function LogChartSVG({
     if (isEmbed || isClassroom) return;
     let cancelled = false;
     setTakesLoaded(false);
+    setImprovedBy([]);
     try {
       const saved = window.localStorage.getItem(`hc_react_${currentStory.id}`);
       setUserReaction(saved === "hope" || saved === "worry" ? saved : null);
@@ -1065,6 +1067,7 @@ export function LogChartSVG({
       .then((data) => {
         if (cancelled || !data) return;
         setCardTakes(Array.isArray(data.takes) ? data.takes : []);
+        setImprovedBy(Array.isArray(data.improvedBy) ? data.improvedBy : []);
         if (data.reactions) setReactionSummary(data.reactions);
       })
       .catch(() => {})
@@ -2162,6 +2165,14 @@ export function LogChartSVG({
                     </button>
                   )}
                 </p>
+                {improvedBy.length > 0 && !isEmbed && (
+                  <p className="text-[12px] text-[var(--hc-text-secondary)] mt-1">
+                    Improved by{" "}
+                    <span className="font-medium text-[var(--hc-text)]">
+                      {improvedBy.join(", ")}
+                    </span>
+                  </p>
+                )}
               </div>
             )}
           </div>
@@ -2457,12 +2468,13 @@ export function LogChartSVG({
         }}
       />
 
-      {/* WP14.4: One-tap Sources Sheet */}
+      {/* WP14.4 + WP15.4: One-tap Sources Sheet */}
       <SourcesSheet
         open={sourcesOpen}
         onClose={() => setSourcesOpen(false)}
         activeTrends={activeTrends}
         hasPendingDataset={hasPendingUnverified}
+        improvedByNames={improvedBy}
       />
 
       {/* WP14.3: Calm "More" Sheet (Play, Make your own, Adjust, Suggest an improvement) */}
