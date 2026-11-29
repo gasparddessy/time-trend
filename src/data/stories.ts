@@ -816,6 +816,7 @@ export function buildActiveStory(params: {
   customHeadline?: string | null;
   pinnedCallouts?: string[];
   theme?: StoryTheme;
+  scaleMode?: "auto" | "linear" | "log";
   showCredit?: boolean;
   remixedFrom?: string;
   heroTrendId?: string | null;
@@ -832,7 +833,8 @@ export function buildActiveStory(params: {
     customHook,
     customHeadline,
     pinnedCallouts,
-    theme = "dark",
+    theme = "light",
+    scaleMode,
     showCredit = true,
     remixedFrom,
     heroTrendId,
@@ -847,6 +849,8 @@ export function buildActiveStory(params: {
     Boolean(customHook) ||
     Boolean(customHeadline) ||
     Boolean(remixedFrom) ||
+    Boolean(scaleMode && scaleMode !== "auto") ||
+    showCredit === false ||
     heroDiffersFromPreset ||
     Object.values(yOffsets).some((v) => v !== 0) ||
     Math.abs(yRatio - 1.0) > 0.02 ||
@@ -855,7 +859,21 @@ export function buildActiveStory(params: {
   const presetId = matchedStory && !hasOverrides ? matchedStory.id : undefined;
   const id =
     presetId ??
-    hashStoryKey({ trendIds, timeWindow, yMode, p, yOffsets });
+    hashStoryKey({
+      trendIds,
+      timeWindow,
+      yMode,
+      p,
+      yOffsets: {
+        ...yOffsets,
+        ...(scaleMode && scaleMode !== "auto" ? { [`__sc_${scaleMode}`]: 1 } : {}),
+        ...(customHeadline || customHook
+          ? {
+              [`__h_${(customHeadline || customHook || "").trim().slice(0, 32)}`]: 1,
+            }
+          : {}),
+      },
+    });
 
   const singleHeadline =
     customHook?.trim() ||
@@ -889,6 +907,7 @@ export function buildActiveStory(params: {
     inflection: matchedStory?.inflection,
     showMilestoneStems: matchedStory?.showMilestoneStems,
     showAreaFill: matchedStory?.showAreaFill,
+    scaleMode: scaleMode && scaleMode !== "auto" ? scaleMode : undefined,
     theme,
     showCredit,
     source: matchedStory ? "human" : "template",

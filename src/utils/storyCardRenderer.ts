@@ -816,6 +816,7 @@ export function drawStoryCardOnCanvas(
       activeTrends,
       maxYbp,
       yMode: story.yMode,
+      scaleOverride: story.scaleMode ?? "auto",
     });
     const scales = computeYScales({
       activeTrends,

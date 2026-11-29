@@ -799,9 +799,12 @@ export function LogChartSVG({
         activeTrends,
         maxYbp,
         yMode,
-        scaleOverride,
+        scaleOverride:
+          currentStory.scaleMode && currentStory.scaleMode !== "auto"
+            ? currentStory.scaleMode
+            : scaleOverride,
       }),
-    [activeTrends, maxYbp, yMode, scaleOverride]
+    [activeTrends, maxYbp, yMode, scaleOverride, currentStory.scaleMode]
   );
 
   const scales = useMemo(

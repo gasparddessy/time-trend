@@ -164,6 +164,9 @@ export function useTrendsStore() {
   const [theme, setTheme] = useState<StoryTheme>(
     () => initialUrlRef.current?.theme ?? "light"
   );
+  const [scaleMode, setScaleMode] = useState<"auto" | "linear" | "log">(
+    () => initialUrlRef.current?.scaleMode ?? "auto"
+  );
   const [showCredit, setShowCredit] = useState<boolean>(
     () => initialUrlRef.current?.showCredit ?? true
   );
@@ -288,6 +291,7 @@ export function useTrendsStore() {
         customHook,
         customHeadline,
         theme,
+        scaleMode,
         showCredit,
         remixedFrom,
         heroTrendId: effectiveHeroId,
@@ -304,6 +308,7 @@ export function useTrendsStore() {
       customHook,
       customHeadline,
       theme,
+      scaleMode,
       showCredit,
       remixedFrom,
       effectiveHeroId,
@@ -870,7 +875,25 @@ export function useTrendsStore() {
         }
       }
 
+      if (patch.scaleMode) {
+        setScaleMode(patch.scaleMode);
+      }
       if (patch.theme) setTheme(patch.theme);
+      // Guardrail: any card edited by a visitor becomes their own version — never credits Gaspard
+      if (
+        patch.isVisitorVersion ||
+        patch.hook !== undefined ||
+        patch.headline !== undefined ||
+        curvesChanged ||
+        patch.timeWindow ||
+        patch.scaleMode ||
+        patch.yMode
+      ) {
+        setShowCredit(false);
+        if (!remixedFrom && activeStoryPreset?.id) {
+          setRemixedFrom(activeStoryPreset.id);
+        }
+      }
       if (patch.hook !== undefined) {
         setCustomHook(patch.hook ? patch.hook.trim() : null);
       } else if (curvesChanged && patch.removeTrendIds?.length) {
@@ -887,7 +910,7 @@ export function useTrendsStore() {
 
       return addedList;
     },
-    [trends, effectiveHeroId, pushUndoSnapshot]
+    [trends, effectiveHeroId, pushUndoSnapshot, remixedFrom, activeStoryPreset]
   );
 
   const polishCurrentCard = useCallback(() => {
@@ -922,7 +945,9 @@ export function useTrendsStore() {
     setCustomHook(story.presetId ? null : story.hook);
     setCustomHeadline(story.presetId ? null : story.headline);
     setRemixedFrom(story.remixedFrom);
-    if (story.theme) setTheme(story.theme);
+    setTheme(story.theme ?? "light");
+    setScaleMode(story.scaleMode ?? "auto");
+    setShowCredit(story.showCredit ?? true);
     setIsAutoFit(true);
   }, []);
 

@@ -25,6 +25,7 @@ export interface DecodedUrlView {
   hook?: string;
   headline?: string;
   theme?: StoryTheme;
+  scaleMode?: "linear" | "log";
   showCredit?: boolean;
   ogHash?: string;
   remixedFrom?: string;
@@ -133,6 +134,9 @@ export function decodeViewFromUrl(
   const rawTheme = params.get("th");
   const theme: StoryTheme | undefined =
     rawTheme === "light" || rawTheme === "dark" ? rawTheme : undefined;
+  const rawScale = params.get("sc");
+  const scaleMode: "linear" | "log" | undefined =
+    rawScale === "linear" || rawScale === "log" ? rawScale : undefined;
   const showCredit =
     params.get("cr") === "0" ? false : params.get("cr") === "1" ? true : undefined;
   const ogHash =
@@ -148,7 +152,8 @@ export function decodeViewFromUrl(
     !yMode &&
     p === undefined &&
     !hook &&
-    !headline
+    !headline &&
+    !scaleMode
   ) {
     return null;
   }
@@ -165,6 +170,7 @@ export function decodeViewFromUrl(
     hook,
     headline,
     theme,
+    scaleMode,
     showCredit,
     ogHash,
     remixedFrom,
@@ -212,11 +218,18 @@ export function encodeStoryQuery(story: Story): string {
   if (story.theme === "dark") {
     params.set("th", "dark");
   }
+  if (story.scaleMode === "linear" || story.scaleMode === "log") {
+    params.set("sc", story.scaleMode);
+  }
   if (!story.showCredit) {
     params.set("cr", "0");
   }
   if (story.remixedFrom) {
     params.set("rf", story.remixedFrom);
+    const singleHeadline = (story.headline || story.hook || "").trim();
+    if (singleHeadline) {
+      params.set("h", singleHeadline.slice(0, 140));
+    }
   }
 
   const qs = params.toString();
@@ -238,13 +251,20 @@ export function encodeStoryPath(
     story.presetId &&
     story.theme === "light" &&
     story.showCredit &&
-    !story.remixedFrom
+    !story.remixedFrom &&
+    !story.scaleMode
   ) {
     const base = `/s/${encodeURIComponent(story.presetId)}`;
     return preserveTakeId ? `${base}?take=${encodeURIComponent(preserveTakeId)}` : base;
   }
 
-  const slug = (story.presetId || story.id || "custom").trim().toLowerCase();
+  const slug = (
+    story.remixedFrom || !story.showCredit
+      ? story.id || "custom"
+      : story.presetId || story.id || "custom"
+  )
+    .trim()
+    .toLowerCase();
   const params = new URLSearchParams(encodeStoryQuery(story).replace(/^\?/, ""));
   params.delete("s");
   if (preserveTakeId) {
