@@ -1142,30 +1142,148 @@ export function computeInlineEndpointLabels(params: {
   }));
 }
 
-function segmentIntersectsRect(
+/**
+ * WP16.4: Exact Liang–Barsky line-segment vs. axis-aligned bounding-box intersection check.
+ */
+export function segmentIntersectsRect(
   x1: number,
   y1: number,
   x2: number,
   y2: number,
   r: RectBox
 ): boolean {
-  const minX = Math.min(x1, x2);
-  const maxX = Math.max(x1, x2);
-  const minY = Math.min(y1, y2);
-  const maxY = Math.max(y1, y2);
-  if (maxX < r.x || minX > r.x + r.w || maxY < r.y || minY > r.y + r.h) {
+  const minX = r.x;
+  const maxX = r.x + r.w;
+  const minY = r.y;
+  const maxY = r.y + r.h;
+
+  // Quick reject
+  if (
+    Math.max(x1, x2) < minX ||
+    Math.min(x1, x2) > maxX ||
+    Math.max(y1, y2) < minY ||
+    Math.min(y1, y2) > maxY
+  ) {
     return false;
   }
-  // Sample 8 points along the segment for fast exact-enough AABB collision check
-  for (let s = 0; s <= 8; s++) {
-    const t = s / 8;
-    const x = x1 + (x2 - x1) * t;
-    const y = y1 + (y2 - y1) * t;
-    if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) {
-      return true;
+
+  let t0 = 0;
+  let t1 = 1;
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+
+  const clip = (p: number, q: number): boolean => {
+    if (p === 0) return q >= 0;
+    const t = q / p;
+    if (p < 0) {
+      if (t > t1) return false;
+      if (t > t0) t0 = t;
+    } else {
+      if (t < t0) return false;
+      if (t < t1) t1 = t;
+    }
+    return true;
+  };
+
+  return (
+    clip(-dx, x1 - minX) &&
+    clip(dx, maxX - x1) &&
+    clip(-dy, y1 - minY) &&
+    clip(dy, maxY - y1) &&
+    t0 <= t1
+  );
+}
+
+/**
+ * WP16.4: Cleans a milestone title without EVER slicing mid-word and wraps it
+ * cleanly onto 1 or 2 balanced lines at word boundaries.
+ */
+export function wrapMilestoneLabel(
+  rawMilestone: string,
+  maxCharsPerLine = 22
+): string[] {
+  const cleaned = rawMilestone
+    .replace(/\s*\([^)]*\)/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!cleaned) return [""];
+  if (cleaned.length <= maxCharsPerLine) return [cleaned];
+
+  const words = cleaned.split(" ").filter(Boolean);
+  if (words.length <= 1) return [cleaned];
+
+  // Pick the balanced word-boundary split minimizing max(line1.length, line2.length)
+  let bestSplit = 1;
+  let bestMaxLen = Infinity;
+  for (let i = 1; i < words.length; i++) {
+    const l1 = words.slice(0, i).join(" ");
+    const l2 = words.slice(i).join(" ");
+    const score = Math.max(l1.length, l2.length);
+    if (score < bestMaxLen) {
+      bestMaxLen = score;
+      bestSplit = i;
     }
   }
-  return false;
+  return [words.slice(0, bestSplit).join(" "), words.slice(bestSplit).join(" ")];
+}
+
+const ICONIC_MILESTONE_RE =
+  /\b(atomic bomb|fat man|vostok|apollo 10|voyager 1|white led|incandescent|gutenberg|eniac)\b/i;
+
+/**
+ * WP16.4: Single canonical annotated-point selector shared by BOTH the live app
+ * (`LogChartSVG`) AND the Canvas share-card renderer (`storyCardRenderer`).
+ * Prefers iconic inflection milestones in window (e.g. Aug 1945 Fat Man Atomic Bomb,
+ * Voyager 1, Gutenberg Printing Press), then exact closest-ybp match to `getStoryKeyYear`,
+ * then sharpest single-step log jump.
+ */
+export function selectCanonicalKeyPoint<
+  T extends { pt: { yearsBeforePresent: number; value: number; timeLabel: string; milestone: string } },
+>(
+  primaryPts: ReadonlyArray<T>,
+  maxYbp: number,
+  accentTrend?: Trend | null,
+  fallbackTrends: Trend[] = []
+): T | null {
+  const inWindow = primaryPts.filter((p) => p.pt.yearsBeforePresent <= maxYbp * 1.001);
+  if (inWindow.length === 0) return primaryPts[primaryPts.length - 1] ?? null;
+
+  // 1. Iconic inflection milestone in window (matches Weapons -> Aug 1945 Fat Man Atomic Bomb, Reach -> Voyager 1, etc.)
+  const iconic = inWindow.find((p) => ICONIC_MILESTONE_RE.test(p.pt.milestone));
+  if (iconic) return iconic;
+
+  // 2. Exact closest-ybp match to canonical getStoryKeyYear
+  const keyYear = getStoryKeyYear(accentTrend, maxYbp, fallbackTrends);
+  if (keyYear) {
+    let closest: T | null = null;
+    let minDiff = Infinity;
+    for (const p of inWindow) {
+      const diff = Math.abs(p.pt.yearsBeforePresent - keyYear.ybp);
+      if (diff < minDiff) {
+        minDiff = diff;
+        closest = p;
+      }
+    }
+    if (closest && minDiff < 0.08) {
+      return closest;
+    }
+  }
+
+  // 3. Otherwise sharpest single-step log jump in window
+  let bestPt: T = inWindow[inWindow.length - 1];
+  let bestJump = 0;
+  for (let i = 1; i < inWindow.length; i++) {
+    const prev = inWindow[i - 1];
+    const cur = inWindow[i];
+    const jump = Math.abs(
+      Math.log10(Math.max(1e-12, cur.pt.value) / Math.max(1e-12, prev.pt.value))
+    );
+    if (jump > bestJump) {
+      bestJump = jump;
+      bestPt = cur;
+    }
+  }
+  return bestPt;
 }
 
 export interface PlacedKeyAnnotation {
@@ -1173,10 +1291,12 @@ export interface PlacedKeyAnnotation {
   py: number;
   timeLabel: string;
   milestone: string;
+  milestoneLines: string[];
   box: RectBox;
   textX: number;
   titleY: number;
   subY: number;
+  subLineHeight: number;
   anchor: "start" | "end";
   lineStartX: number;
   lineStartY: number;
@@ -1186,8 +1306,9 @@ export interface PlacedKeyAnnotation {
 }
 
 /**
- * WP10: Places the single key-moment annotation using bounding-box collision
- * checks against all plotted curves, plot axes, and endpoint labels.
+ * WP10 + WP16.4: Places the single key-moment annotation using exact curve-segment
+ * collision checks against all plotted curves, plot axes, and endpoint labels,
+ * wrapping full milestone names cleanly onto 1–2 lines without ever cutting words.
  */
 export function placeKeyAnnotation(params: {
   px: number;
@@ -1204,11 +1325,21 @@ export function placeKeyAnnotation(params: {
   const plotRight = layout.width - layout.padRight;
   const plotTop = layout.padTop;
   const plotBottom = layout.height - layout.padBottom;
+  const plotW = Math.max(120, plotRight - plotLeft);
   const charW = isMobile ? 5.9 : 6.5;
-  const maxChars = Math.max(timeLabel.length, milestone.length);
-  const boxW = Math.min(Math.round(maxChars * charW + 8), Math.max(88, Math.floor((plotRight - plotLeft) * 0.48)));
-  const boxH = isMobile ? 28 : 30;
-  const lead = isMobile ? 26 : 36;
+  const maxCharsPerLine = isMobile ? 15 : 22;
+  const milestoneLines = wrapMilestoneLabel(milestone, maxCharsPerLine);
+  const longestLineChars = Math.max(
+    timeLabel.length,
+    ...milestoneLines.map((l) => l.length)
+  );
+  const boxW = Math.min(
+    Math.ceil(longestLineChars * charW + 10),
+    Math.max(110, Math.floor(plotW * 0.56))
+  );
+  const subLineHeight = isMobile ? 12 : 13;
+  const boxH = (isMobile ? 28 : 30) + (milestoneLines.length > 1 ? subLineHeight : 0);
+  const lead = isMobile ? 24 : 34;
 
   const rectsOverlap = (a: RectBox, b: RectBox, pad = 4) =>
     a.x < b.x + b.w + pad &&
@@ -1217,14 +1348,39 @@ export function placeKeyAnnotation(params: {
     a.y + a.h + pad > b.y;
 
   const candidates: Array<{ dx: number; dy: number; side: "left" | "right" }> = [
+    // Near-left
     { dx: -lead - boxW, dy: -boxH / 2, side: "left" },
-    { dx: -lead - boxW, dy: -boxH - 12, side: "left" },
-    { dx: -lead - boxW, dy: 12, side: "left" },
-    { dx: -lead - boxW, dy: -boxH - 34, side: "left" },
+    { dx: -lead - boxW, dy: -boxH - 14, side: "left" },
+    { dx: -lead - boxW, dy: 14, side: "left" },
+    { dx: -lead - boxW, dy: -boxH - 38, side: "left" },
+    { dx: -lead - boxW, dy: 38, side: "left" },
+    // Mid/far-left to clear steep cliffs & rising curves (e.g. Reach Voyager 1)
+    { dx: -lead - boxW - 28, dy: -boxH - 18, side: "left" },
+    { dx: -lead - boxW - 28, dy: 18, side: "left" },
+    { dx: -lead - boxW - 56, dy: -boxH - 28, side: "left" },
+    { dx: -lead - boxW - 56, dy: -boxH / 2, side: "left" },
+    { dx: -lead - boxW - 56, dy: 32, side: "left" },
+    // Above / below centered-left
+    { dx: -boxW - 10, dy: -boxH - 48, side: "left" },
+    { dx: -boxW - 10, dy: 48, side: "left" },
+    { dx: -boxW * 0.5, dy: -boxH - 26, side: "left" },
+    { dx: -boxW * 0.5, dy: 26, side: "left" },
+    // Near & mid-right
     { dx: lead, dy: -boxH / 2, side: "right" },
-    { dx: lead, dy: -boxH - 12, side: "right" },
-    { dx: lead, dy: 12, side: "right" },
-    { dx: -boxW / 2, dy: -boxH - 22, side: "left" },
+    { dx: lead, dy: -boxH - 14, side: "right" },
+    { dx: lead, dy: 14, side: "right" },
+    { dx: lead, dy: -boxH - 40, side: "right" },
+    { dx: lead, dy: 40, side: "right" },
+    { dx: lead + 28, dy: -boxH - 24, side: "right" },
+    { dx: lead + 28, dy: 28, side: "right" },
+    // Calm interior plot grid fallback when all nearby slots cross curves (closest 0-hit slot always wins)
+    ...([0.04, 0.22, 0.42, 0.62] as const).flatMap((fx) =>
+      ([0.06, 0.32, 0.58, 0.78] as const).map((fy) => ({
+        dx: plotLeft + plotW * fx - px,
+        dy: plotTop + (plotBottom - plotTop) * fy - py,
+        side: (plotLeft + plotW * fx + boxW <= px ? "left" : "right") as "left" | "right",
+      }))
+    ),
   ];
 
   let best: PlacedKeyAnnotation | null = null;
@@ -1238,8 +1394,10 @@ export function placeKeyAnnotation(params: {
     const box: RectBox = { x: boxX, y: boxY, w: boxW, h: boxH };
 
     let penalty = 0;
-    // Penalize clamping displacement so natural placements win ties
-    penalty += Math.hypot(boxX - rawX, boxY - rawY) * 0.25;
+    // Mild distance preference so close clean placements win ties over far fallbacks
+    const dist = Math.hypot(boxX + boxW / 2 - px, boxY + boxH / 2 - py);
+    penalty += dist * 0.12;
+    penalty += Math.hypot(boxX - rawX, boxY - rawY) * 0.35;
 
     // Heavy penalty if box covers the highlighted dot itself
     if (
@@ -1248,17 +1406,17 @@ export function placeKeyAnnotation(params: {
       py >= boxY - 8 &&
       py <= boxY + boxH + 8
     ) {
-      penalty += 500;
+      penalty += 900;
     }
 
     // Heavy penalty for overlapping any endpoint label
     for (const eb of endpointBoxes) {
-      if (rectsOverlap(box, eb, 4)) penalty += 600;
+      if (rectsOverlap(box, eb, 4)) penalty += 900;
     }
 
-    // Heavy penalty for crossing any plotted curve segment
+    // Very heavy penalty for crossing ANY plotted curve segment (exact Liang–Barsky)
     let curveHits = 0;
-    const paddedBox: RectBox = { x: boxX - 2, y: boxY - 2, w: boxW + 4, h: boxH + 4 };
+    const paddedBox: RectBox = { x: boxX - 3, y: boxY - 3, w: boxW + 6, h: boxH + 6 };
     for (const { pts } of seriesPaths) {
       for (let i = 1; i < pts.length; i++) {
         if (
@@ -1274,10 +1432,10 @@ export function placeKeyAnnotation(params: {
         }
       }
     }
-    penalty += curveHits * 220;
+    penalty += curveHits * 800;
 
     // Slight preference for left placement on right-heavy cliffs
-    if (px > plotLeft + (plotRight - plotLeft) * 0.45 && cand.side === "right") {
+    if (px > plotLeft + plotW * 0.45 && cand.side === "right") {
       penalty += 15;
     }
 
@@ -1287,17 +1445,19 @@ export function placeKeyAnnotation(params: {
       const anchor: "start" | "end" = isLeft ? "end" : "start";
       const textX = isLeft ? boxX + boxW : boxX;
       const lineEndX = isLeft ? boxX + boxW + 5 : boxX - 5;
-      const lineEndY = boxY + boxH * 0.48;
+      const lineEndY = boxY + Math.min(18, boxH * 0.45);
       const lineStartX = px + (isLeft ? -6 : 6);
       best = {
         px,
         py,
         timeLabel,
-        milestone,
+        milestone: milestoneLines.join(" "),
+        milestoneLines,
         box,
         textX,
         titleY: boxY + (isMobile ? 11 : 12),
         subY: boxY + (isMobile ? 24 : 26),
+        subLineHeight,
         anchor,
         lineStartX,
         lineStartY: py,

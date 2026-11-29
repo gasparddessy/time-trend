@@ -55,6 +55,7 @@ import {
   getStoryKeyYear,
   lerp,
   placeKeyAnnotation,
+  selectCanonicalKeyPoint,
   xScale,
   xScaleLinear,
   yScaleLinear,
@@ -1025,57 +1026,31 @@ export function LogChartSVG({
     [seriesPaths, layout, isMobile]
   );
 
-  // WP10: Single key-moment annotation anchored to the SAME canonical key year as the X-axis,
-  // placed via bounding-box collision checks against curves, axes, and endpoint labels.
+  // WP10 + WP16.4: Single canonical key-moment annotation shared with storyCardRenderer.ts,
+  // wrapped cleanly onto 1–2 lines (never cut) and placed with exact curve-collision checks.
   const primaryKeyAnnotation = useMemo(() => {
     const primary = seriesPaths[0];
     if (!primary || primary.pts.length < 2) return null;
 
-    let bestPt =
-      keyMomentTick
-        ? primary.pts.find(
-            (pt) =>
-              pt.pt.yearsBeforePresent <= maxYbp * 1.001 &&
-              (Math.abs(pt.pt.yearsBeforePresent - keyMomentTick.ybp) < 0.5 ||
-                pt.pt.timeLabel.includes(keyMomentTick.label))
-          )
-        : undefined;
-
-    if (!bestPt) {
-      let bestJump = 0;
-      for (let i = 1; i < primary.pts.length; i++) {
-        const prev = primary.pts[i - 1];
-        const cur = primary.pts[i];
-        if (cur.pt.yearsBeforePresent > maxYbp * 1.001) continue;
-        const jump = Math.abs(
-          Math.log10(Math.max(1e-12, cur.pt.value) / Math.max(1e-12, prev.pt.value))
-        );
-        if (jump > bestJump) {
-          bestJump = jump;
-          bestPt = cur;
-        }
-      }
-    }
-    if (!bestPt) bestPt = primary.pts[primary.pts.length - 1];
+    const bestPt = selectCanonicalKeyPoint(
+      primary.pts,
+      maxYbp,
+      activeTrends[0],
+      activeTrends.slice(1)
+    );
     if (!bestPt) return null;
-
-    const shortTitle = bestPt.pt.milestone
-      .replace(/\s*\([^)]*\)/g, "")
-      .replace(/^Fat Man\s+/i, "")
-      .replace(/^Grand Slam\s+/i, "")
-      .slice(0, 22);
 
     return placeKeyAnnotation({
       px: bestPt.x,
       py: bestPt.y,
       timeLabel: bestPt.pt.timeLabel,
-      milestone: shortTitle,
+      milestone: bestPt.pt.milestone,
       seriesPaths,
       endpointBoxes: inlineEndpointLayout.map((e) => e.box),
       layout,
       isMobile,
     });
-  }, [seriesPaths, keyMomentTick, maxYbp, inlineEndpointLayout, layout, isMobile]);
+  }, [seriesPaths, activeTrends, maxYbp, inlineEndpointLayout, layout, isMobile]);
 
   const storyCategoryLabel = (
     activeStory?.shortLabel ||
@@ -1728,18 +1703,24 @@ export function LogChartSVG({
                 >
                   {primaryKeyAnnotation.timeLabel}
                 </text>
-                <text
-                  x={primaryKeyAnnotation.textX}
-                  y={primaryKeyAnnotation.subY}
-                  textAnchor={primaryKeyAnnotation.anchor}
-                  fill={palette.textSecondary}
-                  stroke={palette.bg}
-                  strokeWidth="3.5"
-                  paintOrder="stroke"
-                  fontSize={isMobile ? "9.8" : "10.8"}
-                >
-                  {primaryKeyAnnotation.milestone}
-                </text>
+                {primaryKeyAnnotation.milestoneLines.map((line, lineIdx) => (
+                  <text
+                    key={`key-ms-line-${lineIdx}`}
+                    x={primaryKeyAnnotation.textX}
+                    y={
+                      primaryKeyAnnotation.subY +
+                      lineIdx * primaryKeyAnnotation.subLineHeight
+                    }
+                    textAnchor={primaryKeyAnnotation.anchor}
+                    fill={palette.textSecondary}
+                    stroke={palette.bg}
+                    strokeWidth="3.5"
+                    paintOrder="stroke"
+                    fontSize={isMobile ? "9.8" : "10.8"}
+                  >
+                    {line}
+                  </text>
+                ))}
               </g>
             )}
 

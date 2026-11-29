@@ -14,10 +14,13 @@ import { computeHookMotionFrame } from "./hookMotion";
 import { formatCanonicalMultiplier } from "./multiplierMath";
 import { formatValueHuman } from "./formatters";
 import {
+  computeInlineEndpointLabels,
   computeXAxisTicks,
   computeYScales,
   getStoryKeyYear,
   lerp,
+  placeKeyAnnotation,
+  selectCanonicalKeyPoint,
   xScale,
   xScaleLinear,
   yScaleLinear,
@@ -1328,66 +1331,69 @@ export function drawStoryCardOnCanvas(
       ctx.save();
       ctx.globalAlpha = logAlpha;
 
+      // WP16.4: Unified canonical annotated key point + collision-checked 1–2 line wrapped label
       const primarySeries = seriesPaths[0];
       if (primarySeries && primarySeries.pts.length >= 2) {
-        const iconic = primarySeries.pts.find(
-          (pt) =>
-            pt.pt.yearsBeforePresent <= maxYbp * 1.001 &&
-            /\b(atomic bomb|fat man|vostok|apollo 10|voyager 1|white led|incandescent|gutenberg|eniac)\b/i.test(
-              pt.pt.milestone
-            )
+        const bestPt = selectCanonicalKeyPoint(
+          primarySeries.pts,
+          maxYbp,
+          activeTrends[0],
+          activeTrends.slice(1)
         );
-        let bestPt = iconic ?? primarySeries.pts[primarySeries.pts.length - 1];
-        if (!iconic) {
-          let bestJump = 0;
-          for (let i = 1; i < primarySeries.pts.length; i++) {
-            const prev = primarySeries.pts[i - 1];
-            const cur = primarySeries.pts[i];
-            if (cur.pt.yearsBeforePresent > maxYbp * 1.001) continue;
-            const jump = Math.abs(
-              Math.log10(Math.max(1e-12, cur.pt.value) / Math.max(1e-12, prev.pt.value))
-            );
-            if (jump > bestJump) {
-              bestJump = jump;
-              bestPt = cur;
-            }
+        if (bestPt) {
+          const px = ox + bestPt.x;
+          const py = oy + bestPt.y;
+          const showKeyCallout = !isDrawingPhase || drawHeadX >= px - 6;
+          if (showKeyCallout) {
+            const inlineEndpoints = computeInlineEndpointLabels({
+              seriesPaths,
+              layout,
+              isMobile: isWide,
+            });
+            const placed = placeKeyAnnotation({
+              px: bestPt.x,
+              py: bestPt.y,
+              timeLabel: bestPt.pt.timeLabel,
+              milestone: bestPt.pt.milestone,
+              seriesPaths,
+              endpointBoxes: inlineEndpoints.map((e) => e.box),
+              layout,
+              isMobile: isWide,
+            });
+
+            ctx.fillStyle = palette.accent;
+            ctx.beginPath();
+            ctx.arc(px, py, isWide ? 6.5 : 8, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.strokeStyle = palette.textSecondary;
+            ctx.lineWidth = 1.6;
+            ctx.beginPath();
+            ctx.moveTo(ox + placed.lineStartX, oy + placed.lineStartY);
+            ctx.lineTo(ox + placed.lineEndX, oy + placed.lineEndY);
+            ctx.stroke();
+
+            const titleFontSize = isWide ? 18 : 24;
+            const subFontSize = isWide ? 16 : 22;
+            const subLineStep = isWide ? 20 : 26;
+            const drawTextX = ox + placed.textX;
+            const drawTitleY = oy + placed.box.y + titleFontSize * 0.85;
+
+            ctx.textAlign = placed.anchor === "end" ? "right" : "left";
+            ctx.fillStyle = palette.textPrimary;
+            ctx.font = `700 ${titleFontSize}px ${SANS}`;
+            ctx.fillText(placed.timeLabel, drawTextX, drawTitleY);
+
+            ctx.fillStyle = palette.textSecondary;
+            ctx.font = `400 ${subFontSize}px ${SANS}`;
+            placed.milestoneLines.forEach((line, lIdx) => {
+              ctx.fillText(
+                line,
+                drawTextX,
+                drawTitleY + subLineStep * (lIdx + 1)
+              );
+            });
           }
-        }
-        const px = ox + bestPt.x;
-        const py = oy + bestPt.y;
-        const showKeyCallout = !isDrawingPhase || drawHeadX >= px - 6;
-        if (showKeyCallout) {
-          ctx.fillStyle = palette.accent;
-          ctx.beginPath();
-          ctx.arc(px, py, isWide ? 6.5 : 8, 0, Math.PI * 2);
-          ctx.fill();
-
-          const placeLeft = px > plotLeft + plotW * 0.35;
-          const lineEndX = placeLeft
-            ? Math.max(plotLeft + 160, px - (isWide ? 64 : 84))
-            : Math.min(plotRight - 160, px + (isWide ? 64 : 84));
-          const textX = placeLeft ? lineEndX - 12 : lineEndX + 12;
-
-          ctx.strokeStyle = palette.textSecondary;
-          ctx.lineWidth = 1.6;
-          ctx.beginPath();
-          ctx.moveTo(px + (placeLeft ? -11 : 11), py);
-          ctx.lineTo(lineEndX, py);
-          ctx.stroke();
-
-          const shortTitle = bestPt.pt.milestone
-            .replace(/\s*\([^)]*\)/g, "")
-            .replace(/^Fat Man\s+/i, "")
-            .replace(/^Grand Slam\s+/i, "")
-            .slice(0, 22);
-
-          ctx.textAlign = placeLeft ? "right" : "left";
-          ctx.fillStyle = palette.textPrimary;
-          ctx.font = `700 ${isWide ? 18 : 24}px ${SANS}`;
-          ctx.fillText(bestPt.pt.timeLabel, textX, py - 4);
-          ctx.fillStyle = palette.textSecondary;
-          ctx.font = `400 ${isWide ? 16 : 22}px ${SANS}`;
-          ctx.fillText(shortTitle, textX, py + (isWide ? 18 : 25));
         }
       }
 
