@@ -318,31 +318,25 @@ export function buildTakeCoachResponse(params: {
     const multCheck = verifyTextMultipliers(trimmed, computedRatios);
     if (!multCheck.ok) {
       const m = multCheck.mismatches[0];
-      warnings.push(
-        `Check "${m.claimed}×" — it doesn't match the plotted data (${factLine.slice(0, 80)}).`
-      );
+      const claimedDisplay = m.matchedText || `${m.claimed}×`;
       if (m.nearestComputed && Number.isFinite(m.nearestComputed)) {
         const canonical = formatCanonicalMultiplier(m.nearestComputed);
         const rightText = canonical.startsWith("×")
           ? `${canonical.slice(1)}×`
           : canonical;
-        // Locate the exact mismatched token in the user's draft for 1-tap replacement
-        const tokenRe =
-          /(\d[\d,]*(?:\.\d+)?\s*(?:million|billion|thousand)?\s*(?:×|x\b)|10\^\d+\s*[×x]?|10[⁰¹²³⁴⁵⁶⁷⁸⁹]+\s*[×x]?)/gi;
-        let wrongText = `${m.claimed}×`;
-        let tok: RegExpExecArray | null;
-        while ((tok = tokenRe.exec(trimmed)) !== null) {
-          const parsed = parseMultiplierClaims(tok[0]);
-          if (parsed.length > 0 && Math.abs(parsed[0] - m.claimed) / Math.max(1, m.claimed) < 0.05) {
-            wrongText = tok[0];
-            break;
-          }
-        }
+        warnings.push(
+          `Check "${claimedDisplay}" — the plotted data shows ${rightText} (${factLine.slice(0, 80)}).`
+        );
+        const wrongText = m.matchedText || `${m.claimed}×`;
         suggestedFix = {
           wrongText,
           rightText,
           label: `The data says ${rightText}. Use it?`,
         };
+      } else {
+        warnings.push(
+          `Check "${claimedDisplay}" — it doesn't match the plotted data (${factLine.slice(0, 80)}).`
+        );
       }
     }
     for (const pat of OVERCLAIM_PATTERNS) {
