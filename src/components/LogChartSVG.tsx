@@ -973,7 +973,7 @@ export function LogChartSVG({
   };
 
   const xPres = xScaleSmart(1, p, layout, maxYbp, scaleProfile);
-  const chartHook = currentStory.hook;
+  const chartHook = currentStory.headline || currentStory.hook;
 
   const openShareStudio = (fmt: ShareFormat = postPreviewFormat) => {
     markFirstInteraction("share_studio");
@@ -3086,6 +3086,7 @@ export function LogChartSVG({
         open={sourcesOpen}
         onClose={() => setSourcesOpen(false)}
         activeTrends={activeTrends}
+        factLine={currentStory.factLine}
         hasPendingDataset={hasPendingUnverified}
         improvedByNames={improvedBy}
       />

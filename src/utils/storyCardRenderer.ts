@@ -667,7 +667,9 @@ export function drawStoryCardOnCanvas(
 
     cursorY = bottomCol + (isWide ? 16 : 24);
   } else {
-  const displayHookText = takeOverlay ? `“${takeOverlay.quote}”` : story.hook;
+  const displayHookText = takeOverlay
+    ? `“${takeOverlay.quote}”`
+    : story.headline || story.hook;
   const hookFontStyle = takeOverlay ? "italic 500" : "500";
   let hookFontSize = isWide ? 40 : format === "story" ? 64 : format === "square" ? 54 : 62;
   let hookLines: string[];
@@ -747,17 +749,6 @@ export function drawStoryCardOnCanvas(
       : "";
     cursorY += authorSize;
     ctx.fillText(`— ${takeOverlay.authorName}${handlePart}`, contentX, cursorY);
-  } else if (!isOg && story.headline) {
-    cursorY += isWide ? 10 : 16;
-    const hlFontSize = isWide ? 18 : format === "story" ? 30 : 26;
-    ctx.font = `500 ${hlFontSize}px ${SANS}`;
-    ctx.fillStyle = palette.textSecondary;
-    const hlLines = wrapTextLines(ctx, story.headline, contentW, 2);
-    const hlLineH = Math.round(hlFontSize * 1.28);
-    for (const line of hlLines) {
-      cursorY += hlLineH;
-      ctx.fillText(line, contentX, cursorY);
-    }
   }
 
   cursorY += isWide ? 14 : 26;

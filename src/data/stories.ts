@@ -48,7 +48,8 @@ export interface StoryPreset extends Story {
   openingTakePlaceholder?: string;
 }
 
-export const ALL_STORY_PRESETS: readonly StoryPreset[] = [
+export const ALL_STORY_PRESETS: readonly StoryPreset[] = (
+  [
   {
     id: "weapons",
     presetId: "weapons",
@@ -540,7 +541,15 @@ export const ALL_STORY_PRESETS: readonly StoryPreset[] = [
     showCredit: true,
     source: "human",
   },
-];
+] as StoryPreset[]
+).map((preset) => ({
+  ...preset,
+  // Phase 17 Part B: Merge hook + headline into one canonical headline (strong hook wording);
+  // preserve the old fact sentence in `factLine` for the Sources sheet.
+  headline: preset.hook,
+  hook: preset.hook,
+  factLine: preset.headline,
+}));
 
 /**
  * WP3a + Co-Editor: Orders active trends so the explicit heroTrendId (for custom/edited cards)
@@ -618,63 +627,150 @@ function formatOomPlain(oom: number): string {
   return `${oom >= 0 ? "grew" : "fell"} ${rounded} ${word} of magnitude`;
 }
 
+function getVisibleWindowPoints(trend: Trend, timeWindow?: TimeWindowId) {
+  if (!timeWindow || timeWindow === "full") return trend.points;
+  const maxYbp =
+    timeWindow === "holocene"
+      ? 10_000
+      : timeWindow === "modern"
+        ? yearsSinceYear(1800)
+        : yearsSinceYear(1900);
+  const visible = trend.points.filter((pt) => pt.yearsBeforePresent <= maxYbp * 1.05);
+  return visible.length >= 2 ? visible : trend.points;
+}
+
+function formatSimpleMultiplier(startVal: number, endVal: number): string {
+  if (startVal <= 0 || endVal <= 0) return "";
+  const ratio = endVal / startVal;
+  if (ratio >= 1.5) {
+    if (ratio >= 1e9) return `×${Math.round(ratio / 1e9)}B`;
+    if (ratio >= 1e6) return `×${Math.round(ratio / 1e6)}M`;
+    if (ratio >= 1e4) return `×${Math.round(ratio / 1e3)}k`;
+    if (ratio >= 10) return `×${Math.round(ratio).toLocaleString("en-US")}`;
+    return `×${ratio.toFixed(1).replace(/\.0$/, "")}`;
+  }
+  if (ratio <= 0.67) {
+    const inv = 1 / ratio;
+    if (inv >= 10) return `÷${Math.round(inv).toLocaleString("en-US")}`;
+    return `÷${inv.toFixed(1).replace(/\.0$/, "")}`;
+  }
+  return "";
+}
+
+function doesZoomInvalidateHeadline(
+  headline: string,
+  fromWindow: TimeWindowId,
+  toWindow: TimeWindowId
+): boolean {
+  if (fromWindow === toWindow) return false;
+  if ((toWindow === "modern" || toWindow === "century") && /2 million years|for almost all of history|for most of history/i.test(headline)) {
+    return true;
+  }
+  if (toWindow === "century" && /\b(1750|1800|1820|1870)\b/.test(headline)) {
+    return true;
+  }
+  return false;
+}
+
 export function buildPlainHook(
   activeTrends: Trend[],
-  matchedStory: StoryPreset | null = null
+  matchedStory: StoryPreset | null = null,
+  timeWindow?: TimeWindowId
 ): string {
-  if (matchedStory) return matchedStory.hook;
+  if (matchedStory) {
+    const effWindow = timeWindow ?? matchedStory.timeWindow;
+    if (!doesZoomInvalidateHeadline(matchedStory.headline, matchedStory.timeWindow, effWindow)) {
+      return matchedStory.headline;
+    }
+    // Zoom invalidated the original deep-time span phrase: build a calm, complete sentence from visible data
+    const primary = activeTrends[0];
+    if (primary) {
+      const pts = getVisibleWindowPoints(primary, effWindow);
+      const first = pts[0];
+      const last = pts[pts.length - 1];
+      const startText = formatValueHuman(first.value, primary.shortUnit);
+      const endText = formatValueHuman(last.value, primary.shortUnit);
+      const direction = last.value >= first.value ? "rose" : "fell";
+      return `From ${first.timeLabel} to ${last.timeLabel.toLowerCase() === "present" ? "today" : last.timeLabel}, ${primary.name} ${direction} from ${startText} to ${endText}.`;
+    }
+  }
   if (activeTrends.length === 0) {
-    return "2 million years of human progress, on one fair log scale.";
+    return "2 million years of human progress, on one fair scale.";
   }
+  const primary = activeTrends[0];
+  const pts = getVisibleWindowPoints(primary, timeWindow);
+  const first = pts[0];
+  const last = pts[pts.length - 1];
+  const startText = formatValueHuman(first.value, primary.shortUnit);
+  const endText = formatValueHuman(last.value, primary.shortUnit);
+  const endTime = last.timeLabel.toLowerCase() === "present" ? "today" : last.timeLabel;
   if (activeTrends.length === 1) {
-    const t = activeTrends[0];
-    const oom = getOomGain(t);
-    return `${t.name} ${formatOomPlain(oom)} from ${t.points[0].timeLabel} to today.`;
+    const direction = last.value >= first.value ? "rose" : "fell";
+    return `${primary.name} ${direction} from ${startText} in ${first.timeLabel} to ${endText} ${endTime}.`;
   }
-  const sorted = [...activeTrends].sort((a, b) => getOomGain(b) - getOomGain(a));
-  const top = sorted[0];
-  const second = sorted[1];
-  const diff = Math.round(Math.abs(getOomGain(top) - getOomGain(second)));
-  if (diff >= 2) {
-    return `${top.name} outpaced ${second.name} by ${diff} orders of magnitude.`;
+  const second = activeTrends[1];
+  const multA = formatSimpleMultiplier(first.value, last.value);
+  const ptsB = getVisibleWindowPoints(second, timeWindow);
+  const multB = formatSimpleMultiplier(ptsB[0].value, ptsB[ptsB.length - 1].value);
+  if (multA && multB) {
+    return `${primary.name} (${multA}) alongside ${second.name} (${multB}) since ${first.timeLabel}.`;
   }
-  return `${top.name} and ${second.name} surged together on a fair log scale.`;
+  return `${primary.name} alongside ${second.name}, from ${first.timeLabel} to ${endTime}.`;
 }
 
 /**
- * Generates a quotable, plain-language headline directly from the active datasets.
+ * Generates a complete, data-grounded factual summary line shown inside the Sources sheet.
  */
-export function buildPlainHeadline(
+export function buildFactLine(
   activeTrends: Trend[],
-  matchedStory: StoryPreset | null = null
+  matchedStory: StoryPreset | null = null,
+  timeWindow?: TimeWindowId
 ): string {
-  if (matchedStory) return matchedStory.headline;
+  if (
+    matchedStory?.factLine &&
+    (!timeWindow || !doesZoomInvalidateHeadline(matchedStory.factLine, matchedStory.timeWindow, timeWindow))
+  ) {
+    return matchedStory.factLine;
+  }
 
   if (activeTrends.length === 0) {
-    return "Select a dataset or story to explore human progress";
+    return "Curated historical data plotted across time.";
   }
 
   if (activeTrends.length === 1) {
     const t = activeTrends[0];
-    const last = t.points[t.points.length - 1];
-    const oom = getOomGain(t);
-    return `${t.name} ${formatOomPlain(oom)} (reaching ${formatValueHuman(last.value, t.shortUnit)} today).`;
+    const pts = getVisibleWindowPoints(t, timeWindow);
+    const first = pts[0];
+    const last = pts[pts.length - 1];
+    const oom = Math.log10(Math.max(1e-12, last.value) / Math.max(1e-12, first.value));
+    return `${t.name} ${formatOomPlain(oom)}, from ${formatValueHuman(first.value, t.shortUnit)} (${first.timeLabel}) to ${formatValueHuman(last.value, t.shortUnit)} (${last.timeLabel}).`;
   }
 
   if (activeTrends.length === 2) {
     const [a, b] = activeTrends;
-    const oomA = getOomGain(a);
-    const oomB = getOomGain(b);
-    const numB =
-      Math.abs(oomB) >= 10
-        ? Math.round(Math.abs(oomB)).toString()
-        : Math.abs(oomB).toFixed(1).replace(/\.0$/, "");
-    return `${a.name} ${formatOomPlain(oomA)}; ${b.name} ${oomB >= 0 ? "grew" : "fell"} ${numB}.`;
+    const ptsA = getVisibleWindowPoints(a, timeWindow);
+    const ptsB = getVisibleWindowPoints(b, timeWindow);
+    const oomA = Math.log10(
+      Math.max(1e-12, ptsA[ptsA.length - 1].value) / Math.max(1e-12, ptsA[0].value)
+    );
+    const oomB = Math.log10(
+      Math.max(1e-12, ptsB[ptsB.length - 1].value) / Math.max(1e-12, ptsB[0].value)
+    );
+    return `${a.name} ${formatOomPlain(oomA)}; ${b.name} ${formatOomPlain(oomB)}.`;
   }
 
   const sorted = [...activeTrends].sort((a, b) => getOomGain(b) - getOomGain(a));
   const top = sorted[0];
   return `Comparing ${activeTrends.length} trends: ${top.name} leads (${formatOomPlain(getOomGain(top))}).`;
+}
+
+/** Backwards-compatible alias kept for legacy imports */
+export function buildPlainHeadline(
+  activeTrends: Trend[],
+  matchedStory: StoryPreset | null = null,
+  timeWindow?: TimeWindowId
+): string {
+  return buildFactLine(activeTrends, matchedStory, timeWindow);
 }
 
 /**
@@ -761,6 +857,12 @@ export function buildActiveStory(params: {
     presetId ??
     hashStoryKey({ trendIds, timeWindow, yMode, p, yOffsets });
 
+  const singleHeadline =
+    customHook?.trim() ||
+    customHeadline?.trim() ||
+    buildPlainHook(activeTrends, matchedStory, timeWindow);
+  const factLine = buildFactLine(activeTrends, matchedStory, timeWindow);
+
   return {
     id,
     presetId,
@@ -779,9 +881,9 @@ export function buildActiveStory(params: {
     p,
     yMode,
     yRatio,
-    hook: customHook?.trim() || buildPlainHook(activeTrends, matchedStory),
-    headline:
-      customHeadline?.trim() || buildPlainHeadline(activeTrends, matchedStory),
+    hook: singleHeadline,
+    headline: singleHeadline,
+    factLine,
     frameLine: matchedStory?.frameLine ?? DEFAULT_FRAME_LINE,
     pinnedCallouts,
     inflection: matchedStory?.inflection,

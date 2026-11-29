@@ -5,18 +5,20 @@ interface SourcesSheetProps {
   open: boolean;
   onClose: () => void;
   activeTrends: Trend[];
+  factLine?: string;
   improvedByNames?: string[];
   hasPendingDataset?: boolean;
 }
 
 /**
- * WP14.4: One-tap Sources sheet opened right after "Data-checked" on phone & desktop.
- * Shows 2–3 clickable sources per active curve, one line of method, and any "Improved by" credits.
+ * WP14.4 + Phase 17 Part B: One-tap Sources sheet opened from "✓ Data-checked · Sources".
+ * Shows the factual summary line, method line, 2–3 clickable sources per curve, and any credits.
  */
 export function SourcesSheet({
   open,
   onClose,
   activeTrends,
+  factLine,
   improvedByNames = [],
   hasPendingDataset = false,
 }: SourcesSheetProps) {
@@ -55,9 +57,16 @@ export function SourcesSheet({
           </div>
         </div>
 
-        <p className="text-xs text-[var(--hc-text-secondary)] leading-relaxed bg-[var(--hc-subtle)] border border-[var(--hc-rule)] rounded-xl p-3">
-          Values from the sources below, plotted on a fair 1:1 log scale; growth = latest ÷ earliest value.
-        </p>
+        <div className="text-xs text-[var(--hc-text-secondary)] leading-relaxed bg-[var(--hc-subtle)] border border-[var(--hc-rule)] rounded-xl p-3 space-y-1.5">
+          {factLine && (
+            <p className="text-[13px] font-medium text-[var(--hc-text)] leading-snug">
+              {factLine}
+            </p>
+          )}
+          <p>
+            Values from the sources below, plotted on a fair 1:1 log scale; growth = latest ÷ earliest value.
+          </p>
+        </div>
 
         <div className="space-y-3">
           {activeTrends.map((trend) => {
