@@ -46,14 +46,14 @@ describe("P0 — Opening Takes, Anti-Gaming, Rich Take Previews & Draw-and-Spike
     expect(weaponsOpening?.text).toBe(
       "For 2 million years our weapons barely changed. One summer changed everything."
     );
-    expect(OPENING_TAKES.length).toBe(8);
+    expect(OPENING_TAKES.length).toBe(STORY_PRESETS.length);
 
     for (const seed of OPENING_TAKES) {
       expect(STORY_PRESETS.some((s) => s.id === seed.cardKey)).toBe(true);
       const screened = screenTakeBeforePublish({
         text: seed.text,
         authorName: seed.authorName,
-        computedRatios: [25, 3000, 8000, 80_000_000, 1e15, 1e22, 8e22],
+        computedRatios: [7, 10, 15, 25, 26, 200, 230, 480, 3000, 4000, 8000, 200_000, 80_000_000, 1e15, 1e22, 8e22],
         hasPendingDataset: false,
       });
       expect(screened.allowed).toBe(true);

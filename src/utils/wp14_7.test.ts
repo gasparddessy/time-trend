@@ -20,14 +20,13 @@ const SIX_NEW_IDS = [
   "plastic",
 ] as const;
 
-describe("WP14.7 — Six New Curated Cards (Hidden Pending Gaspard's Opening Take Approval)", () => {
-  it("defines all 6 curated stories with verified sources, valid accents, key years, <15-word hooks, and hidden status until approved", () => {
+describe("WP14.7 — Six Curated Expansion Cards (Now Published with Opening Takes)", () => {
+  it("defines all 6 curated stories with verified sources, valid accents, key years, <15-word hooks, and live public status", () => {
     for (const id of SIX_NEW_IDS) {
       const preset = ALL_STORY_PRESETS.find((s) => s.id === id);
       expect(preset).toBeDefined();
-      expect(preset!.hidden).toBe(true);
-      expect(STORY_PRESETS.some((s) => s.id === id)).toBe(false);
-      expect(preset!.openingTakePlaceholder).toBeTruthy();
+      expect(preset!.hidden).toBeFalsy();
+      expect(STORY_PRESETS.some((s) => s.id === id)).toBe(true);
       expect(isStoryNew(preset!, Date.parse("2026-12-02T00:00:00Z"))).toBe(true);
       expect(preset!.hook.trim().split(/\s+/).length).toBeLessThanOrEqual(15);
 

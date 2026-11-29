@@ -17,6 +17,10 @@ export type StoryPresetId =
   | "great_acceleration"
   | "information"
   | "child_survival"
+  | "malaria"
+  | "extreme_poverty"
+  | "famine"
+  | "literacy"
   | "wealth_per_person"
   | "carbon_emissions"
   | "solar_power_price"
@@ -235,10 +239,7 @@ export const ALL_STORY_PRESETS: readonly StoryPreset[] = [
     id: "child_survival",
     presetId: "child_survival",
     order: 9,
-    hidden: true, // Pending Gaspard's opening take wording approval (WP14.7)
     addedAt: "2026-11-29",
-    openingTakePlaceholder:
-      "Placeholder awaiting Gaspard's opening take on child survival.",
     label: "Child Survival",
     shortLabel: "Child survival",
     trendIds: ["child_mortality"],
@@ -259,13 +260,82 @@ export const ALL_STORY_PRESETS: readonly StoryPreset[] = [
     source: "human",
   },
   {
+    id: "malaria",
+    presetId: "malaria",
+    order: 10,
+    addedAt: "2026-11-29",
+    label: "Malaria Deaths",
+    shortLabel: "Malaria",
+    trendIds: ["malaria_death_rate"],
+    accentTrendId: "malaria_death_rate",
+    pinnedTrendIds: ["malaria_death_rate"],
+    yOffsets: {},
+    timeWindow: "century",
+    yMode: "multi",
+    yRatio: 1.0,
+    p: 0.55,
+    hook: "Malaria deaths per person fell 26× since 1900.",
+    headline:
+      "Global malaria mortality dropped from ~194 deaths per 100,000 people in 1900 to 7.4 today.",
+    frameLine: DEFAULT_FRAME_LINE,
+    subheading: "Fair 1:1 log scale · 1900 → Present",
+    theme: "light",
+    showCredit: true,
+    source: "human",
+  },
+  {
+    id: "extreme_poverty",
+    presetId: "extreme_poverty",
+    order: 11,
+    addedAt: "2026-11-29",
+    label: "Extreme Poverty",
+    shortLabel: "Poverty",
+    trendIds: ["extreme_poverty_share"],
+    accentTrendId: "extreme_poverty_share",
+    pinnedTrendIds: ["extreme_poverty_share"],
+    yOffsets: {},
+    timeWindow: "modern",
+    yMode: "multi",
+    yRatio: 1.0,
+    p: 0.55,
+    hook: "In 1820, 84% of humanity lived in extreme poverty. Today, 8.5%.",
+    headline:
+      "The share of people living under $2.15/day fell 10× across two centuries.",
+    frameLine: DEFAULT_FRAME_LINE,
+    subheading: "Fair 1:1 log scale · 1800 → Present",
+    theme: "light",
+    showCredit: true,
+    source: "human",
+  },
+  {
+    id: "famine",
+    presetId: "famine",
+    order: 12,
+    addedAt: "2026-11-29",
+    label: "Famine Deaths",
+    shortLabel: "Famine",
+    trendIds: ["famine_death_rate"],
+    accentTrendId: "famine_death_rate",
+    pinnedTrendIds: ["famine_death_rate"],
+    yOffsets: {},
+    timeWindow: "modern",
+    yMode: "multi",
+    yRatio: 1.0,
+    p: 0.55,
+    hook: "Deaths from famine per person fell over 200× since the 1870s.",
+    headline:
+      "Decade-average global famine mortality dropped from ~50 per 100,000/yr in the 1870s to ~0.2 today.",
+    frameLine: DEFAULT_FRAME_LINE,
+    subheading: "Fair 1:1 log scale · 1800 → Present",
+    theme: "light",
+    showCredit: true,
+    source: "human",
+  },
+  {
     id: "wealth_per_person",
     presetId: "wealth_per_person",
-    order: 10,
-    hidden: true, // Pending Gaspard's opening take wording approval (WP14.7)
+    order: 13,
     addedAt: "2026-11-29",
-    openingTakePlaceholder:
-      "Placeholder awaiting Gaspard's opening take on wealth per person.",
     label: "Wealth per Person",
     shortLabel: "Wealth",
     trendIds: ["gdp_per_capita"],
@@ -288,11 +358,8 @@ export const ALL_STORY_PRESETS: readonly StoryPreset[] = [
   {
     id: "carbon_emissions",
     presetId: "carbon_emissions",
-    order: 11,
-    hidden: true, // Pending Gaspard's opening take wording approval (WP14.7)
+    order: 14,
     addedAt: "2026-11-29",
-    openingTakePlaceholder:
-      "Placeholder awaiting Gaspard's opening take on carbon emissions.",
     label: "Carbon Emissions",
     shortLabel: "Carbon",
     trendIds: ["co2_emissions"],
@@ -315,11 +382,8 @@ export const ALL_STORY_PRESETS: readonly StoryPreset[] = [
   {
     id: "solar_power_price",
     presetId: "solar_power_price",
-    order: 12,
-    hidden: true, // Pending Gaspard's opening take wording approval (WP14.7)
+    order: 15,
     addedAt: "2026-11-29",
-    openingTakePlaceholder:
-      "Placeholder awaiting Gaspard's opening take on solar power price.",
     label: "Solar Power Price",
     shortLabel: "Solar",
     trendIds: ["solar_pv_price"],
@@ -342,11 +406,8 @@ export const ALL_STORY_PRESETS: readonly StoryPreset[] = [
   {
     id: "reading_genes",
     presetId: "reading_genes",
-    order: 13,
-    hidden: true, // Pending Gaspard's opening take wording approval (WP14.7)
+    order: 16,
     addedAt: "2026-11-29",
-    openingTakePlaceholder:
-      "Placeholder awaiting Gaspard's opening take on genome sequencing.",
     label: "Reading Your Genes",
     shortLabel: "Genes",
     trendIds: ["genome_sequencing_cost"],
@@ -369,11 +430,8 @@ export const ALL_STORY_PRESETS: readonly StoryPreset[] = [
   {
     id: "plastic",
     presetId: "plastic",
-    order: 14,
-    hidden: true, // Pending Gaspard's opening take wording approval (WP14.7)
+    order: 17,
     addedAt: "2026-11-29",
-    openingTakePlaceholder:
-      "Placeholder awaiting Gaspard's opening take on plastic production.",
     label: "Plastic Production",
     shortLabel: "Plastic",
     trendIds: ["plastic_production"],
@@ -389,6 +447,30 @@ export const ALL_STORY_PRESETS: readonly StoryPreset[] = [
       "Global annual plastic production climbed 230× from 2 Mt in 1950 to 460 Mt today.",
     frameLine: DEFAULT_FRAME_LINE,
     subheading: "Fair 1:1 log scale · 1900 → Present",
+    theme: "light",
+    showCredit: true,
+    source: "human",
+  },
+  {
+    id: "literacy",
+    presetId: "literacy",
+    order: 18,
+    addedAt: "2026-11-29",
+    label: "Global Literacy",
+    shortLabel: "Literacy",
+    trendIds: ["adult_illiteracy_rate"],
+    accentTrendId: "adult_illiteracy_rate",
+    pinnedTrendIds: ["adult_illiteracy_rate"],
+    yOffsets: {},
+    timeWindow: "modern",
+    yMode: "multi",
+    yRatio: 1.0,
+    p: 0.55,
+    hook: "In 1800, 88% of adults couldn't read. Today, 87% can.",
+    headline:
+      "Global adult illiteracy fell nearly 7× from 88% in 1800 to 13% today.",
+    frameLine: DEFAULT_FRAME_LINE,
+    subheading: "Fair 1:1 log scale · 1800 → Present",
     theme: "light",
     showCredit: true,
     source: "human",

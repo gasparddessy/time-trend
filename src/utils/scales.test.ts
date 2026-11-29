@@ -444,8 +444,7 @@ describe("Formatters, sanitization, export & rate limiting", () => {
   });
 
   it("validates first-set story presets, plain-language headlines, and linear-to-log before/after projections", () => {
-    // Phase 10 Part B starting editorial order: Weapons, Information, Reach, Light, Great Acceleration, Farm animals, Speed (Compute hidden pending verification)
-    expect(STORY_PRESETS.map((s) => s.id)).toEqual([
+    expect(STORY_PRESETS.slice(0, 8).map((s) => s.id)).toEqual([
       "weapons",
       "information",
       "reach",

@@ -26,6 +26,16 @@ const DEFAULT_STORY_EDITORIAL: ReadonlyArray<{
   { id: "livestock_people", order: 6 },
   { id: "speed", order: 7 },
   { id: "compute", order: 8 },
+  { id: "child_survival", order: 9 },
+  { id: "malaria", order: 10 },
+  { id: "extreme_poverty", order: 11 },
+  { id: "famine", order: 12 },
+  { id: "wealth_per_person", order: 13 },
+  { id: "carbon_emissions", order: 14 },
+  { id: "solar_power_price", order: 15 },
+  { id: "reading_genes", order: 16 },
+  { id: "plastic", order: 17 },
+  { id: "literacy", order: 18 },
 ];
 
 type ServerlessRequest = IncomingMessage & { body?: unknown };
