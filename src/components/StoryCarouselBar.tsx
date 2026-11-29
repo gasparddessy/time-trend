@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { FEATURES } from "../config/features";
 
 export interface CarouselSlideItem {
   id: string;
@@ -103,6 +104,30 @@ export function StoryCarouselBar({
   if (slides.length <= 1) return null;
 
   const isPausedVisual = !isRunning;
+
+  // Phase 17 Part A: Thin single progress line for card play time (no number, no dots, no buttons)
+  if (!FEATURES.carouselDotsAndCounter) {
+    const pct = prefersReduced
+      ? 100
+      : Math.max(4, Math.min(100, Math.round(progress * 100)));
+    return (
+      <div
+        className="mb-3 w-full"
+        role="progressbar"
+        aria-label="Card play progress"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={pct}
+      >
+        <div className="h-[2.5px] w-full rounded-full bg-[var(--hc-rule)] overflow-hidden">
+          <div
+            className="h-full rounded-full transition-[width] duration-75 bg-[var(--hc-accent)]"
+            style={{ width: `${pct}%`, opacity: isPausedVisual ? 0.5 : 1 }}
+          />
+        </div>
+      </div>
+    );
+  }
 
   const goPrev = () => {
     const prevIdx = (activeIndex - 1 + slides.length) % slides.length;

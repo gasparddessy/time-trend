@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { FEATURES } from "../config/features";
 import { TIME_WINDOWS, yearsSinceYear } from "../data/builtinTrends";
 import { STORY_PRESETS, type StoryPreset } from "../data/stories";
 import type {
@@ -45,7 +46,6 @@ import {
   formatValueHuman,
   formatValueSci,
 } from "../utils/formatters";
-import { buildHookStyleVariants } from "../utils/hookStyles";
 import {
   computeCalmXAxisTicks,
   computeInlineEndpointLabels,
@@ -270,11 +270,6 @@ export function LogChartSVG({
   const [statusToast, setStatusToast] = useState<string | null>(null);
   const [editingHeader, setEditingHeader] = useState(false);
 
-  const inlineHookVariants = useMemo(
-    () => buildHookStyleVariants(currentStory, activeTrends),
-    [currentStory, activeTrends]
-  );
-
   useEffect(() => {
     if (externalShareTrigger === 0 || activeTrends.length === 0) return;
     if (typeof window !== "undefined" && window.innerWidth < 768) {
@@ -380,6 +375,7 @@ export function LogChartSVG({
   }, [curveOfTheWeek, isEmbed, isClassroom]);
 
   const carouselFeaturedSlides = useMemo(() => {
+    if (!FEATURES.communityTakes) return [];
     return featuredTakes
       .map((tk) => {
         const preset = STORY_PRESETS.find((s) => s.id === tk.cardKey);
@@ -396,7 +392,9 @@ export function LogChartSVG({
         id: `featured:${take.id}`,
         label: `${preset.shortLabel} · Take by ${take.authorName}`,
       })),
-      { id: "__create__", label: "Make your own curve", isCreateSlide: true },
+      ...(FEATURES.communityTakes
+        ? [{ id: "__create__", label: "Make your own curve", isCreateSlide: true }]
+        : []),
     ],
     [carouselPresets, carouselFeaturedSlides]
   );
@@ -779,8 +777,11 @@ export function LogChartSVG({
   const [replayYearLabel, setReplayYearLabel] = useState<string | null>(null);
   const replayRafRef = useRef<number | null>(null);
 
-  // Cancel active replay when switching stories
+  const [tapPaused, setTapPaused] = useState(false);
+
+  // Cancel active replay & reset tap-pause when switching stories
   useEffect(() => {
+    setTapPaused(false);
     if (replayRafRef.current !== null) {
       cancelAnimationFrame(replayRafRef.current);
       replayRafRef.current = null;
@@ -973,7 +974,6 @@ export function LogChartSVG({
 
   const xPres = xScaleSmart(1, p, layout, maxYbp, scaleProfile);
   const chartHook = currentStory.hook;
-  const chartHeadline = currentStory.headline;
 
   const openShareStudio = (fmt: ShareFormat = postPreviewFormat) => {
     markFirstInteraction("share_studio");
@@ -1384,16 +1384,16 @@ export function LogChartSVG({
   };
 
   return (
-    <div className="bg-transparent">
-      {/* WP9: Single column on mobile (<1024px), spacious 2-column editorial spread on desktop (>=1024px) */}
+    <div className="bg-transparent" data-testid="card-area">
+      {/* Phase 17 Part A: Single column on mobile (<1024px), 60/40 vertically centred editorial spread on desktop (>=1024px) */}
       <div
         className={
           !isEmbed && !isClassroom
-            ? "flex flex-col lg:grid lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] lg:gap-x-10 lg:items-start"
+            ? "flex flex-col lg:grid lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] lg:gap-x-10 lg:items-center"
             : "flex flex-col"
         }
       >
-        {/* Left column on desktop (~60%): Progress bar + Chart + Intro caption + Legend */}
+        {/* Left column on desktop (~60%): Thin progress line + Chart (>=60vh) + Legend */}
         <div
           className={
             !isEmbed && !isClassroom
@@ -1401,7 +1401,7 @@ export function LogChartSVG({
               : "contents"
           }
         >
-          {/* Calm Segmented Story Progress Bar (Stories / Reels style with Prev/Next & Play/Pause) */}
+          {/* Thin progress line for card play time (no number, no dots, no buttons unless flag enabled) */}
           {!isEmbed && !isClassroom && (
             <div className="order-1">
               <StoryCarouselBar
@@ -1409,6 +1409,7 @@ export function LogChartSVG({
                 activeIndex={carouselIndex}
                 stoppedPermanently={carouselStopped}
                 externalPaused={
+                  tapPaused ||
                   carouselHoverPaused ||
                   shareOpen ||
                   mobileShareOpen ||
@@ -1427,12 +1428,13 @@ export function LogChartSVG({
                   clearCarouselSessionInteracted();
                   setCarouselHoverPaused(false);
                   setCarouselStopped(false);
+                  setTapPaused(false);
                 }}
                 onPauseToggle={(paused) =>
                   trackEvent("carousel_paused", { paused, storyId: currentStory.id })
                 }
               />
-              {continueStory && continueStory.id !== activeStory?.id && (
+              {FEATURES.continueChip && continueStory && continueStory.id !== activeStory?.id && (
                 <div className="mb-2 flex items-center gap-2">
                   <button
                     type="button"
@@ -1510,9 +1512,9 @@ export function LogChartSVG({
       ) : (
       <div
         ref={wrapperRef}
-        className="relative w-full outline-none rounded-xl focus:ring-2 focus:ring-blue-500/30 min-h-[300px] sm:min-h-[460px]"
+        className="relative w-full outline-none rounded-xl focus:ring-2 focus:ring-blue-500/30 min-h-[280px] sm:min-h-[420px] lg:min-h-[60vh] lg:flex lg:flex-col lg:justify-center"
         tabIndex={0}
-        aria-label="Interactive logarithmic dataset chart. Hover or use Left and Right arrow keys to inspect milestones."
+        aria-label="Interactive dataset chart. Tap to pause or hover to inspect milestones."
         onMouseLeave={() => {
           if (!useTouchSheet) setHover(null);
         }}
@@ -1520,7 +1522,8 @@ export function LogChartSVG({
       >
         {activeTrends.length > 0 && (
           <>
-            {/* Smart Auto-Scale Signifier Bar (Log vs Linear + 1-tap Replay, Dark Editorial & Scale toggles) */}
+            {/* Legacy Scale Signifier & Theme/Scale Bar (hidden by default behind FEATURES.scaleToggleAndBadge) */}
+            {FEATURES.scaleToggleAndBadge && (
             <div className="mb-1 flex items-center justify-between gap-2 px-1">
               <div className="inline-flex items-center gap-1.5 text-[11px] font-mono-num text-[var(--hc-text-secondary)] min-w-0">
                 <span
@@ -1547,25 +1550,22 @@ export function LogChartSVG({
                     <span aria-hidden="true">▶</span>
                     <span className="hidden sm:inline">Animate</span>
                   </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onChangeTheme(currentStory.theme === "dark" ? "light" : "dark")
-                    }
-                    className="inline-flex items-center px-2 py-0.5 rounded-full bg-[var(--hc-subtle)] border border-[var(--hc-rule)] text-[10px] font-semibold text-[var(--hc-text-secondary)] hover:text-[var(--hc-text)] hover:border-[var(--hc-text)] cursor-pointer"
-                    title={
-                      currentStory.theme === "dark"
-                        ? "Switch to Light Editorial theme"
-                        : "Switch to Dark Editorial theme"
-                    }
-                    aria-label={
-                      currentStory.theme === "dark"
-                        ? "Switch to Light Editorial theme"
-                        : "Switch to Dark Editorial theme"
-                    }
-                  >
-                    {currentStory.theme === "dark" ? "☀ Light" : "☾ Dark"}
-                  </button>
+                  {FEATURES.darkTheme && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onChangeTheme(currentStory.theme === "dark" ? "light" : "dark")
+                      }
+                      className="inline-flex items-center px-2 py-0.5 rounded-full bg-[var(--hc-subtle)] border border-[var(--hc-rule)] text-[10px] font-semibold text-[var(--hc-text-secondary)] hover:text-[var(--hc-text)] hover:border-[var(--hc-text)] cursor-pointer"
+                      title={
+                        currentStory.theme === "dark"
+                          ? "Switch to Light Editorial theme"
+                          : "Switch to Dark Editorial theme"
+                      }
+                    >
+                      {currentStory.theme === "dark" ? "☀ Light" : "☾ Dark"}
+                    </button>
+                  )}
                   {scaleProfile.canToggleYScale && (
                     <div
                       className="inline-flex items-center p-0.5 rounded-full bg-[var(--hc-subtle)] border border-[var(--hc-rule)] text-[10px] font-semibold shrink-0"
@@ -1601,6 +1601,7 @@ export function LogChartSVG({
                 </div>
               )}
             </div>
+            )}
 
           <svg
             ref={svgRef}
@@ -2321,6 +2322,7 @@ export function LogChartSVG({
                   skipIntro();
                   return;
                 }
+                setTapPaused((prev) => !prev);
                 pickPointAtClientCoords(e.clientX, e.clientY);
               }}
               onDoubleClick={() => {
@@ -2562,8 +2564,8 @@ export function LogChartSVG({
       </div>
       )}
 
-      {/* WP2: Non-overlapping calm intro caption placed BELOW the chart plot area */}
-      {introPhase !== "idle" && activeTrends.length > 0 && (
+      {/* WP2: Non-overlapping calm intro caption placed BELOW the chart plot area (gated behind FEATURES.moreSheet) */}
+      {FEATURES.moreSheet && introPhase !== "idle" && activeTrends.length > 0 && (
         <div className="mt-2 px-3 py-1.5 rounded-xl bg-[var(--hc-subtle)] border border-[var(--hc-rule)] flex items-center justify-between gap-2 text-xs text-[var(--hc-text)]">
           <div className="flex items-center gap-2 min-w-0">
             <span
@@ -2589,15 +2591,16 @@ export function LogChartSVG({
         </div>
       )}
 
-      {/* Clean Editorial Legend (direct × remove & Make main on custom/edited cards only) */}
-      <div className="mt-3 space-y-1.5 text-[13px] text-[var(--hc-text)]">
+      {/* Plain Editorial Legend: one short line per curve (no Make main, MAIN, or × unless flag enabled) */}
+      <div className="mt-2.5 space-y-1 text-[13px] text-[var(--hc-text)]">
         {activeTrends.map((t, idx) => {
           const mult = formatGrowthMultiplier(
             t.points[0].value,
             t.points[t.points.length - 1].value
           );
           const lineColor = getCalmSeriesColor(idx, currentStory.theme);
-          const isCustomCard = !currentStory.presetId && !isEmbed && !isClassroom;
+          const showLegendActions =
+            FEATURES.legendControls && !currentStory.presetId && !isEmbed && !isClassroom;
           return (
             <div key={t.id} className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2.5 min-w-0">
@@ -2610,13 +2613,13 @@ export function LogChartSVG({
                 <span className="font-mono-num text-xs text-[var(--hc-text-secondary)] shrink-0">
                   {mult}
                 </span>
-                {isCustomCard && idx === 0 && activeTrends.length > 1 && (
+                {showLegendActions && idx === 0 && activeTrends.length > 1 && (
                   <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--hc-accent)] shrink-0">
                     Main
                   </span>
                 )}
               </div>
-              {isCustomCard && activeTrends.length > 1 && (
+              {showLegendActions && activeTrends.length > 1 && (
                 <div className="flex items-center gap-1.5 shrink-0">
                   {idx > 0 && onPromoteHero && (
                     <button
@@ -2650,22 +2653,21 @@ export function LogChartSVG({
             </div>
           );
         })}
-
       </div>
           </div>
         </div>
 
-        {/* Right column on desktop (~40%): Category + Hook + Fact + Vote + CTAs + Takes + Play */}
+        {/* Right column on desktop (~40%, vertically centred): Headline, source line, Edit with AI, Share, Next */}
         <div
           className={
             !isEmbed && !isClassroom
-              ? "contents lg:block lg:col-start-2 lg:min-w-0 lg:pt-1"
+              ? "contents lg:flex lg:flex-col lg:justify-center lg:col-start-2 lg:min-w-0 lg:space-y-4"
               : "contents"
           }
         >
-          {/* Calm Story Header: Category Label + Unverified Ribbon + Animated Editorial Serif Hook + Subtitle */}
-          <div className="order-2 mb-2 sm:mb-3 min-w-0">
-            {!isClassroom && (
+          {/* Minimal Editorial Headline (order-2 above chart on mobile; top of right column on desktop) */}
+          <div className="order-2 mb-2 sm:mb-3 lg:mb-0 min-w-0">
+            {FEATURES.curveOfTheWeekBadge && !isClassroom && (
               <div className="mb-1 flex items-center justify-between gap-2 flex-wrap">
                 <div className="flex items-center gap-2">
                   <span className="text-[11px] font-bold uppercase tracking-[0.08em] text-[var(--hc-accent)]">
@@ -2681,25 +2683,12 @@ export function LogChartSVG({
                       New
                     </span>
                   )}
-                  {hasPendingUnverified && (
-                    <span
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 border border-amber-300 text-amber-800"
-                      title="This AI-researched dataset is awaiting verification"
-                    >
-                      Unverified data
-                    </span>
-                  )}
                 </div>
-                {currentStory.remixedFrom && (
-                  <span className="text-[10px] font-mono-num text-[var(--hc-text-secondary)]">
-                    remixed from hucurve.com/s/{currentStory.remixedFrom}
-                  </span>
-                )}
               </div>
             )}
 
-            {/* WP14.3: Signed Opening / Featured Take Hero Quote above Hook (max 2 lines, tap -> scroll to takes) */}
-            {!isClassroom && !isEmbed && heroTake && !editingHeader && (
+            {/* Legacy Hero Take Quote (hidden behind FEATURES.communityTakes) */}
+            {FEATURES.communityTakes && !isClassroom && !isEmbed && heroTake && !editingHeader && (
               <button
                 type="button"
                 data-first-screen-action="hero-take"
@@ -2716,18 +2705,13 @@ export function LogChartSVG({
                   &ldquo;{heroTake.text}&rdquo;
                 </p>
                 <div className="text-[11px] text-[var(--hc-text-secondary)] mt-0.5 truncate">
-                  {heroTake.featuredInCarousel && !heroTake.id.startsWith("opening_") && (
-                    <span className="font-semibold text-[var(--hc-accent)] mr-1.5">
-                      Featured take
-                    </span>
-                  )}
                   — {heroTake.authorName}
                   {heroTake.authorHandle ? ` @${heroTake.authorHandle}` : ""}
                 </div>
               </button>
             )}
 
-            {editingHeader && !isClassroom && !isEmbed ? (
+            {FEATURES.inlineHeaderEdit && editingHeader && !isClassroom && !isEmbed ? (
               <div className="p-3 rounded-xl bg-[var(--hc-subtle)] border border-[var(--hc-rule)] space-y-2">
                 <textarea
                   rows={2}
@@ -2737,75 +2721,23 @@ export function LogChartSVG({
                   className="w-full px-3 py-2 rounded-lg bg-[var(--hc-surface)] border border-[var(--hc-rule)] font-editorial text-lg font-medium text-[var(--hc-text)] focus:outline-none focus:border-[var(--hc-accent)] resize-none"
                   aria-label="Edit chart hook"
                 />
-                <textarea
-                  rows={2}
-                  value={chartHeadline}
-                  onChange={(e) => onChangeHeadline(e.target.value)}
-                  placeholder="Write a concise subtitle..."
-                  className="w-full px-3 py-1.5 rounded-lg bg-[var(--hc-surface)] border border-[var(--hc-rule)] text-xs text-[var(--hc-text-secondary)] focus:outline-none focus:border-[var(--hc-accent)] resize-none"
-                  aria-label="Edit chart subtitle"
-                />
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {(["shocking", "optimistic", "contrarian"] as const).map((style) => (
-                      <button
-                        key={style}
-                        type="button"
-                        onClick={() => onChangeHook(inlineHookVariants[style])}
-                        className="ui-btn px-2.5 py-1 rounded-lg text-[11px] font-medium border border-[var(--hc-rule)] bg-[var(--hc-surface)] text-[var(--hc-text)] hover:border-[var(--hc-text)] capitalize cursor-pointer"
-                      >
-                        {style}
-                      </button>
-                    ))}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onApplyAutoFit("workspace");
-                        onChangeHook(inlineHookVariants.shocking);
-                        onChangeHeadline(null);
-                        showToast("Polished card layout and hook");
-                      }}
-                      className="ui-btn px-2.5 py-1 rounded-lg text-[11px] font-medium border border-[var(--hc-rule)] bg-[var(--hc-surface)] text-[var(--hc-accent)] cursor-pointer"
-                    >
-                      Polish card
-                    </button>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    {onSaveCard && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onSaveCard();
-                          showToast("Saved to My Cards");
-                        }}
-                        className="ui-btn px-2.5 py-1 rounded-lg text-[11px] font-medium border border-[var(--hc-rule)] text-[var(--hc-text)] cursor-pointer"
-                      >
-                        Save card
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => setEditingHeader(false)}
-                      className="ui-btn px-3 py-1 rounded-lg text-[11px] font-semibold bg-[var(--hc-accent)] text-white cursor-pointer"
-                    >
-                      Done
-                    </button>
-                  </div>
+                <div className="flex items-center justify-end gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setEditingHeader(false)}
+                    className="ui-btn px-3 py-1 rounded-lg text-[11px] font-semibold bg-[var(--hc-accent)] text-white cursor-pointer"
+                  >
+                    Done
+                  </button>
                 </div>
               </div>
             ) : (
-              <div
-                className={!isClassroom && !isEmbed ? "cursor-pointer" : undefined}
-                onClick={() => {
-                  if (!isClassroom && !isEmbed) setEditingHeader(true);
-                }}
-                title={!isClassroom && !isEmbed ? "Tap to edit hook and subtitle" : undefined}
-              >
+              <div>
                 <h2
                   className={
                     isClassroom
                       ? "font-editorial text-3xl sm:text-4xl font-medium text-[var(--hc-text)] leading-[1.14] tracking-tight"
-                      : "font-editorial text-[26px] sm:text-[32px] lg:text-[34px] font-medium text-[var(--hc-text)] leading-[1.14] tracking-tight"
+                      : "font-editorial text-[26px] sm:text-[32px] lg:text-[36px] font-medium text-[var(--hc-text)] leading-[1.14] tracking-tight"
                   }
                 >
                   <AnimatedHookText
@@ -2814,44 +2746,40 @@ export function LogChartSVG({
                     accentColor={palette.accent}
                   />
                 </h2>
-                <p className="text-[14px] sm:text-[15px] text-[var(--hc-text-secondary)] mt-1.5 leading-snug">
-                  {!hasPendingUnverified && (
-                    <span className="text-[#1F7A4D] font-semibold mr-1.5">
-                      <span aria-hidden="true">✓</span> Data-checked.
-                    </span>
-                  )}
-                  <span>{chartHeadline}</span>
-                  {!isEmbed && !isClassroom && (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        markFirstInteraction("sources_sheet");
-                        setSourcesOpen(true);
-                      }}
-                      className="ml-1.5 text-[12px] font-medium text-[var(--hc-text-secondary)] underline underline-offset-2 hover:text-[var(--hc-text)] cursor-pointer"
-                    >
-                      Sources
-                    </button>
-                  )}
-                </p>
-                {improvedBy.length > 0 && !isEmbed && (
-                  <p className="text-[12px] text-[var(--hc-text-secondary)] mt-1">
-                    Improved by{" "}
-                    <span className="font-medium text-[var(--hc-text)]">
-                      {improvedBy.join(", ")}
-                    </span>
-                  </p>
-                )}
               </div>
             )}
           </div>
 
-      {/* Light 1-Tap AI Suggestions + Unified "Edit with AI" & "Share" Action Bar */}
+      {/* Phase 17 Part A: Source line + Two primary buttons ("✦ Edit with AI" · "Share") + "Next →" */}
       {!isEmbed && !isClassroom && activeTrends.length > 0 && (
-        <div className="order-4 mt-2 sm:mt-3 pt-2.5 border-t border-[var(--hc-rule)] space-y-2.5">
-          {/* Contextual 1-Tap AI Suggestions (replaces Hope/Worry for lighter, instant card refinement) */}
-          {oneTapSuggestions.length > 0 && onApplyCardPatch && (
+        <div className="order-4 mt-3 lg:mt-0 space-y-3">
+          {/* Small source line: "✓ Data-checked · Sources" or "Unverified data · Sources" */}
+          <div className="flex items-center gap-1.5 text-[13px] text-[var(--hc-text-secondary)]">
+            {hasPendingUnverified ? (
+              <span className="font-medium text-[var(--hc-accent)]">
+                Unverified data
+              </span>
+            ) : (
+              <span className="font-medium text-[#1F7A4D]">
+                <span aria-hidden="true">✓</span> Data-checked
+              </span>
+            )}
+            <span aria-hidden="true">·</span>
+            <button
+              type="button"
+              data-first-screen-action="sources"
+              onClick={() => {
+                markFirstInteraction("sources_sheet");
+                setSourcesOpen(true);
+              }}
+              className="underline underline-offset-2 hover:text-[var(--hc-text)] cursor-pointer"
+            >
+              Sources
+            </button>
+          </div>
+
+          {/* Legacy 1-Tap AI Suggestions (hidden behind FEATURES.oneTapAiChips) */}
+          {FEATURES.oneTapAiChips && oneTapSuggestions.length > 0 && onApplyCardPatch && (
             <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[11px] font-medium text-[var(--hc-text-secondary)]">
@@ -2893,11 +2821,11 @@ export function LogChartSVG({
             </div>
           )}
 
-          {/* Single Unified Primary CTA Row: "Edit with AI" + "Share" */}
-          <div className="grid grid-cols-[1.55fr_1fr] gap-2.5">
+          {/* Two Primary Buttons: "✦ Edit with AI" (primary) · "Share" */}
+          <div className="grid grid-cols-[1.5fr_1fr] gap-2.5">
             <button
               type="button"
-              data-first-screen-action="take"
+              data-first-screen-action="edit-ai"
               onClick={() => {
                 markFirstInteraction("edit_with_ai");
                 if (onOpenExplorer) onOpenExplorer("edit_card");
@@ -2921,26 +2849,11 @@ export function LogChartSVG({
               }}
               className="ui-btn min-h-[46px] px-4 py-2.5 rounded-xl border border-[var(--hc-text)] bg-[var(--hc-surface)] text-[var(--hc-text)] hover:bg-[var(--hc-subtle)] text-[15px] font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
             >
-              <svg
-                width="16"
-                height="16"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.1"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8" />
-                <polyline points="16 6 12 2 8 6" />
-                <line x1="12" y1="2" x2="12" y2="15" />
-              </svg>
               <span>Share</span>
             </button>
           </div>
 
-          {/* WP14.3: Calm secondary row — "Next story →" + single "More" menu (<= 7 actions on first screen) */}
+          {/* Single "Next →" link (More button hidden behind FEATURES.moreSheet) */}
           <div className="flex items-center justify-between gap-2 pt-0.5">
             <button
               type="button"
@@ -2949,28 +2862,30 @@ export function LogChartSVG({
                 const nextIdx = (carouselIndex + 1) % Math.max(1, carouselPresets.length);
                 handleSelectCarouselIndex(nextIdx, "manual");
               }}
-              className="ui-btn min-h-[40px] px-3 py-1.5 rounded-xl text-[13px] font-semibold text-[var(--hc-text)] hover:bg-[var(--hc-subtle)] inline-flex items-center gap-1 cursor-pointer"
+              className="ui-btn min-h-[40px] px-1 py-1.5 rounded-xl text-[14px] font-medium text-[var(--hc-text-secondary)] hover:text-[var(--hc-text)] inline-flex items-center gap-1 cursor-pointer"
             >
-              <span>Next story</span>
+              <span>Next</span>
               <span aria-hidden="true">→</span>
             </button>
-            <button
-              type="button"
-              data-first-screen-action="more"
-              onClick={() => {
-                markFirstInteraction("more_menu");
-                setMoreMenuOpen(true);
-              }}
-              className="ui-btn min-h-[40px] px-3 py-1.5 rounded-xl text-[13px] font-medium text-[var(--hc-text-secondary)] hover:text-[var(--hc-text)] hover:bg-[var(--hc-subtle)] inline-flex items-center gap-1 cursor-pointer"
-              aria-haspopup="dialog"
-            >
-              <span>More</span>
-              <span aria-hidden="true">···</span>
-            </button>
+            {FEATURES.moreSheet && (
+              <button
+                type="button"
+                data-first-screen-action="more"
+                onClick={() => {
+                  markFirstInteraction("more_menu");
+                  setMoreMenuOpen(true);
+                }}
+                className="ui-btn min-h-[40px] px-3 py-1.5 rounded-xl text-[13px] font-medium text-[var(--hc-text-secondary)] hover:text-[var(--hc-text)] hover:bg-[var(--hc-subtle)] inline-flex items-center gap-1 cursor-pointer"
+                aria-haspopup="dialog"
+              >
+                <span>More</span>
+                <span aria-hidden="true">···</span>
+              </button>
+            )}
           </div>
 
-          {/* Community Takes List + 1-Tap Share-a-Take */}
-          {visibleCardTakes.length > 0 && (
+          {/* Legacy Community Takes List (hidden behind FEATURES.communityTakes) */}
+          {FEATURES.communityTakes && visibleCardTakes.length > 0 && (
             <div id="takes-section" className="pt-2 space-y-2">
               <div className="flex items-center justify-between gap-2 text-xs flex-wrap">
                 <span className="font-semibold text-[var(--hc-text)]">
@@ -3068,8 +2983,8 @@ export function LogChartSVG({
             </div>
           )}
 
-          {/* WP16.2: Curve of the Week — shown when there is a published community take this week */}
-          {curveOfTheWeek && weekTopCommunityTake && (
+          {/* WP16.2: Curve of the Week takes (hidden behind FEATURES.communityTakes) */}
+          {FEATURES.communityTakes && curveOfTheWeek && weekTopCommunityTake && (
             <section
               aria-label="Curve of the Week"
               className="mt-3 pt-3 border-t border-[var(--hc-rule)] space-y-2"
