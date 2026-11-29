@@ -14,15 +14,17 @@ import { computeHookMotionFrame } from "./hookMotion";
 import { formatCanonicalMultiplier } from "./multiplierMath";
 import { formatValueHuman } from "./formatters";
 import {
+  computeCalmXAxisTicks,
   computeInlineEndpointLabels,
   computeXAxisTicks,
   computeYScales,
   getStoryKeyYear,
   lerp,
   placeKeyAnnotation,
+  resolveSmartScaleProfile,
   selectCanonicalKeyPoint,
-  xScale,
   xScaleLinear,
+  xScaleSmart,
   yScaleLinear,
 } from "./scales";
 
@@ -811,6 +813,11 @@ export function drawStoryCardOnCanvas(
   const linearAlpha = Math.max(0, Math.min(1, (0.45 - morphT) / 0.45));
 
   if (activeTrends.length > 0) {
+    const scaleProfile = resolveSmartScaleProfile({
+      activeTrends,
+      maxYbp,
+      yMode: story.yMode,
+    });
     const scales = computeYScales({
       activeTrends,
       yMode: story.yMode,
@@ -819,16 +826,62 @@ export function drawStoryCardOnCanvas(
       layout,
       yOffsets: story.yOffsets,
       theme: story.theme,
+      yAxisKind: scaleProfile.yAxisKind,
     });
 
     const keyMoment = findKeyMomentTick(activeTrends, maxYbp);
-    const xTicks = computeXAxisTicks(
-      story.p,
-      layout,
-      false,
-      maxYbp,
-      keyMoment?.label ?? null
-    );
+    const xTicks =
+      scaleProfile.xAxisKind === "linear"
+        ? computeCalmXAxisTicks({
+            maxYbp,
+            p: story.p,
+            layout,
+            keyMomentTick: keyMoment,
+            isMobile: false,
+            scaleProfile,
+          }).map((ct) => ({
+            label: ct.label,
+            ybp: 1,
+            tx: ct.x,
+            lx: ct.x,
+            ly: layout.height - layout.padBottom + 18,
+            isHighlight: Boolean(ct.accent),
+            staggered: false,
+          }))
+        : computeXAxisTicks(
+            story.p,
+            layout,
+            false,
+            maxYbp,
+            keyMoment?.label ?? null
+          );
+
+    // Subtle Scale Signifier above top-left of exported plot (Log vs Linear + X-axis)
+    if (logAlpha > 0.01) {
+      ctx.save();
+      ctx.globalAlpha = logAlpha * 0.85;
+      ctx.font = `500 ${isWide ? 14 : 17}px ${MONO}`;
+      ctx.fillStyle = palette.textSecondary;
+      ctx.textAlign = "left";
+      ctx.fillText(scaleProfile.badgeText, plotLeft, plotTop - (isWide ? 10 : 12));
+      ctx.restore();
+    }
+
+    // Subtle logarithmic minor gridlines when Y-axis is logarithmic
+    if (scales.yAxisKind === "log" && scales.minorGridYs.length > 0) {
+      ctx.save();
+      ctx.strokeStyle = palette.gridRule;
+      ctx.globalAlpha = 0.35;
+      ctx.lineWidth = 1;
+      ctx.setLineDash([4, 5]);
+      for (const my of scales.minorGridYs) {
+        ctx.beginPath();
+        ctx.moveTo(plotLeft, oy + my);
+        ctx.lineTo(plotRight, oy + my);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
 
     // Calm Horizontal Hairline Grid (era bands & red Last 100 Years band removed per Part D)
     for (const tk of scales.gridLines) {
@@ -854,9 +907,12 @@ export function drawStoryCardOnCanvas(
     if (logAlpha > 0.01 && lifetimeBirthYear && lifetimeBirthYear >= 1900) {
       ctx.save();
       ctx.globalAlpha = logAlpha;
-      const xPres = xScale(1, story.p, layout, maxYbp);
+      const xPres = xScaleSmart(1, story.p, layout, maxYbp, scaleProfile);
       const lifeYbp = yearsSinceYear(lifetimeBirthYear);
-      const lifeX = Math.max(layout.padLeft, xScale(lifeYbp, story.p, layout, maxYbp));
+      const lifeX = Math.max(
+        layout.padLeft,
+        xScaleSmart(lifeYbp, story.p, layout, maxYbp, scaleProfile)
+      );
       const lifeW = Math.max(12, xPres - lifeX);
 
       ctx.fillStyle = palette.accent;
@@ -935,8 +991,8 @@ export function drawStoryCardOnCanvas(
       ctx.globalAlpha = logAlpha;
 
       const cardTicks = [...xTicks];
-      if (keyMoment) {
-        const keyTx = xScale(keyMoment.ybp, story.p, layout, maxYbp);
+      if (keyMoment && scaleProfile.xAxisKind !== "linear") {
+        const keyTx = xScaleSmart(keyMoment.ybp, story.p, layout, maxYbp, scaleProfile);
         const alreadyHas = cardTicks.some(
           (t) => t.label === keyMoment.label || Math.abs(t.tx - keyTx) < 28
         );
@@ -1042,20 +1098,36 @@ export function drawStoryCardOnCanvas(
       ctx.restore();
     }
 
-    // Project curves & points (interpolating Linear -> Log via morphT)
+    // Project curves & points (interpolating Linear -> Smart Scale via morphT)
     const seriesPaths = activeTrends.map((trend) => {
       const yFn = scales.yMapByTrend.get(trend.id);
       const pts: RenderedPoint[] = trend.points.map((pt, pointIndex) => {
-        const logX = xScale(pt.yearsBeforePresent, story.p, layout, maxYbp);
-        const logY = yFn ? yFn(pt.value) : layout.height - layout.padBottom;
+        const smartX = xScaleSmart(
+          pt.yearsBeforePresent,
+          story.p,
+          layout,
+          maxYbp,
+          scaleProfile
+        );
+        const smartY = yFn ? yFn(pt.value) : layout.height - layout.padBottom;
         const x =
           morphT >= 0.999
-            ? logX
-            : lerp(xScaleLinear(pt.yearsBeforePresent, layout, maxYbp), logX, morphT);
+            ? smartX
+            : lerp(
+                xScaleLinear(
+                  pt.yearsBeforePresent,
+                  layout,
+                  scaleProfile.xAxisKind === "linear"
+                    ? scaleProfile.linearStartYbp
+                    : maxYbp
+                ),
+                smartX,
+                morphT
+              );
         const y =
           morphT >= 0.999
-            ? logY
-            : lerp(yScaleLinear(pt.value, trend, layout), logY, morphT);
+            ? smartY
+            : lerp(yScaleLinear(pt.value, trend, layout), smartY, morphT);
         return {
           x,
           y,
@@ -1137,7 +1209,7 @@ export function drawStoryCardOnCanvas(
         let lastGx = 0;
         let lastGy = 0;
         guessOverlay.guessPoints.forEach((gpt, idx) => {
-          const gx = ox + xScale(gpt.yearsBeforePresent, story.p, layout, maxYbp);
+          const gx = ox + xScaleSmart(gpt.yearsBeforePresent, story.p, layout, maxYbp, scaleProfile);
           const rawGy = oy + yFn(gpt.value);
           const trueVal = mT > 0 ? sampleTrueVal(gpt.yearsBeforePresent) : null;
           const trueGy = trueVal !== null ? oy + yFn(trueVal) : rawGy;
@@ -1169,7 +1241,7 @@ export function drawStoryCardOnCanvas(
 
     // WP16.1 Crossover template: vermilion pulse ring & badge at overtake/highlight year
     if (crossoverPulse && crossoverPulse.pulseT > 0.01 && seriesPaths[0]) {
-      const cx = ox + xScale(crossoverPulse.ybp, story.p, layout, maxYbp);
+      const cx = ox + xScaleSmart(crossoverPulse.ybp, story.p, layout, maxYbp, scaleProfile);
       const primaryPts = seriesPaths[0].pts;
       let cy = plotTop + plotH * 0.5;
       for (let i = 1; i < primaryPts.length; i++) {
