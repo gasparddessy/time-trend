@@ -19,6 +19,17 @@ export interface StoryInflection {
   shiftRegimeColor?: boolean;
 }
 
+/**
+ * Phase 17 Part E: One canonical key moment per story used everywhere —
+ * X-axis highlight, dot, annotation label, timeline, and share image/video.
+ */
+export interface StoryKeyMoment {
+  year: number;
+  label: string;
+  ybp: number;
+  milestone: string;
+}
+
 export interface Story {
   id: string;
   presetId?: string;
@@ -43,6 +54,8 @@ export interface Story {
   pinnedCallouts?: string[];
   /** Optional vertical "Before / After" dashed inflection divider & regime color shift */
   inflection?: StoryInflection;
+  /** Phase 17 Part E: Canonical key moment (axis highlight + dot + label + share) */
+  keyMoment?: StoryKeyMoment;
   /** Show multi-milestone vertical leader stems directly on the primary curve */
   showMilestoneStems?: boolean;
   /** Subtle translucent area gradient beneath the primary curve */

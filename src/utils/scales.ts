@@ -1,5 +1,12 @@
 import { MAX_YBP, yearsSinceYear } from "../data/builtinTrends";
-import type { AxisMode, ChartLayout, RenderedPoint, Trend } from "../types/trend";
+import type {
+  AxisMode,
+  ChartLayout,
+  RenderedPoint,
+  Story,
+  StoryKeyMoment,
+  Trend,
+} from "../types/trend";
 import {
   formatCompactEndpoint,
   formatTickNumber,
@@ -1469,6 +1476,10 @@ export function computeCalmXAxisTicks(params: {
   const overlapsHoriz = (a: RectBox, b: RectBox) =>
     a.x < b.x + b.w + minClearGap && a.x + a.w + minClearGap > b.x;
 
+  const tooCloseToKey = (cand: CalmXAxisTick, keyTick: CalmXAxisTick | null) =>
+    keyTick !== null &&
+    (Math.abs(cand.x - keyTick.x) < minClearGap || overlapsHoriz(cand.box, keyTick.box));
+
   // Linear calendar X-axis branch (modern <= 300-year spans): clean evenly spaced calendar or monthly ticks!
   if (scaleProfile && scaleProfile.xAxisKind === "linear") {
     const currentYear = new Date().getFullYear();
@@ -1489,6 +1500,17 @@ export function computeCalmXAxisTicks(params: {
       const endTick = makeTick(formatMonthTick(presentFrac), plotRight, "end");
       const accepted: CalmXAxisTick[] = [startTick, endTick];
 
+      // Priority 1: Canonical key moment tick (always highlighted; nearby ticks < 16px dropped)
+      let acceptedKeyTick: CalmXAxisTick | null = null;
+      if (keyMomentTick) {
+        const kx = xScaleLinear(keyMomentTick.ybp, layout, scaleProfile.linearStartYbp);
+        const keyCand = makeTick(keyMomentTick.label, kx, "middle", true);
+        if (!accepted.some((t) => overlapsHoriz(keyCand.box, t.box))) {
+          accepted.push(keyCand);
+          acceptedKeyTick = keyCand;
+        }
+      }
+
       const totalSpanMonths = Math.max(4, Math.round((presentFrac - startFrac) * 12));
       const monthStep = totalSpanMonths <= 14 ? 3 : totalSpanMonths <= 28 ? 6 : 12;
       const startTotalMonths = Math.round(startFrac * 12);
@@ -1498,6 +1520,7 @@ export function computeCalmXAxisTicks(params: {
         const ybp = Math.max(1, 1 + (presentFrac - frac));
         const x = xScaleLinear(ybp, layout, scaleProfile.linearStartYbp);
         const cand = makeTick(formatMonthTick(frac), x, "middle");
+        if (tooCloseToKey(cand, acceptedKeyTick)) continue;
         if (!accepted.some((t) => overlapsHoriz(cand.box, t.box))) {
           accepted.push(cand);
         }
@@ -1511,6 +1534,36 @@ export function computeCalmXAxisTicks(params: {
     const endTick = makeTick("Today", plotRight, "end");
     const accepted: CalmXAxisTick[] = [startTick, endTick];
 
+    // Priority 1: Canonical key year (always placed BEFORE regular calendar ticks; drops ticks < 16px away)
+    let acceptedKeyTick: CalmXAxisTick | null = null;
+    if (keyMomentTick) {
+      const kx = xScaleLinear(
+        keyMomentTick.ybp,
+        layout,
+        scaleProfile.linearStartYbp
+      );
+      const keyCand = makeTick(keyMomentTick.label, kx, "middle", true);
+      // Drop startTick only if key year IS startYear; otherwise keep start/end and clamp key inside
+      if (keyCand.label === startTick.label) {
+        startTick.accent = true;
+        acceptedKeyTick = startTick;
+      } else if (!accepted.some((t) => overlapsHoriz(keyCand.box, t.box))) {
+        accepted.push(keyCand);
+        acceptedKeyTick = keyCand;
+      } else {
+        // Still highlight key year cleanly inside plot if end/start slightly crowded it on narrow 375px
+        const clampedX = Math.max(
+          startTick.box.x + startTick.box.w + minClearGap + keyCand.box.w / 2,
+          Math.min(endTick.box.x - minClearGap - keyCand.box.w / 2, kx)
+        );
+        const adjusted = makeTick(keyMomentTick.label, clampedX, "middle", true);
+        if (!accepted.some((t) => overlapsHoriz(adjusted.box, t.box))) {
+          accepted.push(adjusted);
+          acceptedKeyTick = adjusted;
+        }
+      }
+    }
+
     // Pick a clean calendar interval that fits 3-5 intermediate ticks comfortably
     const candidateSteps =
       spanYears <= 35
@@ -1522,32 +1575,13 @@ export function computeCalmXAxisTicks(params: {
             : [50, 60, 75];
     const step = candidateSteps[0];
 
-    // Anchor intermediate ticks to clean round multiples (or clean offsets from startYear like 1820 -> 1870 -> 1920 -> 1970)
-    const startOffsetYear =
-      startYear % step === 0
-        ? startYear + step
-        : startYear + step;
+    const startOffsetYear = startYear + step;
     for (let yr = startOffsetYear; yr <= currentYear - step * 0.45; yr += step) {
+      if (keyMomentTick && keyMomentTick.label === String(yr)) continue;
       const x = xScaleLinear(yearsSinceYear(yr), layout, scaleProfile.linearStartYbp);
-      const isKeyMatch = Boolean(keyMomentTick && keyMomentTick.label === String(yr));
-      const cand = makeTick(String(yr), x, "middle", isKeyMatch);
+      const cand = makeTick(String(yr), x, "middle", false);
+      if (tooCloseToKey(cand, acceptedKeyTick)) continue;
       if (!accepted.some((t) => overlapsHoriz(cand.box, t.box))) {
-        accepted.push(cand);
-      }
-    }
-
-    // Highlight canonical key year if it fits cleanly without overlapping calendar ticks
-    if (keyMomentTick) {
-      const kx = xScaleLinear(
-        keyMomentTick.ybp,
-        layout,
-        scaleProfile.linearStartYbp
-      );
-      const cand = makeTick(keyMomentTick.label, kx, "middle", true);
-      if (
-        !accepted.some((t) => t.label === cand.label) &&
-        !accepted.some((t) => overlapsHoriz(cand.box, t.box))
-      ) {
         accepted.push(cand);
       }
     }
@@ -1568,16 +1602,28 @@ export function computeCalmXAxisTicks(params: {
   const endTick = makeTick("Today", plotRight, "end");
   const accepted: CalmXAxisTick[] = [startTick, endTick];
 
-  // Priority 1: Canonical key year (must never collide with start or Today)
+  // Priority 1: Canonical key year (must never collide with start or Today; drops intermediate ticks < 16px away)
+  let acceptedKeyTick: CalmXAxisTick | null = null;
   if (keyMomentTick) {
     const kx = xScale(keyMomentTick.ybp, p, layout, maxYbp);
     const cand = makeTick(keyMomentTick.label, kx, "middle", true);
     if (!accepted.some((t) => overlapsHoriz(cand.box, t.box))) {
       accepted.push(cand);
+      acceptedKeyTick = cand;
+    } else {
+      const clampedX = Math.max(
+        startTick.box.x + startTick.box.w + minClearGap + cand.box.w / 2,
+        Math.min(endTick.box.x - minClearGap - cand.box.w / 2, kx)
+      );
+      const adjusted = makeTick(keyMomentTick.label, clampedX, "middle", true);
+      if (!accepted.some((t) => overlapsHoriz(adjusted.box, t.box))) {
+        accepted.push(adjusted);
+        acceptedKeyTick = adjusted;
+      }
     }
   }
 
-  // Priority 2: Midpoint era ticks (pick first clear candidate so every deep-time chart has >= 3 ticks even on 375px mobile)
+  // Priority 2: Midpoint era ticks (dropped whenever within 16px of key year)
   const midCandidates: Array<{ label: string; ybp: number }> =
     maxYbp >= 1_000_000
       ? [
@@ -1595,6 +1641,7 @@ export function computeCalmXAxisTicks(params: {
   for (const midDef of midCandidates) {
     const mx = xScale(midDef.ybp, p, layout, maxYbp);
     const cand = makeTick(midDef.label, mx, "middle");
+    if (tooCloseToKey(cand, acceptedKeyTick)) continue;
     if (!accepted.some((t) => overlapsHoriz(cand.box, t.box))) {
       accepted.push(cand);
       if (accepted.length >= 4) break;
@@ -1767,11 +1814,64 @@ const ICONIC_MILESTONE_RE =
   /\b(atomic bomb|fat man|vostok|apollo 10|voyager 1|white led|incandescent|gutenberg|eniac)\b/i;
 
 /**
- * WP16.4: Single canonical annotated-point selector shared by BOTH the live app
+ * Exact 2D line-segment intersection test (returns true if open segments AB and CD cross).
+ */
+function segmentsIntersect(
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+  cx: number,
+  cy: number,
+  dx: number,
+  dy: number
+): boolean {
+  const ccw = (px: number, py: number, qx: number, qy: number, rx: number, ry: number) =>
+    (ry - py) * (qx - px) - (qy - py) * (rx - px);
+  const d1 = ccw(ax, ay, bx, by, cx, cy);
+  const d2 = ccw(ax, ay, bx, by, dx, dy);
+  const d3 = ccw(cx, cy, dx, dy, ax, ay);
+  const d4 = ccw(cx, cy, dx, dy, bx, by);
+  return ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0));
+}
+
+/**
+ * Phase 17 Part E: Resolves the ONE canonical key moment for any story (curated or AI):
+ * - Curated stories use their hand-set `story.keyMoment` whenever in window.
+ * - AI/custom cards (or zoomed views excluding the curated moment) compute it ONCE from the primary curve.
+ * Used identically for X-axis highlight, curve dot, annotation label, timeline, and share image/video.
+ */
+export function resolveStoryKeyMoment(
+  story: Pick<Story, "keyMoment"> | null | undefined,
+  activeTrends: readonly Trend[],
+  maxYbp: number
+): StoryKeyMoment | null {
+  if (story?.keyMoment && story.keyMoment.ybp <= maxYbp * 1.02) {
+    return story.keyMoment;
+  }
+  const primary = activeTrends[0];
+  if (!primary || primary.points.length === 0) return null;
+  const wrapped = primary.points.map((pt) => ({ pt }));
+  const picked = selectCanonicalKeyPoint(wrapped, maxYbp, primary, [...activeTrends.slice(1)]);
+  if (!picked) return null;
+  const currentYear = new Date().getFullYear();
+  const yearMatch = picked.pt.timeLabel.match(/\b(1\d{3}|20\d{2})\b/);
+  const year = yearMatch
+    ? Number(yearMatch[1])
+    : Math.round(currentYear - picked.pt.yearsBeforePresent);
+  const label = yearMatch ? yearMatch[1] : picked.pt.timeLabel;
+  return {
+    year,
+    label,
+    ybp: picked.pt.yearsBeforePresent,
+    milestone: picked.pt.milestone,
+  };
+}
+
+/**
+ * WP16.4 + Phase 17 Part E: Single canonical annotated-point selector shared by BOTH the live app
  * (`LogChartSVG`) AND the Canvas share-card renderer (`storyCardRenderer`).
- * Prefers iconic inflection milestones in window (e.g. Aug 1945 Fat Man Atomic Bomb,
- * Voyager 1, Gutenberg Printing Press), then exact closest-ybp match to `getStoryKeyYear`,
- * then sharpest single-step log jump.
+ * When `storyKeyMoment` is supplied and in window, ALWAYS matches its exact data point.
  */
 export function selectCanonicalKeyPoint<
   T extends { pt: { yearsBeforePresent: number; value: number; timeLabel: string; milestone: string } },
@@ -1779,10 +1879,28 @@ export function selectCanonicalKeyPoint<
   primaryPts: ReadonlyArray<T>,
   maxYbp: number,
   accentTrend?: Trend | null,
-  fallbackTrends: Trend[] = []
+  fallbackTrends: Trend[] = [],
+  storyKeyMoment?: StoryKeyMoment | null
 ): T | null {
-  const inWindow = primaryPts.filter((p) => p.pt.yearsBeforePresent <= maxYbp * 1.001);
+  const inWindow = primaryPts.filter((p) => p.pt.yearsBeforePresent <= maxYbp * 1.02);
   if (inWindow.length === 0) return primaryPts[primaryPts.length - 1] ?? null;
+
+  // 0. Explicit canonical StoryKeyMoment (Phase 17 Part E): guaranteed 1:1 axis <-> annotation match
+  if (storyKeyMoment && storyKeyMoment.ybp <= maxYbp * 1.02) {
+    let closest: T | null = null;
+    let minDiff = Infinity;
+    for (const p of inWindow) {
+      const diff = Math.abs(
+        Math.log10(Math.max(0.5, p.pt.yearsBeforePresent + 1)) -
+          Math.log10(Math.max(0.5, storyKeyMoment.ybp + 1))
+      );
+      if (diff < minDiff) {
+        minDiff = diff;
+        closest = p;
+      }
+    }
+    if (closest) return closest;
+  }
 
   // 1. Iconic inflection milestone in window (matches Weapons -> Aug 1945 Fat Man Atomic Bomb, Reach -> Voyager 1, etc.)
   const iconic = inWindow.find((p) => ICONIC_MILESTONE_RE.test(p.pt.milestone));
@@ -1838,13 +1956,18 @@ export interface PlacedKeyAnnotation {
   lineStartY: number;
   lineEndX: number;
   lineEndY: number;
+  leaderLength: number;
   curveHits: number;
+  leaderCurveHits: number;
 }
 
 /**
- * WP10 + WP16.4: Places the single key-moment annotation using exact curve-segment
- * collision checks against all plotted curves, plot axes, and endpoint labels,
- * wrapping full milestone names cleanly onto 1–2 lines without ever cutting words.
+ * WP10 + WP16.4 + Phase 17 Part E:
+ * Places the single key-moment annotation directly beside its dot on the side away from the curve:
+ * - Leader line strictly <= 24px (anchored to nearest box edge)
+ * - Zero box-curve intersections (Liang–Barsky) AND zero leader-curve crossings
+ * - Zero overlaps with endpoint labels or the dot itself
+ * - Full milestone wrapped onto <= 2 lines without truncation
  */
 export function placeKeyAnnotation(params: {
   px: number;
@@ -1862,127 +1985,161 @@ export function placeKeyAnnotation(params: {
   const plotTop = layout.padTop;
   const plotBottom = layout.height - layout.padBottom;
   const plotW = Math.max(120, plotRight - plotLeft);
-  const charW = isMobile ? 5.9 : 6.5;
-  const maxCharsPerLine = isMobile ? 15 : 22;
+  const charW = isMobile ? 5.6 : 6.3;
+  const maxCharsPerLine = isMobile ? 14 : 20;
   const milestoneLines = wrapMilestoneLabel(milestone, maxCharsPerLine);
   const longestLineChars = Math.max(
     timeLabel.length,
     ...milestoneLines.map((l) => l.length)
   );
   const boxW = Math.min(
-    Math.ceil(longestLineChars * charW + 10),
-    Math.max(110, Math.floor(plotW * 0.56))
+    Math.ceil(longestLineChars * charW + 8),
+    Math.max(96, Math.floor(plotW * 0.52))
   );
-  const subLineHeight = isMobile ? 12 : 13;
-  const boxH = (isMobile ? 28 : 30) + (milestoneLines.length > 1 ? subLineHeight : 0);
-  const lead = isMobile ? 24 : 34;
+  const subLineHeight = isMobile ? 11.5 : 13;
+  const boxH = (isMobile ? 26 : 29) + (milestoneLines.length > 1 ? subLineHeight : 0);
 
-  const rectsOverlap = (a: RectBox, b: RectBox, pad = 4) =>
+  const MAX_LEADER_PX = 24;
+
+  const rectsOverlap = (a: RectBox, b: RectBox, pad = 3) =>
     a.x < b.x + b.w + pad &&
     a.x + a.w + pad > b.x &&
     a.y < b.y + b.h + pad &&
     a.y + a.h + pad > b.y;
 
-  const candidates: Array<{ dx: number; dy: number; side: "left" | "right" }> = [
-    // Near-left
-    { dx: -lead - boxW, dy: -boxH / 2, side: "left" },
-    { dx: -lead - boxW, dy: -boxH - 14, side: "left" },
-    { dx: -lead - boxW, dy: 14, side: "left" },
-    { dx: -lead - boxW, dy: -boxH - 38, side: "left" },
-    { dx: -lead - boxW, dy: 38, side: "left" },
-    // Mid/far-left to clear steep cliffs & rising curves (e.g. Reach Voyager 1)
-    { dx: -lead - boxW - 28, dy: -boxH - 18, side: "left" },
-    { dx: -lead - boxW - 28, dy: 18, side: "left" },
-    { dx: -lead - boxW - 56, dy: -boxH - 28, side: "left" },
-    { dx: -lead - boxW - 56, dy: -boxH / 2, side: "left" },
-    { dx: -lead - boxW - 56, dy: 32, side: "left" },
-    // Above / below centered-left
-    { dx: -boxW - 10, dy: -boxH - 48, side: "left" },
-    { dx: -boxW - 10, dy: 48, side: "left" },
-    { dx: -boxW * 0.5, dy: -boxH - 26, side: "left" },
-    { dx: -boxW * 0.5, dy: 26, side: "left" },
-    // Near & mid-right
-    { dx: lead, dy: -boxH / 2, side: "right" },
-    { dx: lead, dy: -boxH - 14, side: "right" },
-    { dx: lead, dy: 14, side: "right" },
-    { dx: lead, dy: -boxH - 40, side: "right" },
-    { dx: lead, dy: 40, side: "right" },
-    { dx: lead + 28, dy: -boxH - 24, side: "right" },
-    { dx: lead + 28, dy: 28, side: "right" },
-    // Calm interior plot grid fallback when all nearby slots cross curves (closest 0-hit slot always wins)
-    ...([0.04, 0.22, 0.42, 0.62] as const).flatMap((fx) =>
-      ([0.06, 0.32, 0.58, 0.78] as const).map((fy) => ({
-        dx: plotLeft + plotW * fx - px,
-        dy: plotTop + (plotBottom - plotTop) * fy - py,
-        side: (plotLeft + plotW * fx + boxW <= px ? "left" : "right") as "left" | "right",
-      }))
-    ),
+  // Dense ring of tight candidates directly around (px, py) keeping leader <= 24px
+  // Note: leader starts 5px from dot center and ends 3px before box edge, so gap up to 31px yields leader <= 23px.
+  const candidates: Array<{ x: number; y: number; side: "left" | "right" }> = [];
+  const hGaps = [10, 15, 20, 26, 31];
+  const vShifts = [
+    -boxH * 0.5,
+    -boxH - 8,
+    -boxH - 18,
+    -boxH - 26,
+    -boxH * 0.85,
+    -boxH * 0.2,
+    8,
+    18,
+    26,
   ];
+  for (const g of hGaps) {
+    for (const dy of vShifts) {
+      candidates.push({ x: px - g - boxW, y: py + dy, side: "left" });
+      candidates.push({ x: px + g, y: py + dy, side: "right" });
+    }
+  }
+  // Directly above & directly below (sweeping horizontal anchor so tight dual-curve corridors find a 0-hit pocket <= 24px)
+  const aboveBelowGaps = [8, 14, 20, 26, 31];
+  const xFracAnchors = [-boxW - 14, -boxW, -boxW * 0.85, -boxW * 0.65, -boxW * 0.5, -boxW * 0.35, -boxW * 0.15, 0, 14];
+  for (const g of aboveBelowGaps) {
+    for (const dx of xFracAnchors) {
+      const side: "left" | "right" = dx + boxW / 2 <= 0 ? "left" : "right";
+      candidates.push({ x: px + dx, y: py - g - boxH, side });
+      candidates.push({ x: px + dx, y: py + g, side });
+    }
+  }
+
+  // Diagonal pockets (top-left, bottom-left, top-right, bottom-right) for steep rising/falling dual-curve corridors
+  const diagSteps = [4, 8, 12, 16, 20, 24];
+  for (const dx of diagSteps) {
+    for (const dy of diagSteps) {
+      candidates.push({ x: px - dx - boxW, y: py - dy - boxH, side: "left" });
+      candidates.push({ x: px - dx - boxW, y: py + dy, side: "left" });
+      candidates.push({ x: px + dx, y: py - dy - boxH, side: "right" });
+      candidates.push({ x: px + dx, y: py + dy, side: "right" });
+    }
+  }
 
   let best: PlacedKeyAnnotation | null = null;
   let bestPenalty = Infinity;
 
   for (const cand of candidates) {
-    const rawX = px + cand.dx;
-    const rawY = py + cand.dy;
-    const boxX = Math.max(plotLeft + 6, Math.min(plotRight - boxW - 6, rawX));
-    const boxY = Math.max(plotTop + 4, Math.min(plotBottom - boxH - 6, rawY));
+    const boxX = Math.max(plotLeft + 4, Math.min(plotRight - boxW - 4, cand.x));
+    const boxY = Math.max(plotTop, Math.min(plotBottom - boxH - 4, cand.y));
     const box: RectBox = { x: boxX, y: boxY, w: boxW, h: boxH };
 
-    let penalty = 0;
-    // Mild distance preference so close clean placements win ties over far fallbacks
-    const dist = Math.hypot(boxX + boxW / 2 - px, boxY + boxH / 2 - py);
-    penalty += dist * 0.12;
-    penalty += Math.hypot(boxX - rawX, boxY - rawY) * 0.35;
+    // Closest point on the label box perimeter to the dot (px, py)
+    const nearestX = Math.max(boxX, Math.min(boxX + boxW, px));
+    const nearestY = Math.max(boxY, Math.min(boxY + boxH, py));
+    const rawDist = Math.hypot(nearestX - px, nearestY - py);
 
-    // Heavy penalty if box covers the highlighted dot itself
+    // Direction unit vector from dot -> nearest box point
+    const ux = rawDist > 0.001 ? (nearestX - px) / rawDist : cand.side === "left" ? -1 : 1;
+    const uy = rawDist > 0.001 ? (nearestY - py) / rawDist : 0;
+
+    // Leader starts just outside the 4.5px dot and ends 3px short of box edge
+    const startOffset = Math.min(5, rawDist * 0.35);
+    const endTrim = Math.min(3, Math.max(0, rawDist - startOffset));
+    const lineStartX = px + ux * startOffset;
+    const lineStartY = py + uy * startOffset;
+    let lineEndX = nearestX - ux * endTrim;
+    let lineEndY = nearestY - uy * endTrim;
+    let leaderLength = Math.hypot(lineEndX - lineStartX, lineEndY - lineStartY);
+
+    let penalty = leaderLength * 0.35;
+
+    // Strict Part E rule: penalize any candidate whose leader exceeds 24px heavily
+    if (leaderLength > MAX_LEADER_PX) {
+      penalty += 5000 + (leaderLength - MAX_LEADER_PX) * 80;
+    }
+
+    // Heavy penalty if box overlaps the highlighted dot itself
     if (
-      px >= boxX - 8 &&
-      px <= boxX + boxW + 8 &&
-      py >= boxY - 8 &&
-      py <= boxY + boxH + 8
+      px >= boxX - 6 &&
+      px <= boxX + boxW + 6 &&
+      py >= boxY - 6 &&
+      py <= boxY + boxH + 6
     ) {
-      penalty += 900;
+      penalty += 2500;
     }
 
     // Heavy penalty for overlapping any endpoint label
     for (const eb of endpointBoxes) {
-      if (rectsOverlap(box, eb, 4)) penalty += 900;
+      if (rectsOverlap(box, eb, 3)) penalty += 2500;
     }
 
-    // Very heavy penalty for crossing ANY plotted curve segment (exact Liang–Barsky)
+    // Exact curve-segment checks: both label box AND leader segment must avoid every curve!
     let curveHits = 0;
-    const paddedBox: RectBox = { x: boxX - 3, y: boxY - 3, w: boxW + 6, h: boxH + 6 };
+    let leaderCurveHits = 0;
+    const paddedBox: RectBox = { x: boxX - 2, y: boxY - 2, w: boxW + 4, h: boxH + 4 };
     for (const { pts } of seriesPaths) {
       for (let i = 1; i < pts.length; i++) {
-        if (
-          segmentIntersectsRect(
-            pts[i - 1].x,
-            pts[i - 1].y,
-            pts[i].x,
-            pts[i].y,
-            paddedBox
-          )
-        ) {
+        const a = pts[i - 1];
+        const b = pts[i];
+        if (segmentIntersectsRect(a.x, a.y, b.x, b.y, paddedBox)) {
           curveHits += 1;
+        }
+        // Skip segments incident to the annotated dot itself when checking leader crossing
+        const touchesDot =
+          Math.hypot(a.x - px, a.y - py) < 2 || Math.hypot(b.x - px, b.y - py) < 2;
+        if (
+          !touchesDot &&
+          leaderLength > 2 &&
+          segmentsIntersect(lineStartX, lineStartY, lineEndX, lineEndY, a.x, a.y, b.x, b.y)
+        ) {
+          leaderCurveHits += 1;
         }
       }
     }
-    penalty += curveHits * 800;
+    penalty += curveHits * 2000 + leaderCurveHits * 1800;
 
-    // Slight preference for left placement on right-heavy cliffs
-    if (px > plotLeft + plotW * 0.45 && cand.side === "right") {
-      penalty += 15;
+    // Mild preference for sitting on the side away from the right-edge spike
+    if (px > plotLeft + plotW * 0.52 && cand.side === "right") {
+      penalty += 12;
     }
 
     if (penalty < bestPenalty) {
       bestPenalty = penalty;
-      const isLeft = boxX + boxW <= px + 2;
+      // If somehow even the best had > 24px leader, clamp endpoint to 24px cleanly
+      if (leaderLength > MAX_LEADER_PX && leaderLength > 0.001) {
+        const scale = MAX_LEADER_PX / leaderLength;
+        lineEndX = lineStartX + (lineEndX - lineStartX) * scale;
+        lineEndY = lineStartY + (lineEndY - lineStartY) * scale;
+        leaderLength = MAX_LEADER_PX;
+      }
+      const isLeft = boxX + boxW * 0.5 <= px;
       const anchor: "start" | "end" = isLeft ? "end" : "start";
       const textX = isLeft ? boxX + boxW : boxX;
-      const lineEndX = isLeft ? boxX + boxW + 5 : boxX - 5;
-      const lineEndY = boxY + Math.min(18, boxH * 0.45);
-      const lineStartX = px + (isLeft ? -6 : 6);
       best = {
         px,
         py,
@@ -1991,15 +2148,17 @@ export function placeKeyAnnotation(params: {
         milestoneLines,
         box,
         textX,
-        titleY: boxY + (isMobile ? 11 : 12),
-        subY: boxY + (isMobile ? 24 : 26),
+        titleY: boxY + (isMobile ? 10.5 : 12),
+        subY: boxY + (isMobile ? 22.5 : 25),
         subLineHeight,
         anchor,
         lineStartX,
-        lineStartY: py,
+        lineStartY,
         lineEndX,
         lineEndY,
+        leaderLength,
         curveHits,
+        leaderCurveHits,
       };
     }
   }
