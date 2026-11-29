@@ -3,12 +3,14 @@ import { BUILTIN_TRENDS, getTimeWindow } from "../data/builtinTrends";
 import { STORY_PRESETS, orderTrendsForStory } from "../data/stories";
 import {
   computeCalmXAxisTicks,
+  computeInlineEndpointLabels,
   computeLayout,
   computeYScales,
   getStoryKeyYear,
   resolveSmartScaleProfile,
   xScaleSmart,
 } from "./scales";
+import { buildOneTapAiSuggestions } from "./aiSuggestions";
 
 describe("Smart Auto-Scale — Automatic X/Y optimization across all 18 curated stories", () => {
   const byId = new Map(BUILTIN_TRENDS.map((t) => [t.id, t]));
@@ -230,5 +232,72 @@ describe("Smart Auto-Scale — Automatic X/Y optimization across all 18 curated 
     const labels = scales.leftRails[0].ticks.map((t) => t.label);
     expect(labels.some((l) => l.includes("1000"))).toBe(false);
     expect(labels.some((l) => l.includes("10⁻¹"))).toBe(false);
+  });
+
+  it("places falling-curve endpoints (Extreme Poverty, Child Survival) cleanly in right margin with >= 4 linear X ticks", () => {
+    const story = STORY_PRESETS.find((s) => s.id === "extreme_poverty")!;
+    const active = story.trendIds.map((id) => byId.get(id)!);
+    const maxYbp = getTimeWindow(story.timeWindow).maxYbp;
+    const layout = computeLayout(375, 1, true);
+    const profile = resolveSmartScaleProfile({
+      activeTrends: active,
+      maxYbp,
+      yMode: story.yMode,
+    });
+    const scales = computeYScales({
+      activeTrends: active,
+      yMode: story.yMode,
+      pinnedTrendIds: story.pinnedTrendIds,
+      yRatio: story.yRatio,
+      layout,
+      yAxisKind: profile.yAxisKind,
+    });
+    const yFn = scales.yMapByTrend.get("extreme_poverty_share")!;
+    const pts = active[0].points.map((pt, pointIndex) => ({
+      x: xScaleSmart(pt.yearsBeforePresent, story.p, layout, maxYbp, profile),
+      y: yFn(pt.value),
+      trend: active[0],
+      pt,
+      trendId: active[0].id,
+      pointIndex,
+    }));
+
+    const endpoints = computeInlineEndpointLabels({
+      seriesPaths: [{ trend: active[0], pts }],
+      layout,
+      isMobile: true,
+    });
+    expect(endpoints[0].anchor).toBe("start");
+    expect(endpoints[0].x).toBeGreaterThan(layout.width - layout.padRight);
+
+    const xTicks = computeCalmXAxisTicks({
+      maxYbp,
+      p: story.p,
+      layout,
+      keyMomentTick: getStoryKeyYear(active[0], maxYbp),
+      isMobile: true,
+      scaleProfile: profile,
+    });
+    expect(xTicks.length).toBeGreaterThanOrEqual(4);
+    expect(xTicks[0].label).toBe("1820");
+    expect(xTicks[xTicks.length - 1].label).toBe("Today");
+  });
+
+  it("builds 3 contextual 1-tap AI suggestions tailored to the current card", () => {
+    const story = STORY_PRESETS.find((s) => s.id === "extreme_poverty")!;
+    const active = story.trendIds.map((id) => byId.get(id)!);
+    const sugs = buildOneTapAiSuggestions({
+      activeTrends: active,
+      allTrends: BUILTIN_TRENDS,
+      currentStory: { ...story, presetId: story.id },
+      timeWindow: story.timeWindow,
+      yMode: story.yMode,
+      theme: "light",
+    });
+    expect(sugs).toHaveLength(3);
+    expect(sugs[0].kind).toBe("compare");
+    expect(sugs[0].patch.addExistingTrendIds).toEqual(["gdp_per_capita"]);
+    expect(sugs[1].kind).toBe("window");
+    expect(sugs[2].kind).toBe("hook");
   });
 });
