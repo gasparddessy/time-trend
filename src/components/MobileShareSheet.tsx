@@ -24,6 +24,7 @@ import {
 import {
   isRevealVideoSupported,
   recordRevealVideo,
+  UNSUPPORTED_VIDEO_MESSAGE,
 } from "../utils/videoExporter";
 
 interface MobileShareSheetProps {
@@ -312,7 +313,7 @@ export function MobileShareSheet({
       });
       showStatus(`Saved ${ratioLabel} video.`, true);
     } catch {
-      showStatus("Video export isn't supported in this browser.");
+      showStatus(UNSUPPORTED_VIDEO_MESSAGE);
     } finally {
       setVideoProgress(null);
     }
@@ -483,18 +484,20 @@ export function MobileShareSheet({
           >
             Save image
           </button>
-          <button
-            type="button"
-            disabled={!videoSupported || videoProgress !== null}
-            onClick={() => void handleExportVideo()}
-            className="ui-btn min-h-[44px] px-1 text-[13px] font-normal text-[var(--hc-text)] hover:text-[var(--hc-accent)] disabled:opacity-40 cursor-pointer"
-          >
-            {videoProgress !== null
-              ? `${Math.round(videoProgress * 100)}%`
-              : format === "story"
-                ? "9:16 Video"
-                : "4:5 Video"}
-          </button>
+          {videoSupported && (
+            <button
+              type="button"
+              disabled={videoProgress !== null}
+              onClick={() => void handleExportVideo()}
+              className="ui-btn min-h-[44px] px-1 text-[13px] font-normal text-[var(--hc-text)] hover:text-[var(--hc-accent)] disabled:opacity-40 cursor-pointer"
+            >
+              {videoProgress !== null
+                ? `${Math.round(videoProgress * 100)}%`
+                : format === "story"
+                  ? "9:16 MP4"
+                  : "4:5 MP4"}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => {
