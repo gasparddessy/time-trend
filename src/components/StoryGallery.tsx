@@ -3,6 +3,7 @@ import { STORY_PRESETS, type StoryPreset } from "../data/stories";
 import type { AxisMode, Story, TimeWindowId, Trend } from "../types/trend";
 import { trackEvent } from "../utils/analytics";
 import { StoryCardPreview } from "./StoryCardPreview";
+import type { UiCommunityTake } from "./TakeComposerModal";
 import type { RankedComboItem, StoredStorySummary } from "./TrendingShelf";
 
 type GalleryTab = "featured" | "trending" | "top" | "new";
@@ -10,6 +11,7 @@ type GalleryTab = "featured" | "trending" | "top" | "new";
 interface StoryGalleryProps {
   trends: Trend[];
   cardRankOrder?: Record<string, number>;
+  curveOfTheWeekId?: string;
   onOpenStory: (story: StoryPreset | Story) => void;
   onBackToExplorer: () => void;
   onSurpriseMe: () => void;
@@ -32,6 +34,7 @@ const GALLERY_TABS: ReadonlyArray<{ id: GalleryTab; label: string }> = [
 export function StoryGallery({
   trends,
   cardRankOrder,
+  curveOfTheWeekId,
   onOpenStory,
   onBackToExplorer,
   onSurpriseMe,
@@ -39,7 +42,27 @@ export function StoryGallery({
   const [tab, setTab] = useState<GalleryTab>("featured");
   const [community, setCommunity] = useState<StoredStorySummary[]>([]);
   const [combos, setCombos] = useState<RankedComboItem[]>([]);
+  const [featuredTakes, setFeaturedTakes] = useState<UiCommunityTake[]>([]);
   const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/takes?featured=1")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (cancelled || !data) return;
+        const list = Array.isArray(data.featuredTakes)
+          ? (data.featuredTakes as UiCommunityTake[]).filter(
+              (t) => t.status === "published" && Boolean(t.featuredInCarousel)
+            )
+          : [];
+        setFeaturedTakes(list);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -206,7 +229,52 @@ export function StoryGallery({
 
       {/* Featured Tab */}
       {tab === "featured" ? (
-        <section className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="space-y-6">
+          {/* WP16.2: Admin-approved featured community takes */}
+          {featuredTakes.length > 0 && (
+            <section className="space-y-3" aria-label="Featured community takes">
+              <div className="flex items-center justify-between">
+                <h3 className="text-xs font-bold uppercase tracking-[0.08em] text-[var(--hc-accent)]">
+                  Featured Community Takes
+                </h3>
+                <span className="text-[11px] text-[var(--hc-text-secondary)]">
+                  Selected by editors · credited to their authors
+                </span>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {featuredTakes.map((tk) => {
+                  const matchedPreset = STORY_PRESETS.find((p) => p.id === tk.cardKey);
+                  return (
+                    <article
+                      key={tk.id}
+                      className="p-4 rounded-2xl bg-[var(--hc-surface)] border border-[var(--hc-rule)] hover:border-[var(--hc-accent)] transition-colors flex flex-col justify-between gap-2.5"
+                    >
+                      <p className="font-editorial italic text-base text-[var(--hc-text)] leading-snug">
+                        &ldquo;{tk.text}&rdquo;
+                      </p>
+                      <div className="flex items-center justify-between gap-2 text-xs text-[var(--hc-text-secondary)]">
+                        <span>
+                          — <strong className="text-[var(--hc-text)] font-medium">{tk.authorName}</strong>
+                          {tk.authorHandle ? ` @${tk.authorHandle}` : ""}
+                        </span>
+                        {matchedPreset && (
+                          <button
+                            type="button"
+                            onClick={() => onOpenStory(matchedPreset)}
+                            className="font-semibold text-[var(--hc-accent)] hover:underline cursor-pointer shrink-0"
+                          >
+                            {matchedPreset.shortLabel} →
+                          </button>
+                        )}
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+
+          <section className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {[...STORY_PRESETS]
             .sort((a, b) => {
               const ra = cardRankOrder?.[a.id] ?? a.order;
@@ -224,6 +292,13 @@ export function StoryGallery({
                 key={preset.id}
                 className="group bg-[var(--hc-surface)] rounded-2xl border border-[var(--hc-rule)] hover:border-[var(--hc-accent)] transition-colors overflow-hidden flex flex-col shadow-xs"
               >
+                {curveOfTheWeekId === preset.id && (
+                  <div className="px-4 pt-3 -mb-1">
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[var(--hc-accent)]/10 text-[var(--hc-accent)] border border-[var(--hc-accent)]/30">
+                      Curve of the Week
+                    </span>
+                  </div>
+                )}
                 <button
                   type="button"
                   onClick={() => onOpenStory(preset)}
@@ -294,6 +369,7 @@ export function StoryGallery({
             );
           })}
         </section>
+        </div>
       ) : (
         /* Trending / Top / New Live Ranked Combinations + Auto AI Stories */
         <section className="space-y-3">

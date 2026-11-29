@@ -1337,6 +1337,36 @@ export async function createImprovementSuggestion(params: {
   return { ok: true, item };
 }
 
+export async function listFeaturedCommunityTakes(
+  supabase: SupabaseConfig,
+  limit = 12
+): Promise<CommunityTake[]> {
+  const safeLimit = Math.max(1, Math.min(24, limit));
+  if (hasSupabase(supabase)) {
+    try {
+      const res = await fetch(
+        `${supabase.url.replace(/\/+$/, "")}/rest/v1/takes?status=eq.published&featured_in_carousel=eq.true&order=likes.desc,created_at.desc&limit=${safeLimit}`,
+        { headers: sbHeaders(supabase) }
+      );
+      if (res.ok) {
+        const rows = (await res.json()) as Array<Record<string, unknown>>;
+        if (Array.isArray(rows)) {
+          return rows
+            .map(mapDbTake)
+            .filter((t) => t.status === "published" && Boolean(t.featuredInCarousel));
+        }
+      }
+    } catch {
+      // Fall back cleanly
+    }
+  }
+
+  return memoryTakes
+    .filter((t) => t.status === "published" && Boolean(t.featuredInCarousel))
+    .sort((a, b) => b.likes - a.likes || b.createdAt.localeCompare(a.createdAt))
+    .slice(0, safeLimit);
+}
+
 export async function listImprovementSuggestions(
   supabase: SupabaseConfig
 ): Promise<CardImprovementSuggestion[]> {

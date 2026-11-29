@@ -8,6 +8,7 @@ import {
   getCardReactions,
   likeCommunityTake,
   listApprovedContributorsForCard,
+  listFeaturedCommunityTakes,
   listImprovementSuggestions,
   listTakesForCard,
   moderateCommunityTake,
@@ -89,6 +90,14 @@ export default async function handler(
 
   if (req.method === "GET") {
     const url = new URL(req.url || "/api/takes", "http://localhost");
+    const wantFeatured = url.searchParams.get("featured") === "1";
+    if (wantFeatured) {
+      const featuredTakes = await listFeaturedCommunityTakes(supabase, 12);
+      res.statusCode = 200;
+      res.end(JSON.stringify({ featuredTakes }));
+      return;
+    }
+
     const cardKey = (url.searchParams.get("cardKey") || "").trim();
     const wantAdmin = url.searchParams.get("admin") === "1" && isAdmin;
 

@@ -132,6 +132,7 @@ interface LogChartSVGProps {
   onSaveCard?: () => void;
   externalShareTrigger?: number;
   carouselPresets?: readonly StoryPreset[];
+  curveOfTheWeek?: StoryPreset | null;
   continueStory?: StoryPreset | null;
   onDismissContinue?: () => void;
 }
@@ -190,6 +191,7 @@ export function LogChartSVG({
   onSaveCard,
   externalShareTrigger = 0,
   carouselPresets = STORY_PRESETS,
+  curveOfTheWeek = null,
   continueStory = null,
   onDismissContinue,
 }: LogChartSVGProps) {
@@ -315,19 +317,86 @@ export function LogChartSVG({
     };
   }, [carouselStopped, isEmbed, isClassroom, markFirstInteraction]);
 
+  // WP16.2: Admin-approved featured community takes in the carousel + Curve of the Week takes
+  const [featuredTakes, setFeaturedTakes] = useState<UiCommunityTake[]>([]);
+  const [activeFeaturedTakeId, setActiveFeaturedTakeId] = useState<string | null>(null);
+  const [weekCardTakes, setWeekCardTakes] = useState<UiCommunityTake[]>([]);
+
+  useEffect(() => {
+    if (isEmbed || isClassroom) return;
+    let cancelled = false;
+    fetch("/api/takes?featured=1")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (cancelled || !data) return;
+        const list = Array.isArray(data.featuredTakes)
+          ? (data.featuredTakes as UiCommunityTake[]).filter(
+              (t) => t.status === "published" && Boolean(t.featuredInCarousel)
+            )
+          : [];
+        setFeaturedTakes(list);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isEmbed, isClassroom]);
+
+  useEffect(() => {
+    if (isEmbed || isClassroom || !curveOfTheWeek) return;
+    let cancelled = false;
+    fetch(`/api/takes?cardKey=${encodeURIComponent(curveOfTheWeek.id)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (cancelled || !data) return;
+        setWeekCardTakes(Array.isArray(data.takes) ? data.takes : []);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [curveOfTheWeek, isEmbed, isClassroom]);
+
+  const carouselFeaturedSlides = useMemo(() => {
+    return featuredTakes
+      .map((tk) => {
+        const preset = STORY_PRESETS.find((s) => s.id === tk.cardKey);
+        return preset ? { take: tk, preset } : null;
+      })
+      .filter((x): x is { take: UiCommunityTake; preset: StoryPreset } => Boolean(x))
+      .slice(0, 4);
+  }, [featuredTakes]);
+
   const carouselSlides: CarouselSlideItem[] = useMemo(
     () => [
       ...carouselPresets.map((s) => ({ id: s.id, label: s.label })),
+      ...carouselFeaturedSlides.map(({ take, preset }) => ({
+        id: `featured:${take.id}`,
+        label: `${preset.shortLabel} · Take by ${take.authorName}`,
+      })),
       { id: "__create__", label: "Make your own curve", isCreateSlide: true },
     ],
-    [carouselPresets]
+    [carouselPresets, carouselFeaturedSlides]
   );
 
   const carouselIndex = useMemo(() => {
     if (createSlideActive) return carouselSlides.length - 1;
+    if (activeFeaturedTakeId) {
+      const fIdx = carouselFeaturedSlides.findIndex(
+        (f) => f.take.id === activeFeaturedTakeId
+      );
+      if (fIdx >= 0) return carouselPresets.length + fIdx;
+    }
     const idx = carouselPresets.findIndex((s) => s.id === activeStory?.id);
     return idx >= 0 ? idx : 0;
-  }, [createSlideActive, carouselSlides.length, carouselPresets, activeStory?.id]);
+  }, [
+    createSlideActive,
+    carouselSlides.length,
+    carouselPresets,
+    carouselFeaturedSlides,
+    activeFeaturedTakeId,
+    activeStory?.id,
+  ]);
 
   // WP14.2: Count a story as seen after 3 seconds on screen & remember last viewed story
   useEffect(() => {
@@ -437,12 +506,24 @@ export function LogChartSVG({
         slideId: carouselSlides[clamped]?.id || "unknown",
       });
 
-      if (clamped >= carouselPresets.length) {
+      if (clamped >= carouselPresets.length + carouselFeaturedSlides.length) {
+        setActiveFeaturedTakeId(null);
         setCreateSlideActive(true);
         return;
       }
 
+      if (clamped >= carouselPresets.length) {
+        const featuredEntry =
+          carouselFeaturedSlides[clamped - carouselPresets.length];
+        if (!featuredEntry) return;
+        setCreateSlideActive(false);
+        setActiveFeaturedTakeId(featuredEntry.take.id);
+        onSelectStory(featuredEntry.preset);
+        return;
+      }
+
       setCreateSlideActive(false);
+      setActiveFeaturedTakeId(null);
       const targetStory = carouselPresets[clamped];
       if (!targetStory) return;
       onSelectStory(targetStory);
@@ -1042,13 +1123,29 @@ export function LogChartSVG({
     return [match, ...cardTakes.filter((t) => t.id !== sharedTakeIdFromUrl)];
   }, [cardTakes, sharedTakeIdFromUrl]);
   const heroTake = useMemo(() => {
+    if (activeFeaturedTakeId) {
+      const f = featuredTakes.find((t) => t.id === activeFeaturedTakeId);
+      if (f && f.cardKey === currentStory.id) return f;
+    }
     if (orderedCardTakes.length === 0) return null;
     return (
       orderedCardTakes.find(
         (t) => t.id.startsWith("opening_") || Boolean(t.featuredInCarousel)
       ) ?? orderedCardTakes[0]
     );
-  }, [orderedCardTakes]);
+  }, [orderedCardTakes, activeFeaturedTakeId, featuredTakes, currentStory.id]);
+
+  const weekOpeningTake = useMemo(
+    () => weekCardTakes.find((t) => t.id.startsWith("opening_")) ?? null,
+    [weekCardTakes]
+  );
+  const weekTopCommunityTake = useMemo(
+    () =>
+      weekCardTakes
+        .filter((t) => !t.id.startsWith("opening_") && t.status === "published")
+        .sort((a, b) => b.likes - a.likes)[0] ?? null,
+    [weekCardTakes]
+  );
   const opposingTakesPair = useMemo(() => findOpposingTakesPair(cardTakes), [cardTakes]);
 
   useEffect(() => {
@@ -2011,6 +2108,11 @@ export function LogChartSVG({
                   <span className="text-[11px] font-bold uppercase tracking-[0.08em] text-[var(--hc-accent)]">
                     {storyCategoryLabel}
                   </span>
+                  {curveOfTheWeek && activeStory?.id === curveOfTheWeek.id && (
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[var(--hc-subtle)] text-[var(--hc-text)] border border-[var(--hc-rule)]">
+                      Curve of the Week
+                    </span>
+                  )}
                   {isStoryNew(activeStory) && (
                     <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-[var(--hc-accent)]/10 text-[var(--hc-accent)] border border-[var(--hc-accent)]/30">
                       New
@@ -2051,6 +2153,11 @@ export function LogChartSVG({
                   &ldquo;{heroTake.text}&rdquo;
                 </p>
                 <div className="text-[11px] text-[var(--hc-text-secondary)] mt-0.5 truncate">
+                  {heroTake.featuredInCarousel && !heroTake.id.startsWith("opening_") && (
+                    <span className="font-semibold text-[var(--hc-accent)] mr-1.5">
+                      Featured take
+                    </span>
+                  )}
                   — {heroTake.authorName}
                   {heroTake.authorHandle ? ` @${heroTake.authorHandle}` : ""}
                 </div>
@@ -2419,6 +2526,61 @@ export function LogChartSVG({
                 );
               })}
             </div>
+          )}
+
+          {/* WP16.2: Curve of the Week — visible on home experience with signed opening take & week's top community take */}
+          {curveOfTheWeek && (weekOpeningTake || weekTopCommunityTake) && (
+            <section
+              aria-label="Curve of the Week"
+              className="mt-3 pt-3 border-t border-[var(--hc-rule)] space-y-2"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-bold uppercase tracking-[0.08em] text-[var(--hc-accent)]">
+                  Curve of the Week · {curveOfTheWeek.shortLabel}
+                </span>
+                {activeStory?.id !== curveOfTheWeek.id && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveFeaturedTakeId(null);
+                      onSelectStory(curveOfTheWeek);
+                    }}
+                    className="text-[11px] font-semibold text-[var(--hc-accent)] hover:underline cursor-pointer"
+                  >
+                    Open curve →
+                  </button>
+                )}
+              </div>
+              {weekOpeningTake && (
+                <div className="p-2.5 rounded-xl bg-[var(--hc-subtle)] border border-[var(--hc-rule)]">
+                  <p className="font-editorial italic text-[13px] text-[var(--hc-text)] leading-snug">
+                    &ldquo;{weekOpeningTake.text}&rdquo;
+                  </p>
+                  <div className="text-[11px] text-[var(--hc-text-secondary)] mt-1">
+                    — {weekOpeningTake.authorName}
+                    {weekOpeningTake.authorHandle
+                      ? ` @${weekOpeningTake.authorHandle}`
+                      : ""}
+                  </div>
+                </div>
+              )}
+              {weekTopCommunityTake && (
+                <div className="p-2.5 rounded-xl bg-[var(--hc-surface)] border border-[var(--hc-rule)]">
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--hc-text-secondary)] mb-0.5">
+                    Top community take this week
+                  </div>
+                  <p className="font-editorial italic text-[13px] text-[var(--hc-text)] leading-snug">
+                    &ldquo;{weekTopCommunityTake.text}&rdquo;
+                  </p>
+                  <div className="text-[11px] text-[var(--hc-text-secondary)] mt-1">
+                    — {weekTopCommunityTake.authorName}
+                    {weekTopCommunityTake.authorHandle
+                      ? ` @${weekTopCommunityTake.authorHandle}`
+                      : ""}
+                  </div>
+                </div>
+              )}
+            </section>
           )}
 
           {/* WP14.3: Play, Make your own, Adjust, and Suggest improvement live under the calm "More" sheet */}
