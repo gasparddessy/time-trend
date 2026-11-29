@@ -1145,29 +1145,38 @@ export function LogChartSVG({
     const raw = new URLSearchParams(window.location.search).get("take")?.trim();
     return raw && /^[a-z0-9_-]{4,64}$/i.test(raw) ? raw : null;
   }, []);
+  const visibleCardTakes = useMemo(
+    () =>
+      cardTakes.filter(
+        (t) => !t.id.startsWith("opening_") || t.id === sharedTakeIdFromUrl
+      ),
+    [cardTakes, sharedTakeIdFromUrl]
+  );
   const orderedCardTakes = useMemo(() => {
-    if (!sharedTakeIdFromUrl) return cardTakes;
-    const match = cardTakes.find((t) => t.id === sharedTakeIdFromUrl);
-    if (!match) return cardTakes;
-    return [match, ...cardTakes.filter((t) => t.id !== sharedTakeIdFromUrl)];
-  }, [cardTakes, sharedTakeIdFromUrl]);
+    if (!sharedTakeIdFromUrl) return visibleCardTakes;
+    const match = visibleCardTakes.find((t) => t.id === sharedTakeIdFromUrl);
+    if (!match) return visibleCardTakes;
+    return [match, ...visibleCardTakes.filter((t) => t.id !== sharedTakeIdFromUrl)];
+  }, [visibleCardTakes, sharedTakeIdFromUrl]);
   const heroTake = useMemo(() => {
     if (activeFeaturedTakeId) {
-      const f = featuredTakes.find((t) => t.id === activeFeaturedTakeId);
+      const f = featuredTakes.find(
+        (t) => t.id === activeFeaturedTakeId && !t.id.startsWith("opening_")
+      );
       if (f && f.cardKey === currentStory.id) return f;
     }
-    if (orderedCardTakes.length === 0) return null;
-    return (
-      orderedCardTakes.find(
-        (t) => t.id.startsWith("opening_") || Boolean(t.featuredInCarousel)
-      ) ?? orderedCardTakes[0]
-    );
-  }, [orderedCardTakes, activeFeaturedTakeId, featuredTakes, currentStory.id]);
+    if (sharedTakeIdFromUrl) {
+      return orderedCardTakes.find((t) => t.id === sharedTakeIdFromUrl) ?? null;
+    }
+    return null;
+  }, [
+    orderedCardTakes,
+    activeFeaturedTakeId,
+    featuredTakes,
+    currentStory.id,
+    sharedTakeIdFromUrl,
+  ]);
 
-  const weekOpeningTake = useMemo(
-    () => weekCardTakes.find((t) => t.id.startsWith("opening_")) ?? null,
-    [weekCardTakes]
-  );
   const weekTopCommunityTake = useMemo(
     () =>
       weekCardTakes
@@ -1175,7 +1184,10 @@ export function LogChartSVG({
         .sort((a, b) => b.likes - a.likes)[0] ?? null,
     [weekCardTakes]
   );
-  const opposingTakesPair = useMemo(() => findOpposingTakesPair(cardTakes), [cardTakes]);
+  const opposingTakesPair = useMemo(
+    () => findOpposingTakesPair(visibleCardTakes),
+    [visibleCardTakes]
+  );
 
   useEffect(() => {
     if (isEmbed || isClassroom) return;
@@ -2555,11 +2567,11 @@ export function LogChartSVG({
           </div>
 
           {/* Community Takes List + 1-Tap Share-a-Take */}
-          {cardTakes.length > 0 && (
+          {visibleCardTakes.length > 0 && (
             <div id="takes-section" className="pt-2 space-y-2">
               <div className="flex items-center justify-between gap-2 text-xs flex-wrap">
                 <span className="font-semibold text-[var(--hc-text)]">
-                  {cardTakes.length} {cardTakes.length === 1 ? "take" : "takes"} on this curve
+                  {visibleCardTakes.length} {visibleCardTakes.length === 1 ? "take" : "takes"} on this curve
                 </span>
                 <div className="flex items-center gap-2.5">
                   <button
@@ -2653,8 +2665,8 @@ export function LogChartSVG({
             </div>
           )}
 
-          {/* WP16.2: Curve of the Week — visible on home experience with signed opening take & week's top community take */}
-          {curveOfTheWeek && (weekOpeningTake || weekTopCommunityTake) && (
+          {/* WP16.2: Curve of the Week — shown when there is a published community take this week */}
+          {curveOfTheWeek && weekTopCommunityTake && (
             <section
               aria-label="Curve of the Week"
               className="mt-3 pt-3 border-t border-[var(--hc-rule)] space-y-2"
@@ -2676,35 +2688,20 @@ export function LogChartSVG({
                   </button>
                 )}
               </div>
-              {weekOpeningTake && (
-                <div className="p-2.5 rounded-xl bg-[var(--hc-subtle)] border border-[var(--hc-rule)]">
-                  <p className="font-editorial italic text-[13px] text-[var(--hc-text)] leading-snug">
-                    &ldquo;{weekOpeningTake.text}&rdquo;
-                  </p>
-                  <div className="text-[11px] text-[var(--hc-text-secondary)] mt-1">
-                    — {weekOpeningTake.authorName}
-                    {weekOpeningTake.authorHandle
-                      ? ` @${weekOpeningTake.authorHandle}`
-                      : ""}
-                  </div>
+              <div className="p-2.5 rounded-xl bg-[var(--hc-surface)] border border-[var(--hc-rule)]">
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--hc-text-secondary)] mb-0.5">
+                  Top community take this week
                 </div>
-              )}
-              {weekTopCommunityTake && (
-                <div className="p-2.5 rounded-xl bg-[var(--hc-surface)] border border-[var(--hc-rule)]">
-                  <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--hc-text-secondary)] mb-0.5">
-                    Top community take this week
-                  </div>
-                  <p className="font-editorial italic text-[13px] text-[var(--hc-text)] leading-snug">
-                    &ldquo;{weekTopCommunityTake.text}&rdquo;
-                  </p>
-                  <div className="text-[11px] text-[var(--hc-text-secondary)] mt-1">
-                    — {weekTopCommunityTake.authorName}
-                    {weekTopCommunityTake.authorHandle
-                      ? ` @${weekTopCommunityTake.authorHandle}`
-                      : ""}
-                  </div>
+                <p className="font-editorial italic text-[13px] text-[var(--hc-text)] leading-snug">
+                  &ldquo;{weekTopCommunityTake.text}&rdquo;
+                </p>
+                <div className="text-[11px] text-[var(--hc-text-secondary)] mt-1">
+                  — {weekTopCommunityTake.authorName}
+                  {weekTopCommunityTake.authorHandle
+                    ? ` @${weekTopCommunityTake.authorHandle}`
+                    : ""}
                 </div>
-              )}
+              </div>
             </section>
           )}
 
