@@ -32,6 +32,7 @@ import { recordComboClientEvent } from "../utils/comboTracker";
 import { buildStoryEmbedCode, buildStoryShareUrl } from "../utils/urlState";
 import {
   isRevealVideoSupported,
+  recordRevealGif,
   recordRevealVideo,
   UNSUPPORTED_VIDEO_MESSAGE,
   type VideoAnimationStyle,
@@ -431,7 +432,18 @@ export function ShareModal({
         animationStyle: videoStyle,
         onProgress: (frac) => setVideoExportProgress(frac),
       });
-      const ratioTag = videoFormat === "story" ? "9x16" : "4x5";
+      const ratioTag =
+        videoFormat === "story"
+          ? "9x16"
+          : videoFormat === "landscape"
+            ? "16x9"
+            : "4x5";
+      const ratioLabel =
+        videoFormat === "story"
+          ? "9:16"
+          : videoFormat === "landscape"
+            ? "16:9"
+            : "4:5";
       const videoName = `hucurve-${story.id}-${ratioTag}-${videoStyle}.${result.ext}`;
       triggerDownload(result.blob, videoName, result.mimeType);
       trackEvent("video_exported", {
@@ -440,13 +452,38 @@ export function ShareModal({
         format: videoFormat,
         style: videoStyle,
       });
-      flashFeedback(
-        `Saved ${videoFormat === "story" ? "9:16" : "4:5"} video (${videoName})!`,
-        true
-      );
+      flashFeedback(`Saved ${ratioLabel} video (${videoName})!`, true);
     } catch (err) {
       flashFeedback(
         err instanceof Error ? err.message : "Could not export video."
+      );
+    } finally {
+      setVideoExportProgress(null);
+    }
+  };
+
+  const handleExportGif = async () => {
+    if (videoExportProgress !== null || activeTrends.length === 0) return;
+    setVideoExportProgress(0.02);
+    try {
+      const result = await recordRevealGif({
+        story,
+        trends,
+        platform,
+        onProgress: (frac) => setVideoExportProgress(frac),
+      });
+      const gifName = `hucurve-${story.id}-4x5.gif`;
+      triggerDownload(result.blob, gifName, result.mimeType);
+      trackEvent("video_exported", {
+        storyId: story.id,
+        ext: "gif",
+        format: "portrait",
+        style: "draw_spike",
+      });
+      flashFeedback(`Saved 4:5 looping GIF (${gifName})!`, true);
+    } catch (err) {
+      flashFeedback(
+        err instanceof Error ? err.message : "Could not export GIF."
       );
     } finally {
       setVideoExportProgress(null);
@@ -778,10 +815,28 @@ export function ShareModal({
                     type="button"
                     disabled={videoExportProgress !== null || activeTrends.length === 0}
                     onClick={() => void handleExportRevealVideo("story")}
-                    className="ui-btn inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-[var(--hc-accent)] hover:bg-[var(--hc-accent)]/15 disabled:opacity-60 cursor-pointer"
+                    className="ui-btn inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-[var(--hc-accent)] border-r border-[var(--hc-accent)]/25 hover:bg-[var(--hc-accent)]/15 disabled:opacity-60 cursor-pointer"
                     title="Record a 9:16 vertical MP4 video (Reels, TikTok, Shorts)"
                   >
                     <span>▶ 9:16 MP4</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={videoExportProgress !== null || activeTrends.length === 0}
+                    onClick={() => void handleExportRevealVideo("landscape")}
+                    className="ui-btn inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-[var(--hc-accent)] border-r border-[var(--hc-accent)]/25 hover:bg-[var(--hc-accent)]/15 disabled:opacity-60 cursor-pointer"
+                    title="Record a 16:9 HD (1280×720) MP4 video (X, YouTube, slides)"
+                  >
+                    <span>▶ 16:9 MP4</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={videoExportProgress !== null || activeTrends.length === 0}
+                    onClick={() => void handleExportGif()}
+                    className="ui-btn inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-[var(--hc-accent)] hover:bg-[var(--hc-accent)]/15 disabled:opacity-60 cursor-pointer"
+                    title="Export a 4:5 looping GIF under 8 MB (X replies, WhatsApp, Slack, Substack)"
+                  >
+                    <span>4:5 GIF</span>
                   </button>
                 </div>
               ) : (

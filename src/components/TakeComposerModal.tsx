@@ -7,6 +7,7 @@ import { applyCoachMultiplierFix } from "../utils/voteDisplay";
 import { buildTakeShareUrl } from "../utils/urlState";
 import {
   isRevealVideoSupported,
+  recordRevealGif,
   recordRevealVideo,
   UNSUPPORTED_VIDEO_MESSAGE,
   type VideoFormat,
@@ -403,15 +404,59 @@ export function TakeComposerModal({
         },
         onProgress: (frac) => setVideoProgress(frac),
       });
-      const ratioTag = videoFormat === "story" ? "9x16" : "4x5";
+      const ratioTag =
+        videoFormat === "story"
+          ? "9x16"
+          : videoFormat === "landscape"
+            ? "16x9"
+            : "4x5";
+      const ratioLabel =
+        videoFormat === "story"
+          ? "9:16"
+          : videoFormat === "landscape"
+            ? "16:9"
+            : "4:5";
       triggerDownload(
         result.blob,
         `hucurve-take-${story.id}-${ratioTag}.${result.ext}`,
         result.mimeType
       );
-      setFeedback(`Saved ${videoFormat === "story" ? "9:16" : "4:5"} video!`);
+      setFeedback(`Saved ${ratioLabel} video!`);
     } catch {
-      setFeedback("Video export isn't supported in this browser.");
+      setFeedback(UNSUPPORTED_VIDEO_MESSAGE);
+    } finally {
+      setVideoProgress(null);
+    }
+  };
+
+  const handleExportTakeGif = async () => {
+    if (!publishedTake || videoProgress !== null) return;
+    setVideoProgress(0.03);
+    try {
+      const sourceLine = activeTrends[0]?.sources?.[0]?.title || "Curated historical records";
+      const result = await recordRevealGif({
+        story,
+        trends,
+        platform: "x",
+        takeId: publishedTake.id,
+        takeOverlay: {
+          quote: publishedTake.text,
+          authorName: publishedTake.authorName,
+          authorHandle: publishedTake.authorHandle,
+          dataChecked: publishedTake.dataChecked,
+          factLine: story.headline,
+          sourceLine,
+        },
+        onProgress: (frac) => setVideoProgress(frac),
+      });
+      triggerDownload(
+        result.blob,
+        `hucurve-take-${story.id}-4x5.gif`,
+        result.mimeType
+      );
+      setFeedback("Saved 4:5 looping GIF!");
+    } catch {
+      setFeedback("Could not export GIF right now.");
     } finally {
       setVideoProgress(null);
     }
@@ -598,34 +643,62 @@ export function TakeComposerModal({
                 </button>
               </div>
               {publishedTake && publishedTake.status === "published" && (
-                videoSupported ? (
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      disabled={videoProgress !== null}
-                      onClick={() => void handleExportTakeVideo("portrait")}
-                      className="ui-btn py-2 rounded-xl text-xs font-semibold border border-[var(--hc-rule)] text-[var(--hc-text)] hover:border-[var(--hc-accent)] hover:text-[var(--hc-accent)] disabled:opacity-50 cursor-pointer"
-                    >
-                      {videoProgress !== null
-                        ? `Recording ${Math.round(videoProgress * 100)}%…`
-                        : "▶ 4:5 MP4"}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={videoProgress !== null}
-                      onClick={() => void handleExportTakeVideo("story")}
-                      className="ui-btn py-2 rounded-xl text-xs font-semibold border border-[var(--hc-rule)] text-[var(--hc-text)] hover:border-[var(--hc-accent)] hover:text-[var(--hc-accent)] disabled:opacity-50 cursor-pointer"
-                    >
-                      {videoProgress !== null
-                        ? `Recording ${Math.round(videoProgress * 100)}%…`
-                        : "▶ 9:16 MP4"}
-                    </button>
-                  </div>
-                ) : (
-                  <div className="text-center text-[11px] text-[var(--hc-text-secondary)]">
-                    {UNSUPPORTED_VIDEO_MESSAGE}
-                  </div>
-                )
+                <div className="space-y-1.5">
+                  {videoSupported ? (
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      <button
+                        type="button"
+                        disabled={videoProgress !== null}
+                        onClick={() => void handleExportTakeVideo("portrait")}
+                        className="ui-btn py-2 rounded-xl text-xs font-semibold border border-[var(--hc-rule)] text-[var(--hc-text)] hover:border-[var(--hc-accent)] hover:text-[var(--hc-accent)] disabled:opacity-50 cursor-pointer"
+                      >
+                        {videoProgress !== null
+                          ? `${Math.round(videoProgress * 100)}%…`
+                          : "▶ 4:5 MP4"}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={videoProgress !== null}
+                        onClick={() => void handleExportTakeVideo("story")}
+                        className="ui-btn py-2 rounded-xl text-xs font-semibold border border-[var(--hc-rule)] text-[var(--hc-text)] hover:border-[var(--hc-accent)] hover:text-[var(--hc-accent)] disabled:opacity-50 cursor-pointer"
+                      >
+                        ▶ 9:16 MP4
+                      </button>
+                      <button
+                        type="button"
+                        disabled={videoProgress !== null}
+                        onClick={() => void handleExportTakeVideo("landscape")}
+                        className="ui-btn py-2 rounded-xl text-xs font-semibold border border-[var(--hc-rule)] text-[var(--hc-text)] hover:border-[var(--hc-accent)] hover:text-[var(--hc-accent)] disabled:opacity-50 cursor-pointer"
+                      >
+                        ▶ 16:9 MP4
+                      </button>
+                      <button
+                        type="button"
+                        disabled={videoProgress !== null}
+                        onClick={() => void handleExportTakeGif()}
+                        className="ui-btn py-2 rounded-xl text-xs font-semibold border border-[var(--hc-rule)] text-[var(--hc-text)] hover:border-[var(--hc-accent)] hover:text-[var(--hc-accent)] disabled:opacity-50 cursor-pointer"
+                      >
+                        4:5 GIF
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="space-y-1.5 text-center">
+                      <button
+                        type="button"
+                        disabled={videoProgress !== null}
+                        onClick={() => void handleExportTakeGif()}
+                        className="ui-btn w-full py-2 rounded-xl text-xs font-semibold border border-[var(--hc-rule)] text-[var(--hc-text)] hover:border-[var(--hc-accent)] hover:text-[var(--hc-accent)] disabled:opacity-50 cursor-pointer"
+                      >
+                        {videoProgress !== null
+                          ? `Encoding GIF ${Math.round(videoProgress * 100)}%…`
+                          : "Save 4:5 looping GIF"}
+                      </button>
+                      <div className="text-[11px] text-[var(--hc-text-secondary)]">
+                        {UNSUPPORTED_VIDEO_MESSAGE}
+                      </div>
+                    </div>
+                  )}
+                </div>
               )}
               {feedback && (
                 <div className="text-center text-xs font-medium text-[#1F7A4D]">
