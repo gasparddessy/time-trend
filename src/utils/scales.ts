@@ -645,7 +645,7 @@ export function getStoryKeyYear(
         }
       }
     }
-    return best && bestJump >= 0.35 ? { keyYear: best, jump: bestJump } : null;
+    return best && bestJump >= 0.15 ? { keyYear: best, jump: bestJump } : null;
   };
 
   if (accentTrend) {

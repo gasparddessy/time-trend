@@ -15,7 +15,13 @@ export type StoryPresetId =
   | "reach"
   | "energy"
   | "great_acceleration"
-  | "information";
+  | "information"
+  | "child_survival"
+  | "wealth_per_person"
+  | "carbon_emissions"
+  | "solar_power_price"
+  | "reading_genes"
+  | "plastic";
 
 export const DEFAULT_FRAME_LINE =
   "2 million years of human history on one fair log scale, where every era gets room.";
@@ -221,6 +227,168 @@ export const ALL_STORY_PRESETS: readonly StoryPreset[] = [
       "Computing power per dollar climbed from mechanical tabulators to modern AI clusters.",
     frameLine: DEFAULT_FRAME_LINE,
     subheading: "Fair 1:1 log scale · 1800 → Present",
+    theme: "light",
+    showCredit: true,
+    source: "human",
+  },
+  {
+    id: "child_survival",
+    presetId: "child_survival",
+    order: 9,
+    hidden: true, // Pending Gaspard's opening take wording approval (WP14.7)
+    addedAt: "2026-11-29",
+    openingTakePlaceholder:
+      "Placeholder awaiting Gaspard's opening take on child survival.",
+    label: "Child Survival",
+    shortLabel: "Child survival",
+    trendIds: ["child_mortality"],
+    accentTrendId: "child_mortality",
+    pinnedTrendIds: ["child_mortality"],
+    yOffsets: {},
+    timeWindow: "modern",
+    yMode: "multi",
+    yRatio: 1.0,
+    p: 0.55,
+    hook: "For most of history, almost half of children died before 15.",
+    headline:
+      "Global mortality before age 15 fell 10× from 43.3% in 1800 to 4.3% today.",
+    frameLine: DEFAULT_FRAME_LINE,
+    subheading: "Fair 1:1 log scale · 1800 → Present",
+    theme: "light",
+    showCredit: true,
+    source: "human",
+  },
+  {
+    id: "wealth_per_person",
+    presetId: "wealth_per_person",
+    order: 10,
+    hidden: true, // Pending Gaspard's opening take wording approval (WP14.7)
+    addedAt: "2026-11-29",
+    openingTakePlaceholder:
+      "Placeholder awaiting Gaspard's opening take on wealth per person.",
+    label: "Wealth per Person",
+    shortLabel: "Wealth",
+    trendIds: ["gdp_per_capita"],
+    accentTrendId: "gdp_per_capita",
+    pinnedTrendIds: ["gdp_per_capita"],
+    yOffsets: {},
+    timeWindow: "holocene",
+    yMode: "multi",
+    yRatio: 1.0,
+    p: 0.55,
+    hook: "The average person is over 15× richer than in 1820.",
+    headline:
+      "Average world GDP per person rose from $1,102 in 1820 to $16,600 today.",
+    frameLine: DEFAULT_FRAME_LINE,
+    subheading: "Fair 1:1 log scale · 10k ya → Present",
+    theme: "light",
+    showCredit: true,
+    source: "human",
+  },
+  {
+    id: "carbon_emissions",
+    presetId: "carbon_emissions",
+    order: 11,
+    hidden: true, // Pending Gaspard's opening take wording approval (WP14.7)
+    addedAt: "2026-11-29",
+    openingTakePlaceholder:
+      "Placeholder awaiting Gaspard's opening take on carbon emissions.",
+    label: "Carbon Emissions",
+    shortLabel: "Carbon",
+    trendIds: ["co2_emissions"],
+    accentTrendId: "co2_emissions",
+    pinnedTrendIds: ["co2_emissions"],
+    yOffsets: {},
+    timeWindow: "modern",
+    yMode: "multi",
+    yRatio: 1.0,
+    p: 0.55,
+    hook: "Fossil CO₂ went from almost nothing to 37 billion tonnes a year.",
+    headline:
+      "Annual fossil CO₂ emissions rose over 4,000× from 0.009 Gt in 1750 to 37.4 Gt today.",
+    frameLine: DEFAULT_FRAME_LINE,
+    subheading: "Fair 1:1 log scale · 1800 → Present",
+    theme: "light",
+    showCredit: true,
+    source: "human",
+  },
+  {
+    id: "solar_power_price",
+    presetId: "solar_power_price",
+    order: 12,
+    hidden: true, // Pending Gaspard's opening take wording approval (WP14.7)
+    addedAt: "2026-11-29",
+    openingTakePlaceholder:
+      "Placeholder awaiting Gaspard's opening take on solar power price.",
+    label: "Solar Power Price",
+    shortLabel: "Solar",
+    trendIds: ["solar_pv_price"],
+    accentTrendId: "solar_pv_price",
+    pinnedTrendIds: ["solar_pv_price"],
+    yOffsets: {},
+    timeWindow: "century",
+    yMode: "multi",
+    yRatio: 1.0,
+    p: 0.55,
+    hook: "Solar panels got 99% cheaper in one lifetime.",
+    headline:
+      "Solar PV module prices fell ÷480 from $125/W in 1976 to $0.26/W today.",
+    frameLine: DEFAULT_FRAME_LINE,
+    subheading: "Fair 1:1 log scale · 1900 → Present",
+    theme: "light",
+    showCredit: true,
+    source: "human",
+  },
+  {
+    id: "reading_genes",
+    presetId: "reading_genes",
+    order: 13,
+    hidden: true, // Pending Gaspard's opening take wording approval (WP14.7)
+    addedAt: "2026-11-29",
+    openingTakePlaceholder:
+      "Placeholder awaiting Gaspard's opening take on genome sequencing.",
+    label: "Reading Your Genes",
+    shortLabel: "Genes",
+    trendIds: ["genome_sequencing_cost"],
+    accentTrendId: "genome_sequencing_cost",
+    pinnedTrendIds: ["genome_sequencing_cost"],
+    yOffsets: {},
+    timeWindow: "century",
+    yMode: "multi",
+    yRatio: 1.0,
+    p: 0.55,
+    hook: "Reading a human genome fell from $95M to $500.",
+    headline:
+      "DNA sequencing cost per human genome dropped nearly 200,000× since 2001.",
+    frameLine: DEFAULT_FRAME_LINE,
+    subheading: "Fair 1:1 log scale · 1900 → Present",
+    theme: "light",
+    showCredit: true,
+    source: "human",
+  },
+  {
+    id: "plastic",
+    presetId: "plastic",
+    order: 14,
+    hidden: true, // Pending Gaspard's opening take wording approval (WP14.7)
+    addedAt: "2026-11-29",
+    openingTakePlaceholder:
+      "Placeholder awaiting Gaspard's opening take on plastic production.",
+    label: "Plastic Production",
+    shortLabel: "Plastic",
+    trendIds: ["plastic_production"],
+    accentTrendId: "plastic_production",
+    pinnedTrendIds: ["plastic_production"],
+    yOffsets: {},
+    timeWindow: "century",
+    yMode: "multi",
+    yRatio: 1.0,
+    p: 0.55,
+    hook: "We made 2 million tonnes of plastic in 1950. Now 460 million a year.",
+    headline:
+      "Global annual plastic production climbed 230× from 2 Mt in 1950 to 460 Mt today.",
+    frameLine: DEFAULT_FRAME_LINE,
+    subheading: "Fair 1:1 log scale · 1900 → Present",
     theme: "light",
     showCredit: true,
     source: "human",
