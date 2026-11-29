@@ -1457,16 +1457,18 @@ export function computeCalmXAxisTicks(params: {
       spanYears <= 35
         ? [5, 10]
         : spanYears <= 90
-          ? [15, 20, 25]
+          ? [20, 25]
           : spanYears <= 160
-            ? [25, 30, 40, 50]
-            : [50, 60, 75, 100];
-    const step = isMobile
-      ? candidateSteps[Math.min(candidateSteps.length - 1, 1)]
-      : candidateSteps[0];
+            ? [30, 40, 50]
+            : [50, 60, 75];
+    const step = candidateSteps[0];
 
-    const firstGridYear = Math.ceil((startYear + step * 0.6) / step) * step;
-    for (let yr = firstGridYear; yr <= currentYear - step * 0.45; yr += step) {
+    // Anchor intermediate ticks to clean round multiples (or clean offsets from startYear like 1820 -> 1870 -> 1920 -> 1970)
+    const startOffsetYear =
+      startYear % step === 0
+        ? startYear + step
+        : startYear + step;
+    for (let yr = startOffsetYear; yr <= currentYear - step * 0.45; yr += step) {
       const x = xScaleLinear(yearsSinceYear(yr), layout, scaleProfile.linearStartYbp);
       const isKeyMatch = Boolean(keyMomentTick && keyMomentTick.label === String(yr));
       const cand = makeTick(String(yr), x, "middle", isKeyMatch);
@@ -1544,30 +1546,49 @@ export function computeCalmXAxisTicks(params: {
 }
 
 /**
- * WP10: Relaxes inline right-edge endpoint labels so two curves ending near the
- * same Y-height never collide (minimum 18px vertical separation).
+ * WP10 + Falling-curve fix: Relaxes inline right-edge endpoint labels so two curves
+ * ending near the same Y-height never collide (minimum 18px vertical separation),
+ * AND places falling-curve endpoints cleanly in the right margin (`x = plotRight + 6`,
+ * `anchor = "start"`) so labels like `8.5%` never cross the descending line.
  */
 export function computeInlineEndpointLabels(params: {
   seriesPaths: ReadonlyArray<{ trend: Trend; pts: RenderedPoint[] }>;
   layout: ChartLayout;
   isMobile: boolean;
-}): Array<{ trendId: string; y: number; box: RectBox }> {
+}): Array<{
+  trendId: string;
+  x: number;
+  y: number;
+  anchor: "start" | "end";
+  box: RectBox;
+}> {
   const { seriesPaths, layout, isMobile } = params;
   const plotTop = layout.padTop;
   const plotBottom = layout.height - layout.padBottom;
   const plotRight = layout.width - layout.padRight;
   const minGap = isMobile ? 16 : 18;
   const boxH = isMobile ? 13 : 14;
-  const estW = isMobile ? 64 : 78;
+  const estW = isMobile ? 54 : 74;
 
   const items = seriesPaths
     .map(({ trend, pts }) => {
       const latest = pts[pts.length - 1];
       if (!latest) return null;
-      const rawY = Math.max(plotTop + 4, Math.min(plotBottom - 8, latest.y - 10));
-      return { trendId: trend.id, y: rawY };
+      const prev = pts.length >= 2 ? pts[pts.length - 2] : null;
+      const isFallingAtEnd = Boolean(prev && latest.y > prev.y + 4);
+      const x = isFallingAtEnd ? plotRight + 6 : plotRight;
+      const anchor: "start" | "end" = isFallingAtEnd ? "start" : "end";
+      const rawY = isFallingAtEnd
+        ? Math.max(plotTop + 10, Math.min(plotBottom - 4, latest.y + 4))
+        : Math.max(plotTop + 4, Math.min(plotBottom - 8, latest.y - 10));
+      return { trendId: trend.id, x, y: rawY, anchor };
     })
-    .filter((x): x is { trendId: string; y: number } => Boolean(x));
+    .filter(
+      (
+        x
+      ): x is { trendId: string; x: number; y: number; anchor: "start" | "end" } =>
+        Boolean(x)
+    );
 
   items.sort((a, b) => a.y - b.y);
   for (let i = 1; i < items.length; i++) {
@@ -1575,8 +1596,8 @@ export function computeInlineEndpointLabels(params: {
       items[i].y = items[i - 1].y + minGap;
     }
   }
-  if (items.length > 0 && items[items.length - 1].y > plotBottom - 6) {
-    items[items.length - 1].y = plotBottom - 6;
+  if (items.length > 0 && items[items.length - 1].y > plotBottom - 4) {
+    items[items.length - 1].y = plotBottom - 4;
     for (let i = items.length - 2; i >= 0; i--) {
       if (items[i + 1].y - items[i].y < minGap) {
         items[i].y = Math.max(plotTop + 2, items[i + 1].y - minGap);
@@ -1586,8 +1607,15 @@ export function computeInlineEndpointLabels(params: {
 
   return items.map((it) => ({
     trendId: it.trendId,
+    x: it.x,
     y: it.y,
-    box: { x: plotRight - estW, y: it.y - boxH + 2, w: estW, h: boxH },
+    anchor: it.anchor,
+    box: {
+      x: it.anchor === "start" ? it.x : it.x - estW,
+      y: it.y - boxH + 2,
+      w: estW,
+      h: boxH,
+    },
   }));
 }
 

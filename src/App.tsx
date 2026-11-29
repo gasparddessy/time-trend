@@ -470,8 +470,33 @@ export default function App() {
           </span>
         </button>
 
-        {/* Minimal Hamburger Menu (44x44 touch target) */}
-        <div className="relative">
+        {/* Quiet Top-Right Quick Share Icon + Minimal Hamburger Menu (44x44 touch targets) */}
+        <div className="relative flex items-center gap-0.5">
+          {!isStoriesRoute && !isScrollRoute && !isWhyRoute && !isTermsRoute && (
+            <button
+              type="button"
+              onClick={() => setShareTrigger((n) => n + 1)}
+              aria-label="Share this curve"
+              title="Share this curve"
+              className="ui-btn w-11 h-11 rounded-xl text-[var(--hc-text-secondary)] hover:text-[var(--hc-text)] hover:bg-[var(--hc-subtle)] flex items-center justify-center cursor-pointer"
+            >
+              <svg
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8" />
+                <polyline points="16 6 12 2 8 6" />
+                <line x1="12" y1="2" x2="12" y2="15" />
+              </svg>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setMenuOpen((o) => !o)}
@@ -670,10 +695,12 @@ export default function App() {
               onSaveCard={handleSaveCurrentCard}
               externalShareTrigger={shareTrigger}
               onCompareWithTrend={store.compareWithTrend}
+              onApplyCardPatch={store.applyCardPatch}
               onRemoveTrend={store.removeTrendFromCard}
               onPromoteHero={store.promoteHeroTrend}
               onUndo={store.undoLastChange}
               canUndo={store.canUndo}
+              lastUndoLabel={store.lastUndoLabel}
               onOpenExplorer={handleOpenExplorer}
               onQuickEditPrompt={handleQuickEditPrompt}
               onStartRemix={(sourceId) => {

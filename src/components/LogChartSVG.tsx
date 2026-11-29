@@ -3,6 +3,7 @@ import { TIME_WINDOWS, yearsSinceYear } from "../data/builtinTrends";
 import { STORY_PRESETS, type StoryPreset } from "../data/stories";
 import type {
   AxisMode,
+  CardPatch,
   HoverSelection,
   RenderedPoint,
   ShareFormat,
@@ -11,6 +12,7 @@ import type {
   TimeWindowId,
   Trend,
 } from "../types/trend";
+import { buildOneTapAiSuggestions } from "../utils/aiSuggestions";
 import { trackEvent } from "../utils/analytics";
 import {
   clearCarouselSessionInteracted,
@@ -24,12 +26,7 @@ import {
   SEEN_DWELL_THRESHOLD_MS,
 } from "../utils/storySelection";
 import { getClientDeviceId } from "../utils/deviceId";
-import {
-  findOpposingTakesPair,
-  formatReactionSummaryLine,
-  getVoteToTakePrompt,
-  shouldShowReactionPercentages,
-} from "../utils/voteDisplay";
+import { findOpposingTakesPair } from "../utils/voteDisplay";
 import { recordComboClientEvent } from "../utils/comboTracker";
 import { computeEraBands } from "../utils/eraBands";
 import {
@@ -43,7 +40,11 @@ import {
   exportChartAsSvg,
   triggerDownload,
 } from "../utils/exporters";
-import { formatValueHuman, formatValueSci } from "../utils/formatters";
+import {
+  formatCompactEndpoint,
+  formatValueHuman,
+  formatValueSci,
+} from "../utils/formatters";
 import { buildHookStyleVariants } from "../utils/hookStyles";
 import {
   computeCalmXAxisTicks,
@@ -127,10 +128,12 @@ interface LogChartSVGProps {
   onChangeTheme: (theme: StoryTheme) => void;
   onChangeShowCredit: (show: boolean) => void;
   onCompareWithTrend: (trendId: string) => void;
+  onApplyCardPatch?: (patch: CardPatch, summary?: string) => Trend[];
   onRemoveTrend?: (id: string) => void;
   onPromoteHero?: (id: string) => void;
   onUndo?: () => void;
   canUndo?: boolean;
+  lastUndoLabel?: string | null;
   onOpenExplorer?: (mode?: "edit_card" | "new_card") => void;
   onQuickEditPrompt?: (prompt: string) => void;
   onStartRemix?: (sourceId: string) => void;
@@ -192,10 +195,12 @@ export function LogChartSVG({
   onChangeTheme,
   onChangeShowCredit,
   onCompareWithTrend,
+  onApplyCardPatch,
   onRemoveTrend,
   onPromoteHero,
   onUndo,
   canUndo = false,
+  lastUndoLabel = null,
   onOpenExplorer,
   onQuickEditPrompt,
   onStartRemix,
@@ -1120,18 +1125,10 @@ export function LogChartSVG({
     [activeTrends]
   );
 
-  // Phase 11: Community takes + one-tap Hope/Worry reaction split per card
+  // Phase 11: Community takes + 1-tap AI suggestions cycle
   const [cardTakes, setCardTakes] = useState<UiCommunityTake[]>([]);
   const [improvedBy, setImprovedBy] = useState<string[]>([]);
-  const [reactionSummary, setReactionSummary] = useState<{
-    hope: number;
-    worry: number;
-    total: number;
-    hopePct: number;
-    worryPct: number;
-  }>({ hope: 0, worry: 0, total: 0, hopePct: 50, worryPct: 50 });
-  const [userReaction, setUserReaction] = useState<"hope" | "worry" | null>(null);
-  const [takesLoaded, setTakesLoaded] = useState(false);
+  const [hookCycleIndex, setHookCycleIndex] = useState(0);
   const [takeModalOpen, setTakeModalOpen] = useState(false);
   const [takeModalMode, setTakeModalMode] = useState<"take" | "improve">("take");
   const [takeInitialStance, setTakeInitialStance] = useState<
@@ -1183,63 +1180,41 @@ export function LogChartSVG({
   useEffect(() => {
     if (isEmbed || isClassroom) return;
     let cancelled = false;
-    setTakesLoaded(false);
     setImprovedBy([]);
-    try {
-      const saved = window.localStorage.getItem(`hc_react_${currentStory.id}`);
-      setUserReaction(saved === "hope" || saved === "worry" ? saved : null);
-    } catch {
-      setUserReaction(null);
-    }
+    setHookCycleIndex(0);
     fetch(`/api/takes?cardKey=${encodeURIComponent(currentStory.id)}`)
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (cancelled || !data) return;
         setCardTakes(Array.isArray(data.takes) ? data.takes : []);
         setImprovedBy(Array.isArray(data.improvedBy) ? data.improvedBy : []);
-        if (data.reactions) setReactionSummary(data.reactions);
       })
-      .catch(() => {})
-      .finally(() => {
-        if (!cancelled) setTakesLoaded(true);
-      });
+      .catch(() => {});
     return () => {
       cancelled = true;
     };
   }, [currentStory.id, isEmbed, isClassroom]);
 
-  const handleVoteReaction = async (kind: "hope" | "worry") => {
-    if (userReaction) return;
-    markFirstInteraction("reaction");
-    setUserReaction(kind);
-    try {
-      window.localStorage.setItem(`hc_react_${currentStory.id}`, kind);
-    } catch {
-      // Ignore storage error
-    }
-    try {
-      const res = await fetch("/api/takes", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "X-Device-Id": getClientDeviceId(),
-        },
-        body: JSON.stringify({
-          action: "react",
-          cardKey: currentStory.id,
-          reaction: kind,
-        }),
-      });
-      if (res.ok) {
-        const data = (await res.json()) as {
-          reactions?: typeof reactionSummary;
-        };
-        if (data.reactions) setReactionSummary(data.reactions);
-      }
-    } catch {
-      // Non-blocking
-    }
-  };
+  const oneTapSuggestions = useMemo(
+    () =>
+      buildOneTapAiSuggestions({
+        activeTrends,
+        allTrends,
+        currentStory,
+        timeWindow,
+        yMode,
+        theme: currentStory.theme,
+        hookCycleIndex,
+      }),
+    [
+      activeTrends,
+      allTrends,
+      currentStory,
+      timeWindow,
+      yMode,
+      hookCycleIndex,
+    ]
+  );
 
   const handleLikeTake = async (takeId: string) => {
     if (likedTakeIds.has(takeId)) return;
@@ -1879,7 +1854,9 @@ export function LogChartSVG({
                 const relaxed = inlineEndpointLayout.find(
                   (e) => e.trendId === trend.id
                 );
+                const labelX = relaxed?.x ?? plotRight;
                 const labelY = relaxed?.y ?? Math.max(plotTop - 4, latest.y - 10);
+                const labelAnchor = relaxed?.anchor ?? "end";
                 const seriesColor =
                   seriesIdx === 0 ? palette.accent : palette.textSecondary;
                 const labelText =
@@ -1888,13 +1865,15 @@ export function LogChartSVG({
                         trend.points[0].value,
                         trend.points[trend.points.length - 1].value
                       )
-                    : formatValueHuman(latest.pt.value, trend.shortUnit);
+                    : isMobile && labelAnchor === "start"
+                      ? formatCompactEndpoint(latest.pt.value, trend.shortUnit)
+                      : formatValueHuman(latest.pt.value, trend.shortUnit);
                 return (
                   <text
                     key={`inline-end-${trend.id}`}
-                    x={plotRight}
+                    x={labelX}
                     y={labelY}
-                    textAnchor="end"
+                    textAnchor={labelAnchor}
                     fill={seriesColor}
                     stroke={palette.bg}
                     strokeWidth="4"
@@ -2257,30 +2236,6 @@ export function LogChartSVG({
           );
         })}
 
-        {!currentStory.presetId && !isEmbed && !isClassroom && onOpenExplorer && (
-          <div className="pt-1.5 flex items-center gap-2 flex-wrap">
-            <button
-              type="button"
-              onClick={() => onOpenExplorer("edit_card")}
-              className="ui-btn inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold border border-[var(--hc-accent)]/40 bg-[var(--hc-accent)]/8 text-[var(--hc-accent)] hover:bg-[var(--hc-accent)]/14 cursor-pointer"
-            >
-              <span>✦</span>
-              <span>Edit with AI</span>
-            </button>
-            {canUndo && onUndo && (
-              <button
-                type="button"
-                onClick={() => {
-                  onUndo();
-                  showToast("Undid last change");
-                }}
-                className="ui-btn px-2.5 py-1 rounded-full text-xs font-medium border border-[var(--hc-rule)] text-[var(--hc-text-secondary)] hover:text-[var(--hc-text)] cursor-pointer"
-              >
-                ↶ Undo
-              </button>
-            )}
-          </div>
-        )}
       </div>
           </div>
         </div>
@@ -2477,115 +2432,67 @@ export function LogChartSVG({
             )}
           </div>
 
-      {/* Phase 11 v2: One-Tap Hope/Worry Reaction Split + Primary "What's your take?" & "Share" CTA */}
+      {/* Light 1-Tap AI Suggestions + Unified "Edit with AI" & "Share" Action Bar */}
       {!isEmbed && !isClassroom && activeTrends.length > 0 && (
-        <div className="order-4 mt-2.5 sm:mt-4 pt-3 border-t border-[var(--hc-rule)] space-y-2.5 sm:space-y-3.5">
-          {/* Does this curve give you hope or worry? */}
-          <div className="space-y-1.5">
-            <div className="text-[13px] font-medium text-[var(--hc-text)]">
-              Does this curve give you hope or worry?
+        <div className="order-4 mt-2 sm:mt-3 pt-2.5 border-t border-[var(--hc-rule)] space-y-2.5">
+          {/* Contextual 1-Tap AI Suggestions (replaces Hope/Worry for lighter, instant card refinement) */}
+          {oneTapSuggestions.length > 0 && onApplyCardPatch && (
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-medium text-[var(--hc-text-secondary)]">
+                  ✦ Improve in one tap
+                </span>
+                {canUndo && onUndo && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onUndo();
+                      showToast(lastUndoLabel ? `Undid: ${lastUndoLabel}` : "Undid last change");
+                    }}
+                    className="text-[11px] font-semibold text-[var(--hc-accent)] hover:underline cursor-pointer"
+                  >
+                    ↶ Undo{lastUndoLabel ? ` (${lastUndoLabel})` : ""}
+                  </button>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {oneTapSuggestions.map((sug) => (
+                  <button
+                    key={sug.id}
+                    type="button"
+                    data-first-screen-action="ai-suggestion"
+                    onClick={() => {
+                      markFirstInteraction("ai_suggestion_tap");
+                      onApplyCardPatch(sug.patch, sug.summary);
+                      if (sug.kind === "hook") {
+                        setHookCycleIndex((n) => n + 1);
+                      }
+                      showToast(sug.summary);
+                    }}
+                    className="ui-btn px-3 py-1.5 rounded-full border border-[var(--hc-rule)] bg-[var(--hc-subtle)] hover:border-[var(--hc-accent)] hover:text-[var(--hc-accent)] text-xs font-medium text-[var(--hc-text)] cursor-pointer transition-colors"
+                  >
+                    {sug.label}
+                  </button>
+                ))}
+              </div>
             </div>
-            <div className="grid grid-cols-2 gap-2.5">
-              <button
-                type="button"
-                data-first-screen-action="hope"
-                disabled={Boolean(userReaction)}
-                onClick={() => void handleVoteReaction("hope")}
-                className={`ui-btn min-h-[42px] px-4 py-1.5 rounded-full border text-sm font-medium cursor-pointer transition-colors ${
-                  userReaction === "hope"
-                    ? "border-[#1F7A4D] bg-[#1F7A4D]/10 text-[#1F7A4D] font-semibold"
-                    : "border-[var(--hc-rule)] bg-[var(--hc-surface)] text-[var(--hc-text)] hover:border-[var(--hc-text)]"
-                }`}
-              >
-                {takesLoaded &&
-                userReaction &&
-                shouldShowReactionPercentages(reactionSummary.total)
-                  ? `Hope · ${reactionSummary.hopePct}%`
-                  : userReaction === "hope"
-                    ? "Hope ✓"
-                    : "Hope"}
-              </button>
-              <button
-                type="button"
-                data-first-screen-action="worry"
-                disabled={Boolean(userReaction)}
-                onClick={() => void handleVoteReaction("worry")}
-                className={`ui-btn min-h-[42px] px-4 py-1.5 rounded-full border text-sm font-medium cursor-pointer transition-colors ${
-                  userReaction === "worry"
-                    ? "border-[var(--hc-accent)] bg-[var(--hc-accent)]/10 text-[var(--hc-accent)] font-semibold"
-                    : "border-[var(--hc-rule)] bg-[var(--hc-surface)] text-[var(--hc-text)] hover:border-[var(--hc-text)]"
-                }`}
-              >
-                {takesLoaded &&
-                userReaction &&
-                shouldShowReactionPercentages(reactionSummary.total)
-                  ? `Worry · ${reactionSummary.worryPct}%`
-                  : userReaction === "worry"
-                    ? "Worry ✓"
-                    : "Worry"}
-              </button>
-            </div>
-            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-[var(--hc-text-secondary)]">
-              <span>
-                {formatReactionSummaryLine({
-                  loaded: takesLoaded,
-                  userReaction,
-                  total: reactionSummary.total,
-                  hopePct: reactionSummary.hopePct,
-                  worryPct: reactionSummary.worryPct,
-                  takesCount: cardTakes.length,
-                })}
-              </span>
-              {userReaction &&
-                (() => {
-                  const prompt = getVoteToTakePrompt(userReaction);
-                  return (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        markFirstInteraction("vote_to_take");
-                        setShareTargetTake(null);
-                        setTakeModalMode("take");
-                        setTakeInitialStance(prompt.stance);
-                        setTakeModalOpen(true);
-                      }}
-                      className="font-semibold text-[var(--hc-accent)] hover:underline cursor-pointer shrink-0"
-                    >
-                      {prompt.label}
-                    </button>
-                  );
-                })()}
-            </div>
-          </div>
+          )}
 
-          {/* Primary CTA row: "What's your take?" on curated stories; "Edit with AI" on custom/new cards */}
+          {/* Single Unified Primary CTA Row: "Edit with AI" + "Share" */}
           <div className="grid grid-cols-[1.55fr_1fr] gap-2.5">
-            {!currentStory.presetId && onOpenExplorer ? (
-              <button
-                type="button"
-                data-first-screen-action="take"
-                onClick={() => {
-                  markFirstInteraction("edit_with_ai");
-                  onOpenExplorer("edit_card");
-                }}
-                className="ui-btn min-h-[46px] px-4 py-2.5 rounded-xl bg-[var(--hc-accent)] hover:opacity-95 text-white text-[15px] font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-              >
-                <span aria-hidden="true">✦</span>
-                <span>Edit with AI</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                data-first-screen-action="take"
-                onClick={() => {
-                  markFirstInteraction("take_open");
-                  setChatOpen(true);
-                }}
-                className="ui-btn min-h-[46px] px-4 py-2.5 rounded-xl bg-[var(--hc-accent)] hover:opacity-95 text-white text-[15px] font-semibold inline-flex items-center justify-center cursor-pointer"
-              >
-                What&apos;s your take?
-              </button>
-            )}
+            <button
+              type="button"
+              data-first-screen-action="take"
+              onClick={() => {
+                markFirstInteraction("edit_with_ai");
+                if (onOpenExplorer) onOpenExplorer("edit_card");
+                else setChatOpen(true);
+              }}
+              className="ui-btn min-h-[46px] px-4 py-2.5 rounded-xl bg-[var(--hc-accent)] hover:opacity-95 text-white text-[15px] font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <span aria-hidden="true">✦</span>
+              <span>Edit with AI</span>
+            </button>
             <button
               type="button"
               data-first-screen-action="share"
@@ -2655,6 +2562,16 @@ export function LogChartSVG({
                   {cardTakes.length} {cardTakes.length === 1 ? "take" : "takes"} on this curve
                 </span>
                 <div className="flex items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      markFirstInteraction("take_open");
+                      setChatOpen(true);
+                    }}
+                    className="font-semibold text-[var(--hc-accent)] hover:underline cursor-pointer"
+                  >
+                    + Add your take
+                  </button>
                   {opposingTakesPair && (
                     <button
                       type="button"
@@ -2811,14 +2728,7 @@ export function LogChartSVG({
           setSplitTargetPair(null);
           setTakeModalMode("take");
           setTakeDraftText(text);
-          setTakeInitialStance(
-            stance ??
-              (userReaction === "hope"
-                ? "optimistic"
-                : userReaction === "worry"
-                  ? "worried"
-                  : "neutral")
-          );
+          setTakeInitialStance(stance ?? "neutral");
           setTakeModalOpen(true);
         }}
         onConfirmFix={({ kind, suggestion, sourceUrl }) => {
