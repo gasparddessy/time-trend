@@ -44,7 +44,7 @@ import {
   loadSavedCards,
   saveCardDraft,
 } from "./utils/savedCards";
-import { APP_PUBLIC_URL, encodeStoryQuery } from "./utils/urlState";
+import { APP_PUBLIC_URL, encodeStoryPath } from "./utils/urlState";
 
 function checkIsStoriesRoute(): boolean {
   if (typeof window === "undefined") return false;
@@ -219,8 +219,7 @@ export default function App() {
         window.location.pathname.startsWith("/why") ||
         window.location.pathname.startsWith("/terms"))
     ) {
-      const qs = encodeStoryQuery(store.currentStory);
-      window.history.pushState(null, "", `/${qs}`);
+      window.history.pushState(null, "", encodeStoryPath(store.currentStory));
     }
     setIsStoriesRoute(false);
     setIsScrollRoute(false);
@@ -231,8 +230,7 @@ export default function App() {
   const handleOpenGalleryStory = (story: StoryPreset | Story) => {
     store.applyStoryPreset(story);
     if (typeof window !== "undefined") {
-      const qs = encodeStoryQuery(story);
-      window.history.pushState(null, "", `/${qs}`);
+      window.history.pushState(null, "", encodeStoryPath(story));
     }
     setIsStoriesRoute(false);
     setIsScrollRoute(false);
@@ -351,7 +349,7 @@ export default function App() {
 
   // Compact Embed Shell (/?embed=1) for Substack, Notion, blogs & articles
   if (isEmbed) {
-    const fullLink = `${APP_PUBLIC_URL}/${encodeStoryQuery(store.currentStory)}`;
+    const fullLink = `${APP_PUBLIC_URL}${encodeStoryPath(store.currentStory)}`;
     return (
       <div className="w-full min-h-screen bg-[#070C18] p-2 sm:p-3 flex flex-col gap-2">
         <LogChartSVG

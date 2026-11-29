@@ -28,7 +28,8 @@ import { resolveOpeningRotationStory } from "../utils/storyRotation";
 import { sanitizeTrendInput } from "../utils/trendSanitizer";
 import {
   decodeViewFromUrl,
-  encodeStoryQuery,
+  encodeStoryPath,
+  rewriteLegacyStoryQuery,
   type DecodedUrlView,
 } from "../utils/urlState";
 
@@ -284,18 +285,44 @@ export function useTrendsStore() {
     return () => window.clearTimeout(timer);
   }, [activeTrends, timeWindow, yMode, currentStory.id]);
 
-  // Sync view state quietly to URL via history.replaceState once user interacts or opened a share link
+  // WP14.1: Immediately rewrite legacy `/?s=<slug>` URLs to `/s/<slug>` on load
   useEffect(() => {
-    if (typeof window === "undefined" || !hasUserNavigated) return;
+    if (typeof window === "undefined") return;
+    const rewritten = rewriteLegacyStoryQuery(
+      window.location.pathname,
+      window.location.search
+    );
+    if (rewritten) {
+      window.history.replaceState(null, "", rewritten);
+    }
+  }, []);
+
+  // WP14.1: Sync story path (`/s/<slug>`) via history.replaceState + update document.title
+  const initialStoryIdRef = useRef<string>(currentStory.id);
+  useEffect(() => {
+    if (typeof document !== "undefined" && currentStory.hook) {
+      document.title = `${currentStory.hook} — Humanity Curve`;
+    }
+    if (typeof window === "undefined") return;
     if (
       window.location.pathname.startsWith("/stories") ||
       window.location.pathname.startsWith("/scroll") ||
-      new URLSearchParams(window.location.search).get("mode") === "classroom"
+      window.location.pathname.startsWith("/why") ||
+      window.location.pathname.startsWith("/terms") ||
+      new URLSearchParams(window.location.search).get("mode") === "classroom" ||
+      new URLSearchParams(window.location.search).get("embed") === "1"
     ) {
       return;
     }
-    const qs = encodeStoryQuery(currentStory);
-    const nextUrl = `/${qs}`;
+    if (!hasUserNavigated && !window.location.pathname.startsWith("/s/")) {
+      return;
+    }
+    const existingTake = new URLSearchParams(window.location.search).get("take");
+    const preserveTakeId =
+      existingTake && currentStory.id === initialStoryIdRef.current
+        ? existingTake
+        : null;
+    const nextUrl = encodeStoryPath(currentStory, { preserveTakeId });
     const curUrl = `${window.location.pathname}${window.location.search}`;
     if (curUrl !== nextUrl) {
       window.history.replaceState(null, "", nextUrl);
