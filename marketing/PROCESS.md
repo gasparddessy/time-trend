@@ -20,7 +20,25 @@ Ping `@GaspardBelgium` only when something is blocked, or when recommending an i
 
 **Start of queue on that date.** All **28** posts in [posts-queue.json](./posts-queue.json) were `pending`. None were live.
 
-**First post, not live.** Next item is `day01_s1` (Day 1 morning, story `weapons`, format `card_4x5`, asset `marketing/assets/cards/3_weapons_x.png`). The official morning window (`08:30–09:30 UTC`) had passed. A same-evening attempt to upload that card to X failed with client-forbidden / billing-scope-missing (`developer.billing.write`). No main post, no Reply #1, no metrics. `day01_s1` stays `pending` until a real publish succeeds. The lesson is in [LEARNINGS.md](./LEARNINGS.md). The attempt is in [feedback-log.md](./feedback-log.md).
+**First post, not live.** Next item is `day01_s1` (Day 1 morning, story `weapons`, format `card_4x5`, asset `marketing/assets/cards/3_weapons_x.png`). The official morning window (`08:30–09:30 UTC`) had passed. A same-evening attempt to upload that card to X failed with client-forbidden / billing-scope-missing (`developer.billing.write`). No main post, no Reply #1, no metrics. `day01_s1` stays `pending` until a real publish succeeds. The lesson is in [LEARNINGS.md](./LEARNINGS.md). The attempt is in [feedback-log.md](./feedback-log.md). The 30 Nov 2026 decision below records the later Share Studio post.
+
+---
+
+## Decision (30 Nov 2026, Asia/Singapore)
+
+Gaspard Dessy changed posting to **one post a day on X** as `@GaspardBelgium`. The evening post is gone. This decision replaces the 2-posts-per-day line in the 28 Nov decision. Sweeps, measurement, and safety stay as they were.
+
+What already changed outside this folder:
+
+- The Hucurve bot's evening X post routine was deleted.
+- The morning routine was renamed to the daily X post. The schedule is unchanged: every day around `16:30 SGT` / `08:30 UTC` (window `08:30–09:30 UTC` / `16:30–17:30 SGT`). The routine is still **paused**. Posting has not resumed.
+- Each day it runs, it takes the next `pending` item in [posts-queue.json](./posts-queue.json) order. `slot` may be `morning` or `evening`. Former evening items stay in the queue. At most one queue item per calendar day (Asia/Singapore).
+- X only. Instagram, LinkedIn, and Threads are not in this daily cadence.
+- Preferred image-post path since 29 Nov 2026: hucurve.com Share Studio in the browser, logged in as `@GaspardBelgium`.
+
+The `cadence` object in [posts-queue.json](./posts-queue.json) still says `posts_per_day` `2` and still names an evening window. This decision is the live rule. This pull request does not edit that file.
+
+**Queue note for `day01_s1` (do not post it again).** On 29 Nov 2026 the Share Studio Weapons post went out: https://x.com/GaspardBelgium/status/2126862846697107579. It matches `day01_s1` (story `weapons`, card `marketing/assets/cards/3_weapons_x.png`). The live main post already contains the story URL `https://www.hucurve.com/s/weapons?utm_source=x&utm_medium=social`. Do not add a second link reply unless Gaspard asks. [posts-queue.json](./posts-queue.json) still shows `day01_s1` as `pending`. Record that item as `published` with that URL. Do not post it again. This pull request does not change the queue `status`.
 
 ---
 
@@ -44,14 +62,13 @@ On a successful publish, update only that item's `status` to `published`. Record
 
 ## Daily posts
 
-Two posts a day, about 7–8 hours apart. Take the next `pending` item for that slot. Skip nothing else in front of it.
+One post a day on X as `@GaspardBelgium`. The daily X post routine is still paused. When it runs, take the next `pending` item in [posts-queue.json](./posts-queue.json) order. Publish that item whether `slot` is `morning` or `evening`. At most one queue item per calendar day (Asia/Singapore).
 
-| Slot | Window (UTC) | What to publish |
+| Post | Window | What to publish |
 | --- | --- | --- |
-| Morning | `08:30–09:30` | Next `pending` item with `slot: "morning"`. |
-| Evening | `15:30–17:00` | Next `pending` item with `slot: "evening"`. |
+| Daily X post | `08:30–09:30 UTC` (`16:30–17:30 SGT`), around `16:30 SGT` / `08:30 UTC` | Next `pending` item in queue order. |
 
-If a window is missed, publish that slot the same day once the blocker is gone. Do not drop the post, and do not pull the next day's copy forward.
+A missed day does not add a second post on the next day. If the window is missed and that Singapore calendar day has no queue post yet, the same one item can go out later that day once the blocker is gone. Do not pull a later queue item forward. `day01_s1` is already live. Record it as `published` before taking the next pending item. See the 30 Nov decision.
 
 ### Main post
 
@@ -60,9 +77,15 @@ If a window is missed, publish that slot the same day once the blocker is gone. 
 - Attach the exact `asset_path` (`1080×1350` PNG or `1080×1920` MP4) unless `format` is `poll`.
 - Keep the credit on the card: `hucurve.com` and `@GaspardBelgium`. No company name on the X image.
 
+### Image posts
+
+Since 29 Nov 2026, publish an image post from hucurve.com Share Studio in the browser, logged in as `@GaspardBelgium`, not the X API.
+
 ### Immediate Reply #1
 
 Within 15–30 seconds, reply to the main post with `reply_text`. That reply carries the `hucurve.com` URL and its UTM parameters (`utm_source=x&utm_medium=grok_bot&utm_campaign=<post_id>`).
+
+If the live main post already contains the story URL, do not add a second link reply unless Gaspard asks. The 29 Nov Weapons post is in that state.
 
 ### Poll follow-up
 
@@ -71,19 +94,21 @@ For `format: "poll"`, post `answer_reply` 8–12 hours later, or as soon as the 
 ### If the publish fails
 
 - Leave `status` as `pending`.
-- Do not send a text-only stand-in when the slot requires media.
+- Do not send a text-only stand-in when the item requires media.
 - Log the attempt in [feedback-log.md](./feedback-log.md) (what was tried, the error, that nothing is live).
-- If the same step fails again, or the fix needs access you do not have, ping `@GaspardBelgium` and stop that slot. The `day01_s1` media upload is in this state.
+- If the same step fails again, or the fix needs access you do not have, ping `@GaspardBelgium` and stop that day's post. `day01_s1` is already live via Share Studio. Do not upload it again. Record the queue `status` as `published` with the URL in the 30 Nov decision.
 
 ---
 
 ## Comment sweeps (3× a day)
 
-Three sweeps on waking hours, inside the existing 3–4× routine:
+Three sweeps on waking hours, inside the existing 3–4× routine. The count is unchanged.
 
-1. After the morning post.
-2. Once between the two windows (around `12:00 UTC`).
-3. After the evening post.
+1. After the daily X post (`08:30–09:30 UTC`).
+2. Once around `12:00 UTC`.
+3. Once around `15:30–17:00 UTC`.
+
+The `15:30–17:00 UTC` pass is a comment sweep. It does not publish a post.
 
 On each sweep, read mentions and replies on recent posts. Answer from [REPLY_PLAYBOOK.md](./REPLY_PLAYBOOK.md) and [FACT_SHEET.md](./FACT_SHEET.md). Log dataset requests, corrections, and bugs in [feedback-log.md](./feedback-log.md). Stay at or under 15–20 outbound replies an hour. Do not DM anyone. Do not reply to unrelated viral threads. Ignore bad-faith insults.
 
@@ -101,7 +126,7 @@ A data-accuracy challenge is logged at `Priority: High` and flagged to `@Gaspard
 - Link clicks
 - One-line takeaway (story, format, `hook_style`)
 
-If X does not show a number, leave the cell as `—` and say so. Do not estimate. Posts that never went live stay blank. `day01_s1` has no metrics.
+If X does not show a number, leave the cell as `—` and say so. Do not estimate. Posts that never went live stay blank. `day01_s1` is live (29 Nov 2026). A 48-hour readout is not in this log yet, so those cells stay `—`.
 
 ---
 
