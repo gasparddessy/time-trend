@@ -85,7 +85,7 @@
       "format": "interactive_challenge",
       "hook_style": "optimistic",
       "asset_path": "marketing/assets/cards/1_speed_x.png",
-      "post_text": "Challenge: we hide the last 300 years of human history, and you draw where the curve goes.\n\nMost people underestimate the vertical jump by 2 to 4 orders of magnitude.",
+      "post_text": "Challenge: we hide the last 300 years of human history, and you draw where the curve goes.\n\nCan you nail the modern jump on Max Human Speed? Post your error score below.",
       "reply_text": "Play \"Guess the Curve\" on Max Human Speed or Weapons (takes 15 seconds, gives you a score card): https://www.hucurve.com/s/speed?utm_source=x&utm_medium=grok_bot&utm_campaign=day03_s2\n\nDrop your error score below 👇",
       "status": "pending"
     },

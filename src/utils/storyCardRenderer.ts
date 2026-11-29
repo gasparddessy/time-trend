@@ -210,7 +210,8 @@ export function fitTakeQuoteLayout(params: {
  */
 export function buildCardTimeSpanFootnote(
   activeTrends: Trend[],
-  maxYbp: number
+  maxYbp: number,
+  isLinearScale = false
 ): string {
   const oldestPoint = activeTrends.reduce((max, t) => {
     const firstYbp = t.points[0]?.yearsBeforePresent ?? 0;
@@ -224,7 +225,9 @@ export function buildCardTimeSpanFootnote(
     effectiveSpan >= 10_000
       ? Math.round(effectiveSpan / 100) * 100
       : Math.max(10, Math.round(effectiveSpan));
-  return `${rounded.toLocaleString("en-US")} years on one fair log scale`;
+  return isLinearScale
+    ? `${rounded.toLocaleString("en-US")} years on a linear scale`
+    : `${rounded.toLocaleString("en-US")} years on one fair log scale`;
 }
 
 /**
@@ -929,13 +932,13 @@ export function drawStoryCardOnCanvas(
       ctx.stroke();
       ctx.setLineDash([]);
 
-      ctx.textAlign = lifeW < 150 ? "right" : "center";
+      ctx.textAlign = lifeW < 180 ? "right" : "left";
       ctx.fillStyle = palette.accent;
       ctx.font = `600 ${isWide ? 13 : 16}px ${SANS}`;
       ctx.fillText(
         `Your lifetime (${lifetimeBirthYear}–Today)`,
-        lifeW < 150 ? plotRight - 8 : ox + lifeX + lifeW / 2,
-        plotTop + (isWide ? 22 : 28)
+        lifeW < 180 ? plotRight - 8 : ox + lifeX + 12,
+        plotTop + (isWide ? 24 : 30)
       );
       ctx.restore();
     }
@@ -1486,12 +1489,21 @@ export function drawStoryCardOnCanvas(
                   trend.points[trend.points.length - 1].value
                 )
               : formatValueHuman(latest.pt.value, trend.shortUnit);
+          const prevPt = pts.length >= 2 ? pts[pts.length - 2] : null;
+          const isFallingAtEnd = Boolean(prevPt && latest.y > prevPt.y + 6);
+          const nearBottom = oy + latest.y > plotBottom - 36;
+          const endX = isFallingAtEnd && nearBottom ? plotRight - 42 : plotRight;
+          const endY = isFallingAtEnd
+            ? nearBottom
+              ? Math.min(plotBottom - 10, oy + latest.y - 2)
+              : Math.min(plotBottom - 10, oy + latest.y + (isWide ? 22 : 28))
+            : Math.max(plotTop + badgeFontSize, oy + latest.y - (isWide ? 12 : 16));
           ctx.fillStyle = seriesIdx === 0 ? palette.accent : palette.textSecondary;
           drawPowerText(
             ctx,
             label,
-            plotRight,
-            Math.max(plotTop + badgeFontSize, oy + latest.y - (isWide ? 12 : 16)),
+            endX,
+            endY,
             "right",
             isWide ? 17 : 22,
             seriesIdx === 0 ? "600" : "400",
@@ -1617,7 +1629,16 @@ export function drawStoryCardOnCanvas(
       splitTakeOverlay,
       shareUrlLabel,
     });
-    const dynamicSpanLine = buildCardTimeSpanFootnote(activeTrends, maxYbp);
+    const cardScaleProfile = resolveSmartScaleProfile({
+      activeTrends,
+      maxYbp,
+      yMode: story.yMode,
+    });
+    const dynamicSpanLine = buildCardTimeSpanFootnote(
+      activeTrends,
+      maxYbp,
+      cardScaleProfile.yAxisKind === "linear" && cardScaleProfile.xAxisKind === "linear"
+    );
 
     if (isWide) {
       ctx.textAlign = "right";

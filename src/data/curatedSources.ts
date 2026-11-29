@@ -107,6 +107,36 @@ export const CURATED_TREND_SOURCES: Record<string, readonly TrendSource[]> = {
       url: "https://data.worldbank.org/indicator/NY.GDP.MKTP.PP.KD",
     },
   ],
+  solar_pv_price: [
+    {
+      title: "Our World in Data — Solar Photovoltaic Panel Prices (Nemet 2009, Farmer & Lafond 2016, IRENA 2025; constant 2025 USD/W)",
+      url: "https://ourworldindata.org/grapher/solar-pv-prices",
+    },
+    {
+      title: "IRENA — Renewable Power Generation Costs",
+      url: "https://www.irena.org/Publications",
+    },
+  ],
+  child_mortality: [
+    {
+      title: "Our World in Data — Youth Mortality Rate (Before Age 15; Gapminder historical & UN IGME 2025)",
+      url: "https://ourworldindata.org/grapher/youth-mortality-rate",
+    },
+    {
+      title: "Our World in Data — Child and Infant Mortality",
+      url: "https://ourworldindata.org/child-mortality",
+    },
+  ],
+  co2_emissions: [
+    {
+      title: "Our World in Data — Annual CO₂ Emissions (Global Carbon Budget 2025/2026, fossil fuels & industry)",
+      url: "https://ourworldindata.org/grapher/annual-co2-emissions-per-country",
+    },
+    {
+      title: "Global Carbon Project — Global Carbon Budget",
+      url: "https://globalcarbonbudget.org/",
+    },
+  ],
 };
 
 export function getTrendSources(trend: Pick<Trend, "id" | "sources">): TrendSource[] {
