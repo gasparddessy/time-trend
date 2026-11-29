@@ -1,6 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { LogChartSVG } from "./components/LogChartSVG";
-import { TrendPillBar } from "./components/TrendPillBar";
 import { STORY_PRESETS, type StoryPreset } from "./data/stories";
 import { resolveFeaturedStory } from "./utils/storySelection";
 import { useGeminiResearcher } from "./hooks/useGeminiResearcher";
@@ -91,8 +90,11 @@ export default function App() {
   const [isTermsRoute, setIsTermsRoute] = useState<boolean>(checkIsTermsRoute);
   const [isEmbed] = useState<boolean>(checkIsEmbedMode);
   const [isClassroom, setIsClassroom] = useState<boolean>(checkIsClassroomMode);
-  // Part D: Datasets panel closed by default on both mobile & desktop; opens from "Make your own"
+  // Part D: Co-Editor drawer closed by default; opens in "new_card" or "edit_card" mode
   const [sidebarOpen, setSidebarOpen] = useState<boolean>(false);
+  const [sidebarInitialMode, setSidebarInitialMode] = useState<
+    "edit_card" | "new_card"
+  >("edit_card");
   const [menuOpen, setMenuOpen] = useState<boolean>(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [adminStoriesOpen, setAdminStoriesOpen] = useState(false);
@@ -254,6 +256,11 @@ export default function App() {
 
   const ai = useGeminiResearcher({
     activeTrends: store.activeTrends,
+    heroTrendId: store.heroTrendId,
+    currentHook: store.currentStory.hook,
+    currentHeadline: store.currentStory.headline,
+    timeWindow: store.timeWindow,
+    theme: store.theme,
     yMode: store.yMode,
     p: store.p,
     windowLabel: store.timeWindowOption.label,
@@ -266,9 +273,19 @@ export default function App() {
       }
       return applied;
     },
+    onApplyCardPatch: (patch, summary) => {
+      const applied = store.applyCardPatch(patch, summary);
+      for (const t of applied) {
+        if (t.isCustom) markSessionUserDataset(t.id);
+      }
+      return applied;
+    },
   });
 
-  const handleOpenExplorer = () => {
+  const handleOpenExplorer = (mode?: "edit_card" | "new_card") => {
+    const resolvedMode =
+      mode ?? (store.currentStory.presetId ? "new_card" : "edit_card");
+    setSidebarInitialMode(resolvedMode);
     setSidebarOpen(true);
     setAiFocusTrigger((n) => n + 1);
     sendCardMetric({
@@ -276,6 +293,13 @@ export default function App() {
       trendIds: store.currentStory.trendIds,
       event: "explore",
     });
+  };
+
+  const handleQuickEditPrompt = (prompt: string) => {
+    setSidebarInitialMode("edit_card");
+    setSidebarOpen(true);
+    setAiFocusTrigger((n) => n + 1);
+    void ai.sendMessage(prompt, { mode: "edit_card" });
   };
 
   // Phase 9: Classroom Mode (?mode=classroom) — Full screen, large editorial type, no share UI, 1-page printable card
@@ -612,20 +636,6 @@ export default function App() {
       <div className="flex flex-col lg:flex-row gap-4 lg:gap-6 items-start">
         {/* Main Calm Story Column */}
         <section className="w-full lg:flex-1 min-w-0 flex flex-col gap-3">
-          {sidebarOpen && (
-            <TrendPillBar
-              activeTrends={store.activeTrends}
-              totalCount={store.trends.length}
-              yMode={store.yMode}
-              pinnedTrendIds={store.pinnedTrendIds}
-              dbSource={store.dbSource}
-              sidebarOpen={sidebarOpen}
-              onHideFromChart={store.toggleTrend}
-              onTogglePinScale={store.togglePinScale}
-              onOpenExplorer={handleOpenExplorer}
-            />
-          )}
-
           <div>
             <LogChartSVG
               activeTrends={store.activeTrends}
@@ -660,7 +670,12 @@ export default function App() {
               onSaveCard={handleSaveCurrentCard}
               externalShareTrigger={shareTrigger}
               onCompareWithTrend={store.compareWithTrend}
+              onRemoveTrend={store.removeTrendFromCard}
+              onPromoteHero={store.promoteHeroTrend}
+              onUndo={store.undoLastChange}
+              canUndo={store.canUndo}
               onOpenExplorer={handleOpenExplorer}
+              onQuickEditPrompt={handleQuickEditPrompt}
               onStartRemix={(sourceId) => {
                 sendCardMetric({
                   cardKey: store.currentStory.id,
@@ -684,10 +699,13 @@ export default function App() {
               if (e.target === e.currentTarget) setSidebarOpen(false);
             }}
           >
-            <div className="w-full lg:w-[420px] lg:max-w-[92vw]">
-            <Suspense fallback={<div className="p-6 text-xs text-[var(--hc-text-secondary)]">Loading datasets…</div>}>
+            <div className="w-full lg:w-[430px] lg:max-w-[92vw]">
+            <Suspense fallback={<div className="p-6 text-xs text-[var(--hc-text-secondary)]">Loading AI editor…</div>}>
               <AiSidebar
                 trends={store.trends}
+                activeTrends={store.activeTrends}
+                heroTrendId={store.heroTrendId}
+                initialMode={sidebarInitialMode}
                 datasetRankOrder={datasetRankOrder}
                 messages={ai.messages}
                 isLoading={ai.isLoading}
@@ -699,8 +717,13 @@ export default function App() {
                 yMode={store.yMode}
                 focusTrigger={aiFocusTrigger}
                 isAdmin={store.isAdmin}
+                canUndo={store.canUndo}
+                lastUndoLabel={store.lastUndoLabel}
+                onUndo={store.undoLastChange}
                 onClose={() => setSidebarOpen(false)}
                 onToggleTrend={store.toggleTrend}
+                onRemoveTrend={store.removeTrendFromCard}
+                onPromoteHero={store.promoteHeroTrend}
                 onRemoveCustomTrend={store.removeCustomTrend}
                 onSendMessage={ai.sendMessage}
                 onClearChat={ai.clearChat}

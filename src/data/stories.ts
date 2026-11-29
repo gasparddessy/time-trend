@@ -478,19 +478,23 @@ export const ALL_STORY_PRESETS: readonly StoryPreset[] = [
 ];
 
 /**
- * WP3a: Orders active trends so the story's accentTrendId (and story.trendIds order)
- * is ALWAYS index 0 — guaranteeing the right curve gets burnt-vermilion (#C2410C),
- * primary Y-axis rail, endpoint badge, key year, and legend first row everywhere.
+ * WP3a + Co-Editor: Orders active trends so the explicit heroTrendId (for custom/edited cards)
+ * or the story's accentTrendId (and story.trendIds order) is ALWAYS index 0 — guaranteeing
+ * the right curve gets burnt-vermilion (#C2410C), primary Y-axis rail, endpoint badge,
+ * key year, and legend first row everywhere.
  */
 export function orderTrendsForStory(
   activeTrends: Trend[],
-  story?: Pick<Story, "accentTrendId" | "trendIds"> | null
+  story?: Pick<Story, "accentTrendId" | "trendIds"> | null,
+  explicitHeroTrendId?: string | null
 ): Trend[] {
-  if (!story || activeTrends.length <= 1) return activeTrends;
+  if (activeTrends.length <= 1) return activeTrends;
   const preferredOrder = [
-    ...(story.accentTrendId ? [story.accentTrendId] : []),
-    ...story.trendIds,
+    ...(explicitHeroTrendId ? [explicitHeroTrendId] : []),
+    ...(story?.accentTrendId ? [story.accentTrendId] : []),
+    ...(story?.trendIds ?? []),
   ];
+  if (preferredOrder.length === 0) return activeTrends;
   const rankOf = (id: string) => {
     const idx = preferredOrder.indexOf(id);
     return idx >= 0 ? idx : 999;
@@ -653,6 +657,7 @@ export function buildActiveStory(params: {
   theme?: StoryTheme;
   showCredit?: boolean;
   remixedFrom?: string;
+  heroTrendId?: string | null;
 }): Story {
   const {
     activeTrends,
@@ -669,13 +674,19 @@ export function buildActiveStory(params: {
     theme = "dark",
     showCredit = true,
     remixedFrom,
+    heroTrendId,
   } = params;
 
   const trendIds = activeTrends.map((t) => t.id);
+  const heroDiffersFromPreset =
+    Boolean(heroTrendId) &&
+    Boolean(matchedStory?.accentTrendId) &&
+    heroTrendId !== matchedStory?.accentTrendId;
   const hasOverrides =
     Boolean(customHook) ||
     Boolean(customHeadline) ||
     Boolean(remixedFrom) ||
+    heroDiffersFromPreset ||
     Object.values(yOffsets).some((v) => v !== 0) ||
     Math.abs(yRatio - 1.0) > 0.02 ||
     (matchedStory ? Math.abs(p - matchedStory.p) > 0.02 : false);
@@ -695,6 +706,8 @@ export function buildActiveStory(params: {
         : "Humanity Curve"),
     shortLabel: matchedStory?.shortLabel ?? "Custom",
     trendIds,
+    accentTrendId:
+      heroTrendId ?? matchedStory?.accentTrendId ?? activeTrends[0]?.id,
     pinnedTrendIds,
     yOffsets,
     timeWindow,

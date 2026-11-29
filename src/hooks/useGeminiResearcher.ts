@@ -1,16 +1,25 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type {
+  AiRequestMode,
   AxisMode,
+  CardPatch,
   ChatTurn,
   ChatUiMessage,
   RawTrendInput,
   ResearchTrendApiResponse,
+  StoryTheme,
+  TimeWindowId,
   Trend,
 } from "../types/trend";
 import { buildActiveChartContext } from "../utils/trendSanitizer";
 
 interface UseGeminiResearcherOptions {
   activeTrends: Trend[];
+  heroTrendId?: string | null;
+  currentHook?: string;
+  currentHeadline?: string;
+  timeWindow?: TimeWindowId;
+  theme?: StoryTheme;
   yMode: AxisMode;
   p: number;
   windowLabel: string;
@@ -23,6 +32,7 @@ interface UseGeminiResearcherOptions {
     suggestedHook?: string;
     suggestedHeadline?: string;
   }) => Trend[];
+  onApplyCardPatch?: (patch: CardPatch, summary?: string) => Trend[];
 }
 
 export function isTransientNetworkError(err: unknown): boolean {
@@ -50,12 +60,18 @@ export function formatResearchClientError(err: unknown, hostname?: string): stri
 
 export function useGeminiResearcher({
   activeTrends,
+  heroTrendId,
+  currentHook,
+  currentHeadline,
+  timeWindow,
+  theme,
   yMode,
   p,
   windowLabel,
   onAddAiTrend,
   onActivateExistingTrend,
   onApplyAiCard,
+  onApplyCardPatch,
 }: UseGeminiResearcherOptions) {
   const [messages, setMessages] = useState<ChatUiMessage[]>([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -88,10 +104,11 @@ export function useGeminiResearcher({
   }, []);
 
   const sendMessage = useCallback(
-    async (userText: string, opts?: { mode?: "new_card" | "add" }) => {
+    async (userText: string, opts?: { mode?: AiRequestMode }) => {
       const trimmed = userText.trim();
       if (!trimmed || isLoading) return;
 
+      const mode: AiRequestMode = opts?.mode ?? "edit_card";
       setIsLoading(true);
       const userMsgId = `u_${Date.now()}`;
       setMessages((prev) => [
@@ -99,27 +116,68 @@ export function useGeminiResearcher({
         { id: userMsgId, role: "user", text: trimmed },
       ]);
 
-      const contextPrefix = buildActiveChartContext(
-        activeTrends,
-        yMode,
-        p,
-        windowLabel
-      );
-      const userMessageForApi = `${contextPrefix}\n\nUser request: ${trimmed}`;
+      // Blank-slate guarantee for `new_card`: NEVER leak active card curves (like Weapon Power)
+      // or stale chat history from an unrelated previous card into the prompt!
+      let nextHistory: ChatTurn[];
+      let requestPayload: Record<string, unknown>;
 
-      const nextHistory: ChatTurn[] = [
-        ...historyRef.current,
-        { role: "user" as const, text: userMessageForApi },
-      ].slice(-10);
+      if (mode === "new_card") {
+        nextHistory = [{ role: "user" as const, text: trimmed }];
+        requestPayload = {
+          mode: "new_card",
+          history: nextHistory,
+        };
+      } else if (mode === "edit_card") {
+        nextHistory = [
+          ...historyRef.current.slice(-6),
+          { role: "user" as const, text: trimmed },
+        ];
+        requestPayload = {
+          mode: "edit_card",
+          prompt: trimmed,
+          history: nextHistory,
+          cardState: {
+            activeTrends: activeTrends.map((t) => ({
+              id: t.id,
+              name: t.name,
+              unit: t.unit,
+              shortUnit: t.shortUnit,
+              startLabel: t.points[0]?.timeLabel,
+              endLabel: t.points[t.points.length - 1]?.timeLabel,
+              firstValue: t.points[0]?.value,
+              lastValue: t.points[t.points.length - 1]?.value,
+            })),
+            heroTrendId: heroTrendId ?? activeTrends[0]?.id ?? null,
+            hook: currentHook ?? "",
+            headline: currentHeadline ?? "",
+            timeWindow: timeWindow ?? "full",
+            yMode,
+            theme: theme ?? "light",
+          },
+        };
+      } else {
+        const contextPrefix = buildActiveChartContext(
+          activeTrends,
+          yMode,
+          p,
+          windowLabel
+        );
+        const userMessageForApi = `${contextPrefix}\n\nUser request: ${trimmed}`;
+        nextHistory = [
+          ...historyRef.current,
+          { role: "user" as const, text: userMessageForApi },
+        ].slice(-10);
+        requestPayload = {
+          mode: "add",
+          history: nextHistory,
+        };
+      }
 
       const postResearch = () =>
         fetch("/api/research-trend", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            history: nextHistory,
-            ...(opts?.mode ? { mode: opts.mode } : {}),
-          }),
+          body: JSON.stringify(requestPayload),
         });
 
       try {
@@ -164,70 +222,90 @@ export function useGeminiResearcher({
         let existingTrend: Trend | undefined;
         let isError = false;
         let replyText = data.replyText || "";
+        let appliedPatch = false;
 
-        const incomingNew: Array<Trend | RawTrendInput> =
-          data.savedTrends && data.savedTrends.length > 0
-            ? data.savedTrends.map((t) => ({
-                ...t,
-                sources: t.sources ?? data.sources,
-              }))
-            : data.savedTrend
-              ? [{ ...data.savedTrend, sources: data.savedTrend.sources ?? data.sources }]
-              : data.addedTrends && data.addedTrends.length > 0
-                ? data.addedTrends.map((t) => ({
-                    ...t,
-                    sources: t.sources ?? data.sources,
-                  }))
-                : data.addedTrend
-                  ? [{ ...data.addedTrend, sources: data.addedTrend.sources ?? data.sources }]
-                  : [];
-
-        const incomingExisting: Trend[] =
-          data.existingTrends && data.existingTrends.length > 0
-            ? data.existingTrends
-            : data.existingTrend
-              ? [data.existingTrend]
-              : [];
-
-        if ((incomingNew.length > 0 || incomingExisting.length > 0) && onApplyAiCard) {
+        if (data.cardPatch && onApplyCardPatch) {
           try {
-            const plotted = onApplyAiCard({
-              newTrends: incomingNew,
-              existingTrends: incomingExisting,
-              replaceActive:
-                data.replaceActive !== undefined
-                  ? data.replaceActive
-                  : opts?.mode !== "add",
-              suggestedHook: data.suggestedHook,
-              suggestedHeadline: data.suggestedHeadline,
-            });
-            addedTrends = plotted;
-            addedTrend = plotted[0];
-            if (data.isDuplicate && incomingExisting[0]) {
-              existingTrend = incomingExisting[0];
+            const plotted = onApplyCardPatch(data.cardPatch, data.patchSummary);
+            appliedPatch = true;
+            if (plotted.length > 0) {
+              addedTrends = plotted;
+              addedTrend = plotted[0];
             }
           } catch {
             isError = true;
             replyText =
               replyText ||
-              "I generated trend data, but some values were invalid for a logarithmic scale. Try asking again!";
+              "I generated an update, but some values were invalid for a logarithmic scale. Try asking again!";
           }
-        } else if (data.isDuplicate && data.existingTrend) {
-          existingTrend = onActivateExistingTrend(data.existingTrend);
-        } else if (incomingNew.length > 0) {
-          try {
-            addedTrend = onAddAiTrend(incomingNew[0]);
-            addedTrends = [addedTrend];
-          } catch {
-            isError = true;
-            replyText =
-              replyText ||
-              "I generated trend data, but some values were invalid for a logarithmic scale. Try asking again!";
+        } else {
+          const incomingNew: Array<Trend | RawTrendInput> =
+            data.savedTrends && data.savedTrends.length > 0
+              ? data.savedTrends.map((t) => ({
+                  ...t,
+                  sources: t.sources ?? data.sources,
+                }))
+              : data.savedTrend
+                ? [{ ...data.savedTrend, sources: data.savedTrend.sources ?? data.sources }]
+                : data.addedTrends && data.addedTrends.length > 0
+                  ? data.addedTrends.map((t) => ({
+                      ...t,
+                      sources: t.sources ?? data.sources,
+                    }))
+                  : data.addedTrend
+                    ? [{ ...data.addedTrend, sources: data.addedTrend.sources ?? data.sources }]
+                    : [];
+
+          const incomingExisting: Trend[] =
+            data.existingTrends && data.existingTrends.length > 0
+              ? data.existingTrends
+              : data.existingTrend
+                ? [data.existingTrend]
+                : [];
+
+          if ((incomingNew.length > 0 || incomingExisting.length > 0) && onApplyAiCard) {
+            try {
+              const plotted = onApplyAiCard({
+                newTrends: incomingNew,
+                existingTrends: incomingExisting,
+                replaceActive:
+                  mode === "new_card"
+                    ? true
+                    : data.replaceActive !== undefined
+                      ? data.replaceActive
+                      : mode !== "add",
+                suggestedHook: data.suggestedHook,
+                suggestedHeadline: data.suggestedHeadline,
+              });
+              addedTrends = plotted;
+              addedTrend = plotted[0];
+              appliedPatch = true;
+              if (data.isDuplicate && incomingExisting[0]) {
+                existingTrend = incomingExisting[0];
+              }
+            } catch {
+              isError = true;
+              replyText =
+                replyText ||
+                "I generated trend data, but some values were invalid for a logarithmic scale. Try asking again!";
+            }
+          } else if (data.isDuplicate && data.existingTrend) {
+            existingTrend = onActivateExistingTrend(data.existingTrend);
+          } else if (incomingNew.length > 0) {
+            try {
+              addedTrend = onAddAiTrend(incomingNew[0]);
+              addedTrends = [addedTrend];
+            } catch {
+              isError = true;
+              replyText =
+                replyText ||
+                "I generated trend data, but some values were invalid for a logarithmic scale. Try asking again!";
+            }
           }
         }
 
         if (!replyText && addedTrend) {
-          replyText = `Added **${addedTrend.name}** to your chart.`;
+          replyText = `Updated your card with **${addedTrend.name}**.`;
         }
 
         historyRef.current = [
@@ -246,11 +324,13 @@ export function useGeminiResearcher({
             existingTrend,
             isDuplicate: Boolean(data.isDuplicate && existingTrend),
             persistedToDb: data.persistedToDb,
-            replaceActive: data.replaceActive,
+            replaceActive: mode === "new_card" ? true : data.replaceActive,
             suggestedHook: data.suggestedHook,
             suggestedHeadline: data.suggestedHeadline,
             suggestedActions: data.suggestedActions,
             sources: data.sources,
+            patchSummary: data.patchSummary,
+            canUndo: appliedPatch,
             isError,
           },
         ]);
@@ -270,10 +350,16 @@ export function useGeminiResearcher({
     },
     [
       activeTrends,
+      heroTrendId,
+      currentHook,
+      currentHeadline,
+      timeWindow,
+      theme,
       isLoading,
       onActivateExistingTrend,
       onAddAiTrend,
       onApplyAiCard,
+      onApplyCardPatch,
       p,
       windowLabel,
       yMode,
