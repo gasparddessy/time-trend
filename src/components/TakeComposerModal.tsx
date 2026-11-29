@@ -73,6 +73,9 @@ export function TakeComposerModal({
     Array<{ stance: "optimistic" | "worried" | "contrarian"; label: string; suggestion: string }>
   >([]);
   const [coachWarnings, setCoachWarnings] = useState<string[]>([]);
+  const [coachChecking, setCoachChecking] = useState(false);
+  const [coachCheckedOk, setCoachCheckedOk] = useState(false);
+  const [coachError, setCoachError] = useState<string | null>(null);
   const [suggestedFix, setSuggestedFix] = useState<{
     wrongText: string;
     rightText: string;
@@ -136,16 +139,27 @@ export function TakeComposerModal({
 
   const computedRatios = useMemo(() => {
     const ratios: number[] = [];
+    const spans: number[] = [];
     for (const tr of activeTrends) {
       if (tr.points.length < 2) continue;
       const first = Math.max(1e-12, tr.points[0].value);
       const last = Math.max(1e-12, tr.points[tr.points.length - 1].value);
-      ratios.push(last / first);
+      const span = Math.max(last, first) / Math.min(last, first);
+      ratios.push(span);
+      spans.push(span);
+      let maxStep = 0;
       for (let i = 1; i < tr.points.length; i++) {
         const a = Math.max(1e-12, tr.points[i - 1].value);
         const b = Math.max(1e-12, tr.points[i].value);
-        if (b > a) ratios.push(b / a);
+        const step = Math.max(a, b) / Math.min(a, b);
+        if (step > maxStep) maxStep = step;
       }
+      if (maxStep > 1) ratios.push(maxStep);
+    }
+    if (spans.length >= 2) {
+      const hi = Math.max(...spans);
+      const lo = Math.max(1e-12, Math.min(...spans));
+      ratios.push(hi / lo);
     }
     return ratios;
   }, [activeTrends]);
@@ -160,6 +174,9 @@ export function TakeComposerModal({
     if (initialImprovementSource) setImpSource(initialImprovementSource.slice(0, 300));
     setFeedback(null);
     setCoachWarnings([]);
+    setCoachChecking(false);
+    setCoachCheckedOk(false);
+    setCoachError(null);
     setSuggestedFix(null);
     setSharpened(null);
     setPublishedTake(initialShareTake ?? null);
@@ -243,30 +260,48 @@ export function TakeComposerModal({
   if (!open) return null;
 
   const handleCoachCheck = async () => {
-    const res = await fetch("/api/takes", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "coach",
-        cardKey: story.id,
-        cardTitle: story.label,
-        factLine: story.headline,
-        computedRatios,
-        draftText: text,
-      }),
-    });
-    if (!res.ok) return;
-    const data = (await res.json()) as {
-      sharpened?: string;
-      warnings?: string[];
-      suggestedFix?: { wrongText: string; rightText: string; label: string };
-    };
-    setCoachWarnings(Array.isArray(data.warnings) ? data.warnings : []);
-    setSuggestedFix(data.suggestedFix ?? null);
-    if (data.sharpened && data.sharpened !== text.trim()) {
-      setSharpened(data.sharpened);
-    } else {
-      setSharpened(null);
+    setCoachChecking(true);
+    setCoachCheckedOk(false);
+    setCoachError(null);
+    setCoachWarnings([]);
+    setSuggestedFix(null);
+    try {
+      const res = await fetch("/api/takes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "coach",
+          cardKey: story.id,
+          cardTitle: story.label,
+          factLine: story.headline,
+          computedRatios,
+          draftText: text,
+        }),
+      });
+      if (!res.ok) {
+        setCoachError("Could not check right now. Try again in a moment.");
+        return;
+      }
+      const data = (await res.json()) as {
+        sharpened?: string;
+        warnings?: string[];
+        suggestedFix?: { wrongText: string; rightText: string; label: string };
+      };
+      const warnings = Array.isArray(data.warnings) ? data.warnings : [];
+      setCoachWarnings(warnings);
+      setSuggestedFix(data.suggestedFix ?? null);
+      if (data.sharpened && data.sharpened !== text.trim()) {
+        setSharpened(data.sharpened);
+      } else {
+        setSharpened(null);
+      }
+      if (warnings.length === 0) {
+        setCoachCheckedOk(true);
+      }
+    } catch {
+      setCoachError("Could not check right now. Check your connection and try again.");
+    } finally {
+      setCoachChecking(false);
     }
   };
 
@@ -643,7 +678,11 @@ export function TakeComposerModal({
                 </div>
                 <textarea
                   value={text}
-                  onChange={(e) => setText(e.target.value)}
+                  onChange={(e) => {
+                    setText(e.target.value);
+                    setCoachCheckedOk(false);
+                    setCoachError(null);
+                  }}
                   maxLength={280}
                   rows={3}
                   placeholder="What does this curve make you think?"
@@ -680,6 +719,24 @@ export function TakeComposerModal({
                 />
               </div>
 
+              {coachError && (
+                <div
+                  role="alert"
+                  className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs"
+                >
+                  {coachError}
+                </div>
+              )}
+
+              {coachCheckedOk && coachWarnings.length === 0 && !coachError && (
+                <div
+                  role="status"
+                  className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-[#1F7A4D] text-xs font-medium"
+                >
+                  Looks right ✓
+                </div>
+              )}
+
               {coachWarnings.length > 0 && (
                 <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-xs space-y-1.5">
                   {coachWarnings.map((w, i) => (
@@ -692,6 +749,7 @@ export function TakeComposerModal({
                         setText((prev) => applyCoachMultiplierFix(prev, suggestedFix));
                         setSuggestedFix(null);
                         setCoachWarnings([]);
+                        setCoachCheckedOk(true);
                       }}
                       className="inline-flex items-center px-2.5 py-1 rounded-full bg-amber-900 text-white text-[11px] font-semibold hover:opacity-90 cursor-pointer"
                     >
@@ -729,11 +787,11 @@ export function TakeComposerModal({
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  disabled={text.trim().length < 8}
+                  disabled={coachChecking || text.trim().length < 8}
                   onClick={() => void handleCoachCheck()}
                   className="ui-btn px-3.5 py-2.5 rounded-xl border border-[var(--hc-rule)] text-xs font-semibold text-[var(--hc-text)] disabled:opacity-40 cursor-pointer"
                 >
-                  Check &amp; sharpen
+                  {coachChecking ? "Checking…" : "Check & sharpen"}
                 </button>
                 <button
                   type="button"
