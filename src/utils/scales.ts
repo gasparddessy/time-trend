@@ -2,9 +2,28 @@ import { MAX_YBP, yearsSinceYear } from "../data/builtinTrends";
 import type { AxisMode, ChartLayout, RenderedPoint, Trend } from "../types/trend";
 import {
   formatCompactEndpoint,
+  formatTickNumber,
   formatTickPower,
   formatValueHuman,
+  isPercentageUnit,
 } from "./formatters";
+
+export type ScaleAxisKind = "log" | "linear";
+export type ScaleOverride = "auto" | "log" | "linear";
+
+export interface ChartScaleProfile {
+  xAxisKind: ScaleAxisKind;
+  yAxisKind: ScaleAxisKind;
+  autoYAxisKind: ScaleAxisKind;
+  canToggleYScale: boolean;
+  /** For linear calendar X-axis: oldest visible calendar year (e.g. 1950 for Plastic) */
+  linearStartYear: number;
+  linearStartYbp: number;
+  /** Calm human-readable signifier shown directly on the chart (e.g. "Log scale (×10) · Linear years") */
+  badgeText: string;
+  yAxisLabel: string;
+  xAxisLabel: string;
+}
 
 export const MAX_PINNED_RAILS = 3;
 
@@ -72,6 +91,9 @@ export interface ChartCallout {
 export interface ComputedChartScales {
   yMapByTrend: Map<string, (val: number) => number>;
   gridLines: GridLineTick[];
+  /** Subtle logarithmic minor gridline Y coordinates (2×, 3×, 5× inside each decade) */
+  minorGridYs: number[];
+  yAxisKind: ScaleAxisKind;
   leftRails: LeftAxisRail[];
   sharedAxisTitle: { text: string; color: string } | null;
   sharedAxisTicks: GridLineTick[];
@@ -222,6 +244,108 @@ export function yScaleLinear(
   return plotBottom - frac * plotH;
 }
 
+/**
+ * Smart Auto-Scale resolver: automatically chooses optimal X-axis (Linear calendar years
+ * for modern <= 300-year spans vs. Log-time for deep history) and Y-axis (Linear for
+ * single curves spanning < 15× vs. tight Log for >= 15× or multi-curve comparisons),
+ * plus a calm editorial scale signifier shown directly on the chart.
+ */
+export function resolveSmartScaleProfile(params: {
+  activeTrends: readonly Trend[];
+  maxYbp: number;
+  yMode: AxisMode;
+  scaleOverride?: ScaleOverride;
+}): ChartScaleProfile {
+  const { activeTrends, maxYbp, yMode, scaleOverride = "auto" } = params;
+  const currentYear = new Date().getFullYear();
+
+  // Determine actual oldest visible data point across active curves
+  let oldestDataYbp = 1;
+  for (const t of activeTrends) {
+    for (const pt of t.points) {
+      if (pt.yearsBeforePresent <= maxYbp * 1.08 && pt.yearsBeforePresent > oldestDataYbp) {
+        oldestDataYbp = pt.yearsBeforePresent;
+      }
+    }
+  }
+  if (oldestDataYbp <= 1) oldestDataYbp = maxYbp;
+
+  // Rule 1: Linear calendar X-axis for modern windows (<= 300 years), Log-time for deep history
+  const xAxisKind: ScaleAxisKind =
+    maxYbp <= 300 || oldestDataYbp <= 300 ? "linear" : "log";
+
+  const windowStartYear = Math.round(currentYear - maxYbp);
+  const rawOldestYear = Math.round(currentYear - oldestDataYbp);
+  const rawSpanYears = Math.max(10, currentYear - rawOldestYear);
+  const snapStep = rawSpanYears <= 35 ? 5 : 10;
+  const snappedOldestYear = Math.floor(rawOldestYear / snapStep) * snapStep;
+  // Tight-fit linear start year (e.g. Plastic -> 1950, Compute -> 1890, Child Survival -> 1800)
+  const linearStartYear = Math.max(
+    windowStartYear,
+    Math.min(currentYear - 10, snappedOldestYear)
+  );
+  const linearStartYbp = Math.max(2, yearsSinceYear(linearStartYear));
+
+  // Rule 2: Linear Y-axis for single-curve small-range metrics (< 15×), Log for >= 15× or multi-curve
+  const canToggleYScale = yMode === "multi" && activeTrends.length === 1;
+  let autoYAxisKind: ScaleAxisKind = "log";
+  if (canToggleYScale && activeTrends[0].points.length >= 2) {
+    const vals = activeTrends[0].points.map((pt) => pt.value).filter((v) => v > 0);
+    const minV = Math.min(...vals);
+    const maxV = Math.max(...vals);
+    const ratio = maxV / Math.max(1e-12, minV);
+    if (ratio < 15) {
+      autoYAxisKind = "linear";
+    }
+  }
+
+  const yAxisKind: ScaleAxisKind =
+    canToggleYScale && (scaleOverride === "linear" || scaleOverride === "log")
+      ? scaleOverride
+      : autoYAxisKind;
+
+  const primaryUnit = activeTrends[0]?.shortUnit?.trim() || "";
+  const unitSuffix = primaryUnit && primaryUnit.length <= 5 ? ` (${primaryUnit})` : "";
+  const yAxisLabel =
+    yMode === "normalized"
+      ? "Normalized (0–100%)"
+      : yMode === "relative"
+        ? "Log growth (×10)"
+        : yAxisKind === "linear"
+          ? `Linear scale${unitSuffix}`
+          : "Log scale (×10)";
+  const xAxisLabel = xAxisKind === "linear" ? "Linear years" : "Log time";
+
+  return {
+    xAxisKind,
+    yAxisKind,
+    autoYAxisKind,
+    canToggleYScale,
+    linearStartYear,
+    linearStartYbp,
+    badgeText: `${yAxisLabel} · ${xAxisLabel}`,
+    yAxisLabel,
+    xAxisLabel,
+  };
+}
+
+/**
+ * Unified X-axis projection supporting both Linear calendar years (for modern <= 300yr charts)
+ * and compressed Log-time (for deep historical charts).
+ */
+export function xScaleSmart(
+  ybp: number,
+  p: number,
+  layout: ChartLayout,
+  maxYbp: number,
+  profile?: Pick<ChartScaleProfile, "xAxisKind" | "linearStartYbp"> | null
+): number {
+  if (profile && profile.xAxisKind === "linear") {
+    return xScaleLinear(ybp, layout, profile.linearStartYbp);
+  }
+  return xScale(ybp, p, layout, maxYbp);
+}
+
 export function easeInOutCubic(t: number): number {
   const c = Math.max(0, Math.min(1, t));
   return c < 0.5 ? 4 * c * c * c : 1 - Math.pow(-2 * c + 2, 3) / 2;
@@ -278,6 +402,58 @@ export function computeUnifiedMultiScaleBounds(activeTrends: Trend[]): {
   return { minOom, maxOom, span, baseFrac };
 }
 
+function computeNiceLinearAxis(
+  minVal: number,
+  maxVal: number,
+  isPct: boolean
+): { min: number; max: number; ticks: number[] } {
+  const safeMax = Math.max(1e-9, maxVal);
+  const anchorZero = minVal / safeMax <= 0.48 || minVal <= 0;
+  const rawMin = anchorZero ? 0 : Math.max(0, minVal * 0.85);
+  const rawMax = isPct ? Math.min(100, safeMax * 1.1) : safeMax * 1.1;
+  const rawSpan = Math.max(1e-9, rawMax - rawMin);
+
+  const roughStep = rawSpan / 4.5;
+  const mag = Math.pow(10, Math.floor(Math.log10(roughStep)));
+  const norm = roughStep / mag;
+  const niceNorm = norm <= 1.2 ? 1 : norm <= 2.2 ? 2 : norm <= 2.8 ? 2.5 : norm <= 5.5 ? 5 : 10;
+  const step = niceNorm * mag;
+
+  const niceMin = anchorZero ? 0 : Math.floor(rawMin / step) * step;
+  let niceMax = Math.ceil(rawMax / step) * step;
+  if (isPct && niceMax > 100) {
+    niceMax = 100;
+  }
+  if (niceMax <= niceMin) niceMax = niceMin + step;
+
+  const ticks: number[] = [];
+  for (let v = niceMin; v <= niceMax + step * 0.01; v += step) {
+    const rounded = Math.abs(v) < 1e-10 ? 0 : Number(v.toPrecision(6));
+    if (isPct && rounded > 100) break;
+    ticks.push(rounded);
+    if (ticks.length > 8) break;
+  }
+  return { min: niceMin, max: niceMax, ticks };
+}
+
+function buildCompactLogTickValues(minL: number, maxL: number, isPct: boolean): number[] {
+  const span = maxL - minL;
+  const startExp = Math.floor(minL);
+  const endExp = Math.ceil(maxL);
+  const mults = span <= 2.2 ? [1, 2, 5] : span <= 3.3 ? [1, 5] : [1];
+  const vals: number[] = [];
+  for (let e = startExp; e <= endExp; e++) {
+    for (const m of mults) {
+      const v = m * Math.pow(10, e);
+      const lv = Math.log10(v);
+      if (lv < minL - 0.02 || lv > maxL + 0.02) continue;
+      if (isPct && v > 100.001) continue;
+      vals.push(v);
+    }
+  }
+  return vals;
+}
+
 export function computeYScales(params: {
   activeTrends: Trend[];
   yMode: AxisMode;
@@ -286,6 +462,7 @@ export function computeYScales(params: {
   layout: ChartLayout;
   yOffsets?: Record<string, number>;
   theme?: "dark" | "light";
+  yAxisKind?: ScaleAxisKind;
 }): ComputedChartScales {
   const {
     activeTrends,
@@ -295,6 +472,7 @@ export function computeYScales(params: {
     layout,
     yOffsets = {},
     theme = "dark",
+    yAxisKind: requestedYAxisKind,
   } = params;
   const gridStroke = theme === "light" ? "#e2e8f0" : "#1E293B";
   const gridBaseStroke = theme === "light" ? "#cbd5e1" : "#334155";
@@ -307,14 +485,219 @@ export function computeYScales(params: {
 
   const yMapByTrend = new Map<string, (val: number) => number>();
   const gridLines: GridLineTick[] = [];
+  const minorGridYs: number[] = [];
   const leftRails: LeftAxisRail[] = [];
   const sharedAxisTicks: GridLineTick[] = [];
   let sharedAxisTitle: { text: string; color: string } | null = null;
+  let resolvedYAxisKind: ScaleAxisKind = "log";
 
   if (activeTrends.length === 0) {
     return {
       yMapByTrend,
       gridLines,
+      minorGridYs,
+      yAxisKind: resolvedYAxisKind,
+      leftRails,
+      sharedAxisTitle,
+      sharedAxisTicks,
+    };
+  }
+
+  // Smart Auto-Scale single-curve branch: supports clean Linear Y-axis OR tight Log Y-axis
+  // (never prints impossible 1000% ticks, never bloats bounds by a full extra decade)
+  if (yMode === "multi" && activeTrends.length === 1) {
+    const trend = activeTrends[0];
+    const isPct = isPercentageUnit(trend.shortUnit, trend.unit);
+    const vals = trend.points.map((pt) => pt.value).filter((v) => v > 0);
+    const dataMin = vals.length > 0 ? Math.min(...vals) : 1;
+    const dataMax = vals.length > 0 ? Math.max(...vals) : 10;
+    const ratio = dataMax / Math.max(1e-12, dataMin);
+
+    resolvedYAxisKind =
+      requestedYAxisKind ?? (ratio < 15 ? "linear" : "log");
+
+    if (resolvedYAxisKind === "linear") {
+      const lin = computeNiceLinearAxis(dataMin, dataMax, isPct);
+      const linSpan = Math.max(1e-9, lin.max - lin.min);
+      const yFn = (val: number) => {
+        const frac = (val - lin.min) / linSpan;
+        return plotBottom - frac * plotH;
+      };
+      yMapByTrend.set(trend.id, yFn);
+
+      const ticks: Array<{ y: number; label: string }> = [];
+      let lastTickY = Infinity;
+      for (const v of lin.ticks) {
+        const y = yFn(v);
+        if (y < plotTop - 4 || y > plotBottom + 4) continue;
+        if (Math.abs(lastTickY - y) < 22) continue;
+        lastTickY = y;
+        const label = formatTickNumber(v, trend.shortUnit);
+        ticks.push({ y, label });
+        gridLines.push({
+          y,
+          label,
+          stroke: v === lin.min ? gridBaseStroke : gridStroke,
+          strokeWidth: 1,
+          labelColor: trend.color,
+        });
+      }
+
+      leftRails.push({
+        trendId: trend.id,
+        trendName: trend.name,
+        shortUnit: trend.shortUnit,
+        color: trend.color,
+        axisX: layout.padLeft,
+        railTopY: plotTop,
+        railBottomY: plotBottom,
+        isPrimary: true,
+        ticks,
+      });
+
+      return {
+        yMapByTrend,
+        gridLines,
+        minorGridYs,
+        yAxisKind: "linear",
+        leftRails,
+        sharedAxisTitle,
+        sharedAxisTicks,
+      };
+    }
+
+    // Tight Log Y-axis for single curve
+    const dataMinL = Math.log10(Math.max(1e-12, dataMin));
+    const dataMaxL = Math.log10(Math.max(1e-12, dataMax));
+    const rawSpan = Math.max(0.4, dataMaxL - dataMinL);
+
+    let tMin: number;
+    let tMax: number;
+    if (rawSpan <= 3.2) {
+      // Snap tightly to 1-2-5 nice boundaries so curves fill 65-85% of height
+      const snapDown = (l: number) => {
+        const e = Math.floor(l);
+        const f = l - e;
+        if (f >= 0.72) return e + Math.log10(5);
+        if (f >= 0.32) return e + Math.log10(2);
+        return e;
+      };
+      const snapUp = (l: number) => {
+        const e = Math.floor(l);
+        const f = l - e;
+        if (f <= 0.02) return e;
+        if (f <= 0.28) return e + Math.log10(2);
+        if (f <= 0.68) return e + Math.log10(5);
+        return e + 1;
+      };
+      tMin = snapDown(dataMinL - 0.06);
+      tMax = snapUp(dataMaxL + 0.06);
+      if (tMax - tMin < 1.0) {
+        tMin = Math.floor(dataMinL);
+        tMax = Math.ceil(dataMaxL);
+      }
+    } else {
+      tMin = Math.floor(dataMinL - 0.12);
+      tMax = Math.ceil(dataMaxL + 0.12);
+    }
+
+    if (isPct) {
+      tMax = Math.min(2, tMax); // Hard cap at 100% — never show 1000%!
+      if (tMax <= tMin) tMin = tMax - 1;
+    }
+
+    const span = Math.max(1, tMax - tMin);
+    const yFn = (val: number) => {
+      const l = Math.log10(Math.max(1e-12, val));
+      const frac = (l - tMin) / span;
+      return plotBottom - frac * plotH;
+    };
+    yMapByTrend.set(trend.id, yFn);
+
+    const ticks: Array<{ y: number; label: string }> = [];
+    let lastTickY = Infinity;
+    let lastGridY = Infinity;
+
+    if (span <= 3.3) {
+      const tickVals = buildCompactLogTickValues(tMin, tMax, isPct);
+      for (const v of tickVals) {
+        const y = yFn(v);
+        if (y < plotTop - 4 || y > plotBottom + 4) continue;
+        const label = formatTickNumber(v, trend.shortUnit);
+        if (Math.abs(lastGridY - y) >= 20) {
+          lastGridY = y;
+          gridLines.push({
+            y,
+            label,
+            stroke: Math.abs(Math.log10(v) - tMin) < 0.05 ? gridBaseStroke : gridStroke,
+            strokeWidth: 1,
+            labelColor: trend.color,
+          });
+        }
+        if (Math.abs(lastTickY - y) >= 24) {
+          lastTickY = y;
+          ticks.push({ y, label });
+        }
+      }
+    } else {
+      const step = span <= 6 ? 1 : span <= 12 ? 2 : span <= 20 ? 3 : 4;
+      const startExp = Math.ceil(tMin);
+      const endExp = Math.floor(tMax);
+      for (let e = startExp; e <= endExp; e++) {
+        const isStepTick =
+          step === 1 || Math.abs(e - startExp) % step === 0 || e === endExp;
+        if (!isStepTick) continue;
+        const y = yFn(Math.pow(10, e));
+        if (y < plotTop - 4 || y > plotBottom + 4) continue;
+        const label = formatTickPower(e, trend.shortUnit);
+        if (Math.abs(lastGridY - y) >= 22) {
+          lastGridY = y;
+          gridLines.push({
+            y,
+            label,
+            stroke: e === startExp ? gridBaseStroke : gridStroke,
+            strokeWidth: 1,
+            labelColor: trend.color,
+          });
+        }
+        if (Math.abs(lastTickY - y) >= 26) {
+          lastTickY = y;
+          ticks.push({ y, label });
+        }
+      }
+    }
+
+    // Subtle logarithmic minor ticks (2×, 3×, 5×, 7×) so readers immediately recognize log spacing
+    if (span <= 5.5) {
+      for (let e = Math.floor(tMin); e <= Math.ceil(tMax); e++) {
+        for (const m of [2, 3, 5, 7]) {
+          const v = m * Math.pow(10, e);
+          if (isPct && v > 100) continue;
+          const y = yFn(v);
+          if (y > plotTop + 4 && y < plotBottom - 4) {
+            minorGridYs.push(y);
+          }
+        }
+      }
+    }
+
+    leftRails.push({
+      trendId: trend.id,
+      trendName: trend.name,
+      shortUnit: trend.shortUnit,
+      color: trend.color,
+      axisX: layout.padLeft,
+      railTopY: plotTop,
+      railBottomY: plotBottom,
+      isPrimary: true,
+      ticks,
+    });
+
+    return {
+      yMapByTrend,
+      gridLines,
+      minorGridYs,
+      yAxisKind: "log",
       leftRails,
       sharedAxisTitle,
       sharedAxisTicks,
@@ -510,6 +893,8 @@ export function computeYScales(params: {
   return {
     yMapByTrend,
     gridLines,
+    minorGridYs,
+    yAxisKind: resolvedYAxisKind,
     leftRails,
     sharedAxisTitle,
     sharedAxisTicks,
@@ -1024,8 +1409,12 @@ export function computeCalmXAxisTicks(params: {
   layout: ChartLayout;
   keyMomentTick: { label: string; ybp: number } | null;
   isMobile: boolean;
+  scaleProfile?: Pick<
+    ChartScaleProfile,
+    "xAxisKind" | "linearStartYear" | "linearStartYbp"
+  > | null;
 }): CalmXAxisTick[] {
-  const { maxYbp, p, layout, keyMomentTick, isMobile } = params;
+  const { maxYbp, p, layout, keyMomentTick, isMobile, scaleProfile } = params;
   const plotLeft = layout.padLeft;
   const plotRight = layout.width - layout.padRight;
   const plotBottom = layout.height - layout.padBottom;
@@ -1054,6 +1443,57 @@ export function computeCalmXAxisTicks(params: {
   const overlapsHoriz = (a: RectBox, b: RectBox) =>
     a.x < b.x + b.w + minClearGap && a.x + a.w + minClearGap > b.x;
 
+  // Linear calendar X-axis branch (modern <= 300-year spans): clean evenly spaced calendar ticks!
+  if (scaleProfile && scaleProfile.xAxisKind === "linear") {
+    const currentYear = new Date().getFullYear();
+    const startYear = scaleProfile.linearStartYear;
+    const spanYears = Math.max(10, currentYear - startYear);
+    const startTick = makeTick(String(startYear), plotLeft, "start");
+    const endTick = makeTick("Today", plotRight, "end");
+    const accepted: CalmXAxisTick[] = [startTick, endTick];
+
+    // Pick a clean calendar interval that fits 3-5 intermediate ticks comfortably
+    const candidateSteps =
+      spanYears <= 35
+        ? [5, 10]
+        : spanYears <= 90
+          ? [15, 20, 25]
+          : spanYears <= 160
+            ? [25, 30, 40, 50]
+            : [50, 60, 75, 100];
+    const step = isMobile
+      ? candidateSteps[Math.min(candidateSteps.length - 1, 1)]
+      : candidateSteps[0];
+
+    const firstGridYear = Math.ceil((startYear + step * 0.6) / step) * step;
+    for (let yr = firstGridYear; yr <= currentYear - step * 0.45; yr += step) {
+      const x = xScaleLinear(yearsSinceYear(yr), layout, scaleProfile.linearStartYbp);
+      const isKeyMatch = Boolean(keyMomentTick && keyMomentTick.label === String(yr));
+      const cand = makeTick(String(yr), x, "middle", isKeyMatch);
+      if (!accepted.some((t) => overlapsHoriz(cand.box, t.box))) {
+        accepted.push(cand);
+      }
+    }
+
+    // Highlight canonical key year if it fits cleanly without overlapping calendar ticks
+    if (keyMomentTick) {
+      const kx = xScaleLinear(
+        keyMomentTick.ybp,
+        layout,
+        scaleProfile.linearStartYbp
+      );
+      const cand = makeTick(keyMomentTick.label, kx, "middle", true);
+      if (
+        !accepted.some((t) => t.label === cand.label) &&
+        !accepted.some((t) => overlapsHoriz(cand.box, t.box))
+      ) {
+        accepted.push(cand);
+      }
+    }
+
+    return accepted.sort((a, b) => a.x - b.x);
+  }
+
   const startLabel =
     maxYbp >= 1_000_000
       ? "2M ya"
@@ -1076,18 +1516,27 @@ export function computeCalmXAxisTicks(params: {
     }
   }
 
-  // Priority 2: Midpoint era tick (only if >= 16px clear of start, key year, and Today)
-  const midDef =
+  // Priority 2: Midpoint era ticks (pick first clear candidate so every deep-time chart has >= 3 ticks even on 375px mobile)
+  const midCandidates: Array<{ label: string; ybp: number }> =
     maxYbp >= 1_000_000
-      ? { label: "10k ya", ybp: 10_000 }
+      ? [
+          { label: "10k ya", ybp: 10_000 },
+          { label: "1k ya", ybp: 1_000 },
+          { label: "1900", ybp: yearsSinceYear(1900) },
+        ]
       : maxYbp >= 9_000
-        ? { label: "1k ya", ybp: 1_000 }
-        : null;
-  if (midDef) {
+        ? [
+            { label: "1k ya", ybp: 1_000 },
+            { label: "1900", ybp: yearsSinceYear(1900) },
+            { label: "1950", ybp: yearsSinceYear(1950) },
+          ]
+        : [];
+  for (const midDef of midCandidates) {
     const mx = xScale(midDef.ybp, p, layout, maxYbp);
     const cand = makeTick(midDef.label, mx, "middle");
     if (!accepted.some((t) => overlapsHoriz(cand.box, t.box))) {
       accepted.push(cand);
+      if (accepted.length >= 4) break;
     }
   }
 

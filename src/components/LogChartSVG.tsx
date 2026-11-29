@@ -55,10 +55,12 @@ import {
   getStoryKeyYear,
   lerp,
   placeKeyAnnotation,
+  resolveSmartScaleProfile,
   selectCanonicalKeyPoint,
-  xScale,
   xScaleLinear,
+  xScaleSmart,
   yScaleLinear,
+  type ScaleOverride,
 } from "../utils/scales";
 import {
   formatGrowthMultiplier,
@@ -239,6 +241,7 @@ export function LogChartSVG({
   const [impInitialSource, setImpInitialSource] = useState("");
   const [showEraBands, setShowEraBands] = useState(false);
   const [showAdvancedScale, setShowAdvancedScale] = useState(false);
+  const [scaleOverride, setScaleOverride] = useState<ScaleOverride>("auto");
   const [lifetimeOpen, setLifetimeOpen] = useState(false);
   const [lifetimeBirthYear, setLifetimeBirthYear] = useState<number | null>(null);
   const [guessOpen, setGuessOpen] = useState(false);
@@ -758,6 +761,22 @@ export function LogChartSVG({
   const plotW = plotRight - plotLeft;
   const plotH = plotBottom - plotTop;
 
+  // Reset manual Linear/Log override whenever switching to a different card so Smart Auto-Scale always picks the best default
+  useEffect(() => {
+    setScaleOverride("auto");
+  }, [currentStory.id]);
+
+  const scaleProfile = useMemo(
+    () =>
+      resolveSmartScaleProfile({
+        activeTrends,
+        maxYbp,
+        yMode,
+        scaleOverride,
+      }),
+    [activeTrends, maxYbp, yMode, scaleOverride]
+  );
+
   const scales = useMemo(
     () =>
       computeYScales({
@@ -768,8 +787,18 @@ export function LogChartSVG({
         layout,
         yOffsets,
         theme: currentStory.theme,
+        yAxisKind: scaleProfile.yAxisKind,
       }),
-    [activeTrends, yMode, pinnedTrendIds, yRatio, layout, yOffsets, currentStory.theme]
+    [
+      activeTrends,
+      yMode,
+      pinnedTrendIds,
+      yRatio,
+      layout,
+      yOffsets,
+      currentStory.theme,
+      scaleProfile.yAxisKind,
+    ]
   );
 
   const { seriesPaths, renderedPoints } = useMemo(() => {
@@ -777,16 +806,32 @@ export function LogChartSVG({
     const paths = activeTrends.map((trend) => {
       const yFn = scales.yMapByTrend.get(trend.id);
       const pts: RenderedPoint[] = trend.points.map((pt, pointIndex) => {
-        const logX = xScale(pt.yearsBeforePresent, p, layout, maxYbp);
-        const logY = yFn ? yFn(pt.value) : plotBottom;
+        const smartX = xScaleSmart(
+          pt.yearsBeforePresent,
+          p,
+          layout,
+          maxYbp,
+          scaleProfile
+        );
+        const smartY = yFn ? yFn(pt.value) : plotBottom;
         const x =
           morphT >= 0.999
-            ? logX
-            : lerp(xScaleLinear(pt.yearsBeforePresent, layout, maxYbp), logX, morphT);
+            ? smartX
+            : lerp(
+                xScaleLinear(
+                  pt.yearsBeforePresent,
+                  layout,
+                  scaleProfile.xAxisKind === "linear"
+                    ? scaleProfile.linearStartYbp
+                    : maxYbp
+                ),
+                smartX,
+                morphT
+              );
         const y =
           morphT >= 0.999
-            ? logY
-            : lerp(yScaleLinear(pt.value, trend, layout), logY, morphT);
+            ? smartY
+            : lerp(yScaleLinear(pt.value, trend, layout), smartY, morphT);
         return {
           x,
           y,
@@ -809,7 +854,7 @@ export function LogChartSVG({
 
     visiblePts.sort((a, b) => a.x - b.x || a.y - b.y);
     return { seriesPaths: paths, renderedPoints: visiblePts };
-  }, [activeTrends, layout, maxYbp, morphT, p, plotBottom, scales.yMapByTrend]);
+  }, [activeTrends, layout, maxYbp, morphT, p, plotBottom, scales.yMapByTrend, scaleProfile]);
 
   const eraBands = useMemo(
     () => computeEraBands(p, layout, maxYbp),
@@ -898,7 +943,7 @@ export function LogChartSVG({
     }
   };
 
-  const xPres = xScale(1, p, layout, maxYbp);
+  const xPres = xScaleSmart(1, p, layout, maxYbp, scaleProfile);
   const chartHook = currentStory.hook;
   const chartHeadline = currentStory.headline;
 
@@ -1372,6 +1417,56 @@ export function LogChartSVG({
         onKeyDown={handleKeyDown}
       >
         {activeTrends.length > 0 && (
+          <>
+            {/* Smart Auto-Scale Signifier Bar (always tells the reader Log vs Linear + 1-tap toggle on single-curve cards) */}
+            <div className="mb-1 flex items-center justify-between gap-2 px-1">
+              <div className="inline-flex items-center gap-1.5 text-[11px] font-mono-num text-[var(--hc-text-secondary)] min-w-0">
+                <span
+                  className="inline-block w-1.5 h-1.5 rounded-full shrink-0"
+                  style={{
+                    backgroundColor:
+                      scaleProfile.yAxisKind === "log"
+                        ? palette.accent
+                        : "#1F7A4D",
+                  }}
+                  aria-hidden="true"
+                />
+                <span className="truncate">{scaleProfile.badgeText}</span>
+              </div>
+              {scaleProfile.canToggleYScale && !isEmbed && (
+                <div
+                  className="inline-flex items-center p-0.5 rounded-full bg-[var(--hc-subtle)] border border-[var(--hc-rule)] text-[10px] font-semibold shrink-0"
+                  role="group"
+                  aria-label="Choose Y-axis scale"
+                >
+                  <button
+                    type="button"
+                    aria-pressed={scaleProfile.yAxisKind === "linear"}
+                    onClick={() => setScaleOverride("linear")}
+                    className={
+                      scaleProfile.yAxisKind === "linear"
+                        ? "px-2 py-0.5 rounded-full bg-[var(--hc-surface)] text-[var(--hc-text)] shadow-2xs cursor-pointer"
+                        : "px-2 py-0.5 rounded-full text-[var(--hc-text-secondary)] hover:text-[var(--hc-text)] cursor-pointer"
+                    }
+                  >
+                    Linear
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={scaleProfile.yAxisKind === "log"}
+                    onClick={() => setScaleOverride("log")}
+                    className={
+                      scaleProfile.yAxisKind === "log"
+                        ? "px-2 py-0.5 rounded-full bg-[var(--hc-surface)] text-[var(--hc-text)] shadow-2xs cursor-pointer"
+                        : "px-2 py-0.5 rounded-full text-[var(--hc-text-secondary)] hover:text-[var(--hc-text)] cursor-pointer"
+                    }
+                  >
+                    Log ×10
+                  </button>
+                </div>
+              )}
+            </div>
+
           <svg
             ref={svgRef}
             viewBox={`0 0 ${layout.width} ${layout.height}`}
@@ -1420,8 +1515,32 @@ export function LogChartSVG({
               </g>
             )}
 
-            {/* Calm Horizontal Hairline Grid */}
+            {/* Calm Horizontal Hairline Grid (+ subtle logarithmic minor ticks when Y is Log) */}
             <g className="grid-group">
+              {scales.yAxisKind === "log" &&
+                scales.minorGridYs.map((my, idx) => (
+                  <g key={`minor-${idx}`}>
+                    <line
+                      x1={plotLeft}
+                      y1={my}
+                      x2={plotRight}
+                      y2={my}
+                      stroke={palette.gridRule}
+                      strokeOpacity="0.38"
+                      strokeWidth="0.7"
+                      strokeDasharray="2,3"
+                    />
+                    <line
+                      x1={plotLeft - 3.5}
+                      y1={my}
+                      x2={plotLeft}
+                      y2={my}
+                      stroke={palette.textSecondary}
+                      strokeOpacity="0.35"
+                      strokeWidth="0.9"
+                    />
+                  </g>
+                ))}
               {scales.gridLines.map((tk, idx) => (
                 <line
                   key={`grid-${idx}`}
@@ -1496,7 +1615,13 @@ export function LogChartSVG({
             {lifetimeBirthYear && lifetimeBirthYear >= 1900 && (() => {
               const lifeX = Math.max(
                 plotLeft,
-                xScale(yearsSinceYear(lifetimeBirthYear), p, layout, maxYbp)
+                xScaleSmart(
+                  yearsSinceYear(lifetimeBirthYear),
+                  p,
+                  layout,
+                  maxYbp,
+                  scaleProfile
+                )
               );
               const lifeW = Math.max(10, xPres - lifeX);
               return (
@@ -1549,19 +1674,29 @@ export function LogChartSVG({
                 layout,
                 keyMomentTick,
                 isMobile,
+                scaleProfile,
               }).map((tk) => (
-                <text
-                  key={tk.label}
-                  x={tk.x}
-                  y={plotBottom + 18}
-                  textAnchor={tk.anchor}
-                  fill={tk.accent ? palette.accent : palette.textSecondary}
-                  fontSize={isMobile ? "10" : "11"}
-                  fontWeight={tk.accent ? "600" : "400"}
-                  className="font-mono-num"
-                >
-                  {tk.label}
-                </text>
+                <g key={tk.label}>
+                  <line
+                    x1={tk.x}
+                    y1={plotBottom}
+                    x2={tk.x}
+                    y2={plotBottom + 4}
+                    stroke={tk.accent ? palette.accent : palette.rule}
+                    strokeWidth={tk.accent ? "1.4" : "1"}
+                  />
+                  <text
+                    x={tk.x}
+                    y={plotBottom + 18}
+                    textAnchor={tk.anchor}
+                    fill={tk.accent ? palette.accent : palette.textSecondary}
+                    fontSize={isMobile ? "10" : "11"}
+                    fontWeight={tk.accent ? "600" : "400"}
+                    className="font-mono-num"
+                  >
+                    {tk.label}
+                  </text>
+                </g>
               ))}
             </g>
 
@@ -1870,6 +2005,7 @@ export function LogChartSVG({
               }}
             />
           </svg>
+          </>
         )}
 
         {/* WP2: Final Carousel Slide Overlay in calm editorial light theme */}
