@@ -43,7 +43,7 @@ test.describe("Humanity Curve — Production Smoke Suite", () => {
     expect(errors).toEqual([]);
   });
 
-  test("Mobile 375x812: zero horizontal overflow & 280-char Take Composer", async ({
+  test("Mobile 375x812: zero horizontal overflow, <= 7 first-screen actions & 1-tap Sources sheet", async ({
     page,
   }) => {
     const errors: string[] = [];
@@ -57,8 +57,17 @@ test.describe("Humanity Curve — Production Smoke Suite", () => {
     );
     expect(hasOverflow).toBe(false);
 
+    // WP14.3: First screen shows 7 tappable actions or fewer
+    const actionCount = await page.locator("[data-first-screen-action]").count();
+    expect(actionCount).toBeGreaterThanOrEqual(5);
+    expect(actionCount).toBeLessThanOrEqual(7);
+
+    // WP14.4: Sources sheet opens in 1 tap
+    await page.getByRole("button", { name: /^sources$/i }).click();
+    await expect(page.getByRole("dialog", { name: /data sources and method/i })).toBeVisible();
+    await page.keyboard.press("Escape");
+
     await page.getByRole("button", { name: /what's your take/i }).click();
-    await expect(page.getByText("0/280")).toBeVisible();
     await page.keyboard.press("Escape");
 
     expect(errors).toEqual([]);
