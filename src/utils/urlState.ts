@@ -125,8 +125,11 @@ export function decodeViewFromUrl(
       : undefined;
 
   const yOffsets = parseOffsets(params.get("off"));
-  const hook = params.get("h")?.trim().slice(0, 110) || undefined;
-  const headline = params.get("hl")?.trim().slice(0, 140) || undefined;
+  const rawH = params.get("h")?.trim().slice(0, 140) || undefined;
+  const rawHl = params.get("hl")?.trim().slice(0, 140) || undefined;
+  const mergedHeadline = rawH || rawHl;
+  const hook = mergedHeadline;
+  const headline = mergedHeadline;
   const rawTheme = params.get("th");
   const theme: StoryTheme | undefined =
     rawTheme === "light" || rawTheme === "dark" ? rawTheme : undefined;
@@ -311,8 +314,8 @@ export function buildStoryShareUrl(
   const slug = ogHash || story.id || "custom";
   const params = new URLSearchParams(encodeStoryQuery(story).replace(/^\?/, ""));
   if (includeCustomText) {
-    if (story.hook) params.set("h", story.hook.slice(0, 110));
-    if (story.headline) params.set("hl", story.headline.slice(0, 140));
+    const singleHeadline = (story.headline || story.hook || "").trim();
+    if (singleHeadline) params.set("h", singleHeadline.slice(0, 140));
   }
   if (includeUtm && resolvedSource) {
     params.set("utm_source", resolvedSource);

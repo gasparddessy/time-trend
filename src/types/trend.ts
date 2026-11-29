@@ -33,8 +33,12 @@ export interface Story {
   p: number;
   yMode: AxisMode;
   yRatio: number;
-  hook: string;
+  /** Single canonical editorial headline for the card (Phase 17 Part B) */
   headline: string;
+  /** Backwards-compatible mirror of `headline` for legacy links/components */
+  hook: string;
+  /** Verified factual summary sentence shown inside the Sources sheet */
+  factLine?: string;
   frameLine: string;
   pinnedCallouts?: string[];
   /** Optional vertical "Before / After" dashed inflection divider & regime color shift */
