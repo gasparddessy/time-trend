@@ -239,6 +239,9 @@ export function LogChartSVG({
   const morphTRef = useRef<number>(1);
 
   const [containerWidth, setContainerWidth] = useState<number>(820);
+  const [viewportHeight, setViewportHeight] = useState<number>(() =>
+    typeof window !== "undefined" ? window.innerHeight || 900 : 900
+  );
   const [hover, setHover] = useState<HoverSelection | null>(null);
   const [tooltipPos, setTooltipPos] = useState<{ left: number; top: number }>({
     left: 0,
@@ -494,7 +497,6 @@ export function LogChartSVG({
 
       const startVal = morphTRef.current;
       const startTs = performance.now();
-      let hapticFired = false;
 
       const step = (now: number) => {
         const elapsed = now - startTs;
@@ -502,17 +504,6 @@ export function LogChartSVG({
         const eased = easeInOutCubic(progress);
         const nextT = lerp(startVal, target, eased);
         setMorphT(nextT);
-        // Phase 9: Gentle Android haptic tick when reveal crosses the sharpest cliff (~72%)
-        if (target === 1 && !hapticFired && nextT >= 0.72) {
-          hapticFired = true;
-          try {
-            if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
-              navigator.vibrate(18);
-            }
-          } catch {
-            // Safely ignored on iOS/desktop
-          }
-        }
         if (progress < 1) {
           morphRafRef.current = requestAnimationFrame(step);
         } else {
@@ -693,11 +684,20 @@ export function LogChartSVG({
     };
     updateWidth();
 
+    const onResize = () => {
+      if (typeof window !== "undefined" && window.innerHeight > 0) {
+        setViewportHeight(window.innerHeight);
+      }
+    };
+    window.addEventListener("resize", onResize, { passive: true });
     const observer = new ResizeObserver(() => {
       updateWidth();
     });
     observer.observe(el);
-    return () => observer.disconnect();
+    return () => {
+      window.removeEventListener("resize", onResize);
+      observer.disconnect();
+    };
   }, []);
 
   // Background pre-render of the 4:5 portrait share card during idle time so mobile share opens in <100ms
@@ -758,8 +758,14 @@ export function LogChartSVG({
     yMode === "multi" ? Math.max(1, pinnedTrendIds.length) : 1;
 
   const layout = useMemo(
-    () => computeLayout(containerWidth, pinnedRailCount, activeTrends.length > 0),
-    [containerWidth, pinnedRailCount, activeTrends.length]
+    () =>
+      computeLayout(
+        containerWidth,
+        pinnedRailCount,
+        activeTrends.length > 0,
+        viewportHeight
+      ),
+    [containerWidth, pinnedRailCount, activeTrends.length, viewportHeight]
   );
   const isMobile = layout.width < 560;
   const useTouchSheet = isCoarsePointer || containerWidth < 640;
@@ -1689,7 +1695,7 @@ export function LogChartSVG({
             </div>
             )}
 
-          {timelineFrame.completed && overrideTimelineMs === null && !isEmbed && !isClassroom && (
+          {timelineFrame.completed && !prefersReducedMotion && overrideTimelineMs === null && !isEmbed && !isClassroom && (
             <button
               type="button"
               onClick={handleReplayCurve}

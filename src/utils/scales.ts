@@ -165,7 +165,8 @@ export function getRawXTicksForWindow(
 export function computeLayout(
   containerWidth: number,
   pinnedRailCount: number,
-  showEndpointBadges = true
+  showEndpointBadges = true,
+  viewportHeight?: number
 ): ChartLayout {
   const safeW = Math.max(300, containerWidth || 820);
   const isMobile = safeW < 560;
@@ -185,9 +186,14 @@ export function computeLayout(
       ? 16
       : 34;
 
+  // Phase 17 Part I: Desktop chart fills at least 60% of the window height (~576px at 1440x900)
+  const desktopHeight = viewportHeight
+    ? Math.max(545, Math.min(680, Math.round(viewportHeight * 0.64)))
+    : 560;
+
   return {
     width: safeW,
-    height: isMobile ? 330 : 460,
+    height: isMobile ? 330 : desktopHeight,
     padLeft,
     padRight,
     padTop: isMobile ? 36 : 46,
