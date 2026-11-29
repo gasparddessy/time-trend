@@ -166,8 +166,8 @@ describe("Phase 13 — React Component & Critical User Flow Tests", () => {
       />
     );
 
-    const copyBtn = screen.getByRole("button", { name: /copy text/i });
-    fireEvent.click(copyBtn);
+    const sendLinkBtn = screen.getByRole("button", { name: /send link/i });
+    fireEvent.click(sendLinkBtn);
 
     const fallbackInput = (await screen.findByLabelText(
       /share link to copy manually/i
