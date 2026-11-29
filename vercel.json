@@ -25,11 +25,11 @@
   "rewrites": [
     {
       "source": "/s/:slug",
-      "destination": "/api/share?slug=:slug"
+      "destination": "/api/story-page?slug=:slug"
     },
     {
       "source": "/s",
-      "destination": "/api/share"
+      "destination": "/api/story-page"
     },
     {
       "source": "/stories",

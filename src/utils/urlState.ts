@@ -221,6 +221,56 @@ export function encodeStoryQuery(story: Story): string {
 }
 
 /**
+ * WP14.1: Encodes a Story into a real story path (`/s/<slug>` for presets,
+ * `/s/<slug>?t=...` for custom curves) instead of legacy `/?s=`.
+ * Preserves `?take=<id>` when staying on the same story.
+ */
+export function encodeStoryPath(
+  story: Story,
+  options?: { preserveTakeId?: string | null }
+): string {
+  const preserveTakeId = options?.preserveTakeId?.trim() || null;
+
+  if (
+    story.presetId &&
+    story.theme === "light" &&
+    story.showCredit &&
+    !story.remixedFrom
+  ) {
+    const base = `/s/${encodeURIComponent(story.presetId)}`;
+    return preserveTakeId ? `${base}?take=${encodeURIComponent(preserveTakeId)}` : base;
+  }
+
+  const slug = (story.presetId || story.id || "custom").trim().toLowerCase();
+  const params = new URLSearchParams(encodeStoryQuery(story).replace(/^\?/, ""));
+  params.delete("s");
+  if (preserveTakeId) {
+    params.set("take", preserveTakeId);
+  }
+  const qs = params.toString();
+  return `/s/${encodeURIComponent(slug)}${qs ? `?${qs}` : ""}`;
+}
+
+/**
+ * WP14.1: Rewrites legacy `/?s=<slug>` URLs to `/s/<slug>` while preserving remaining params
+ * (such as `?take=<id>` or UTM params). Returns `null` if no rewrite is needed.
+ */
+export function rewriteLegacyStoryQuery(
+  pathname: string,
+  search: string
+): string | null {
+  if (pathname !== "/" && pathname !== "") return null;
+  const params = new URLSearchParams(search);
+  const legacySlug = params.get("s")?.trim().toLowerCase();
+  if (!legacySlug) return null;
+  const preset = getStoryPresetById(legacySlug);
+  if (!preset) return null;
+  params.delete("s");
+  const rest = params.toString();
+  return `/s/${encodeURIComponent(preset.id)}${rest ? `?${rest}` : ""}`;
+}
+
+/**
  * Builds the public per-story share URL (`/s/<preset>` or `/s/<hash>?...`)
  * with optional UTM parameters for attribution.
  */
