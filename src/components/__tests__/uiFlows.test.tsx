@@ -190,7 +190,7 @@ describe("Phase 13 — React Component & Critical User Flow Tests", () => {
     expect(screen.getByText(/a personal project by gaspard dessy, ceo of portcities/i)).toBeTruthy();
   });
 
-  it("renders Stories/Reels carousel controls with clear Play/Pause pill and Prev/Next arrows", () => {
+  it("renders a single thin progress line with no counter, dots, or play/pause pill (Phase 17 Part A)", () => {
     const onSelect = vi.fn();
     const onResume = vi.fn();
     const slides = [
@@ -199,42 +199,21 @@ describe("Phase 13 — React Component & Critical User Flow Tests", () => {
       { id: "reach", label: "Reach" },
     ];
 
-    const { rerender } = render(
+    render(
       <StoryCarouselBar
         slides={slides}
         activeIndex={0}
-        stoppedPermanently={true}
-        externalPaused={false}
-        onSelectIndex={onSelect}
-        onResumeCarousel={onResume}
-      />
-    );
-
-    // Clear "Play" pill visible when paused
-    const playBtn = screen.getByRole("button", { name: /play stories/i });
-    expect(playBtn.textContent).toContain("Play");
-    fireEvent.click(playBtn);
-    expect(onResume).toHaveBeenCalledTimes(1);
-
-    // Next & Prev arrows step cleanly
-    fireEvent.click(screen.getByRole("button", { name: /next story/i }));
-    expect(onSelect).toHaveBeenCalledWith(1, "manual");
-
-    fireEvent.click(screen.getByRole("button", { name: /previous story/i }));
-    expect(onSelect).toHaveBeenCalledWith(2, "manual");
-
-    // When active & unpaused, shows "Pause" pill
-    rerender(
-      <StoryCarouselBar
-        slides={slides}
-        activeIndex={1}
         stoppedPermanently={false}
         externalPaused={false}
         onSelectIndex={onSelect}
         onResumeCarousel={onResume}
       />
     );
-    expect(screen.getByRole("button", { name: /pause stories/i }).textContent).toContain("Pause");
+
+    const bar = screen.getByRole("progressbar", { name: /card play progress/i });
+    expect(bar).toBeTruthy();
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.queryByText(/1\/3/)).toBeNull();
   });
 
   it("shows 'Sent for review' for a held take while still letting the author save their card", async () => {

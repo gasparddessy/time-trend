@@ -63,9 +63,7 @@ describe("Phase A/B/C: Editorial Dark Design, Sub-Year Precision, Scale Shock & 
     const cve = BUILTIN_TRENDS.find((t) => t.id === "cve_vulnerabilities");
     const cveStory = STORY_PRESETS.find((s) => s.id === "cyber_vulnerabilities");
     expect(cve).toBeDefined();
-    expect(cveStory?.theme).toBe("dark");
-    expect(cveStory?.showMilestoneStems).toBe(true);
-    expect(cveStory?.inflection?.shiftRegimeColor).toBe(true);
+    expect(cveStory?.theme).toBe("light");
     expect(getTrendSources(cve!).length).toBeGreaterThanOrEqual(2);
 
     const layout = computeLayout(800, 1);

@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { FEATURES } from "./config/features";
 import { LogChartSVG } from "./components/LogChartSVG";
 import { STORY_PRESETS, type StoryPreset } from "./data/stories";
 import { resolveFeaturedStory } from "./utils/storySelection";
@@ -178,10 +179,13 @@ export default function App() {
     }
   }, [isClassroom, store.currentStory.id]);
 
-  // Sync light/dark theme attribute on document root
+  // Sync light/dark theme attribute on document root (Phase 17: pure light tokens when darkTheme flag is off)
   useEffect(() => {
     if (typeof document === "undefined") return;
-    document.documentElement.setAttribute("data-theme", store.theme);
+    document.documentElement.setAttribute(
+      "data-theme",
+      FEATURES.darkTheme ? store.theme : "light"
+    );
   }, [store.theme]);
 
   const navigateToStories = () => {
@@ -540,18 +544,33 @@ export default function App() {
                 }}
                 className="w-full text-left px-4 py-2.5 text-[var(--hc-text)] hover:bg-[var(--hc-subtle)] cursor-pointer"
               >
-                {isStoriesRoute ? "Back to story" : "All stories"}
+                {isStoriesRoute ? "Back to card" : "All cards"}
               </button>
               <button
                 type="button"
                 onClick={() => {
                   setMenuOpen(false);
-                  navigateToScroll();
+                  if (isStoriesRoute || isScrollRoute || isWhyRoute || isTermsRoute) {
+                    navigateToExplorer();
+                  }
+                  handleOpenExplorer("new_card");
                 }}
                 className="w-full text-left px-4 py-2.5 text-[var(--hc-text)] hover:bg-[var(--hc-subtle)] cursor-pointer"
               >
-                Scroll through history
+                New card with AI
               </button>
+              {FEATURES.extendedMenu && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    navigateToScroll();
+                  }}
+                  className="w-full text-left px-4 py-2.5 text-[var(--hc-text)] hover:bg-[var(--hc-subtle)] cursor-pointer"
+                >
+                  Scroll through history
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {
@@ -562,16 +581,18 @@ export default function App() {
               >
                 Why Humanity Curve
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setMenuOpen(false);
-                  setHelpOpen(true);
-                }}
-                className="w-full text-left px-4 py-2.5 text-[var(--hc-text)] hover:bg-[var(--hc-subtle)] cursor-pointer"
-              >
-                How it works
-              </button>
+              {FEATURES.extendedMenu && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setHelpOpen(true);
+                  }}
+                  className="w-full text-left px-4 py-2.5 text-[var(--hc-text)] hover:bg-[var(--hc-subtle)] cursor-pointer"
+                >
+                  How it works
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {
@@ -582,29 +603,33 @@ export default function App() {
               >
                 Terms &amp; Privacy
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setMenuOpen(false);
-                  store.setTheme(store.theme === "dark" ? "light" : "dark");
-                }}
-                className="w-full text-left px-4 py-2.5 text-[var(--hc-text)] hover:bg-[var(--hc-subtle)] cursor-pointer flex items-center justify-between"
-              >
-                <span>Appearance</span>
-                <span className="text-xs text-[var(--hc-text-secondary)] capitalize">
-                  {store.theme}
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setMenuOpen(false);
-                  store.resetView();
-                }}
-                className="w-full text-left px-4 py-2.5 text-[var(--hc-text-secondary)] hover:bg-[var(--hc-subtle)] cursor-pointer"
-              >
-                Reset view
-              </button>
+              {FEATURES.darkTheme && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    store.setTheme(store.theme === "dark" ? "light" : "dark");
+                  }}
+                  className="w-full text-left px-4 py-2.5 text-[var(--hc-text)] hover:bg-[var(--hc-subtle)] cursor-pointer flex items-center justify-between"
+                >
+                  <span>Appearance</span>
+                  <span className="text-xs text-[var(--hc-text-secondary)] capitalize">
+                    {store.theme}
+                  </span>
+                </button>
+              )}
+              {FEATURES.extendedMenu && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    store.resetView();
+                  }}
+                  className="w-full text-left px-4 py-2.5 text-[var(--hc-text-secondary)] hover:bg-[var(--hc-subtle)] cursor-pointer"
+                >
+                  Reset view
+                </button>
+              )}
               {store.isAdmin && (
                 <button
                   type="button"
