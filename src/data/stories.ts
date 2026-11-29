@@ -25,10 +25,14 @@ export interface StoryPreset extends Story {
   presetId: StoryPresetId;
   subheading: string;
   order: number;
-  /** True when awaiting dataset verification before public featuring */
+  /** True when awaiting dataset verification / opening take approval before public featuring */
   hidden?: boolean;
   /** Eligible for the opening-story 2-week rotation test (stories 1–5) */
   inOpeningRotation?: boolean;
+  /** ISO date when this story was added (shows "New" badge for 14 days & counts as unseen) */
+  addedAt?: string;
+  /** Placeholder wording for opening take awaiting Gaspard's approval */
+  openingTakePlaceholder?: string;
 }
 
 export const ALL_STORY_PRESETS: readonly StoryPreset[] = [
@@ -201,6 +205,7 @@ export const ALL_STORY_PRESETS: readonly StoryPreset[] = [
     id: "compute",
     presetId: "compute",
     order: 8,
+    addedAt: "2026-11-29",
     label: "Compute per Dollar",
     shortLabel: "Compute",
     trendIds: ["compute_per_dollar"],
