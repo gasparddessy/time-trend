@@ -41,7 +41,12 @@ export type AnalyticsEventName =
   | "hook_style_selected"
   | "poll_draft_copied"
   | "classroom_mode_opened"
-  | "classroom_printed";
+  | "classroom_printed"
+  // Phase 15 additions
+  | "chat_opened"
+  | "chat_message"
+  | "chat_action_offered"
+  | "chat_action_confirmed";
 
 let currentStoryId = "weapons";
 
