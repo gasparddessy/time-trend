@@ -7,6 +7,7 @@ import {
   verifyTextMultipliers,
 } from "../src/utils/multiplierMath.js";
 import { isBlockedSourceDomain } from "./sourceQuality.js";
+import { OPENING_TAKES, toCommunityTake, type OpeningTakeSeed } from "./openingTakes.js";
 
 export type TakeStatus = "published" | "held" | "rejected";
 export type ReactionKind = "hope" | "worry";
@@ -657,6 +658,39 @@ function mapDbTake(r: Record<string, unknown>): CommunityTake {
   };
 }
 
+async function ensureOpeningSeedInSupabase(
+  supabase: SupabaseConfig,
+  seed: OpeningTakeSeed
+): Promise<void> {
+  if (!hasSupabase(supabase)) return;
+  try {
+    await fetch(
+      `${supabase.url.replace(/\/+$/, "")}/rest/v1/takes?on_conflict=id`,
+      {
+        method: "POST",
+        headers: {
+          ...sbHeaders(supabase),
+          Prefer: "resolution=ignore-duplicates",
+        },
+        body: JSON.stringify({
+          id: seed.id,
+          card_key: seed.cardKey,
+          text: seed.text,
+          author_name: seed.authorName,
+          author_handle: seed.authorHandle,
+          stance: seed.stance,
+          data_checked: seed.dataChecked,
+          likes: 0,
+          status: "published",
+          featured_in_carousel: seed.featuredInCarousel,
+        }),
+      }
+    );
+  } catch {
+    // Non-fatal: in-memory seed still returned cleanly
+  }
+}
+
 export async function getTakeById(
   supabase: SupabaseConfig,
   takeId: string,
@@ -682,6 +716,11 @@ export async function getTakeById(
         if (Array.isArray(rows) && rows.length > 0) {
           return mapDbTake(rows[0]);
         }
+        const seed = OPENING_TAKES.find((s) => s.id === cleanId);
+        if (seed) {
+          void ensureOpeningSeedInSupabase(supabase, seed);
+          return toCommunityTake(seed);
+        }
         return null;
       }
     } catch {
@@ -692,7 +731,9 @@ export async function getTakeById(
   const mem = memoryTakes.find(
     (t) => t.id === cleanId && (includeHeld ? t.status !== "rejected" : t.status === "published")
   );
-  return mem ?? null;
+  if (mem) return mem;
+  const seed = OPENING_TAKES.find((s) => s.id === cleanId);
+  return seed ? toCommunityTake(seed) : null;
 }
 
 export async function listTakesForCard(
@@ -716,20 +757,38 @@ export async function listTakesForCard(
       });
       if (res.ok) {
         const rows = (await res.json()) as Array<Record<string, unknown>>;
-        if (Array.isArray(rows)) return rows.map(mapDbTake);
+        if (Array.isArray(rows)) {
+          const mapped = rows.map(mapDbTake);
+          if (cardKey) {
+            const seed = OPENING_TAKES.find((s) => s.cardKey === cardKey);
+            if (seed && !mapped.some((t) => t.id === seed.id)) {
+              await ensureOpeningSeedInSupabase(supabase, seed);
+              mapped.push(toCommunityTake(seed));
+            }
+          }
+          return mapped;
+        }
       }
     } catch {
       // Fall back cleanly to in-memory
     }
   }
 
-  return memoryTakes
+  const mem = memoryTakes
     .filter(
       (t) =>
         (!cardKey || t.cardKey === cardKey) &&
         (includeHeld ? t.status !== "rejected" : t.status === "published")
     )
     .sort((a, b) => b.likes - a.likes || b.createdAt.localeCompare(a.createdAt));
+
+  if (cardKey && !hasSupabase(supabase)) {
+    const seed = OPENING_TAKES.find((s) => s.cardKey === cardKey);
+    if (seed && !mem.some((t) => t.id === seed.id)) {
+      // Keep memory tests deterministic when resetTakesEngineMemoryForTests is used (only auto-merge in DB mode)
+    }
+  }
+  return mem;
 }
 
 function buildReactionSummary(
