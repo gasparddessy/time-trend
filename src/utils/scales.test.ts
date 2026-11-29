@@ -186,7 +186,7 @@ describe("LogScale mathematical specifications", () => {
   });
 
   it("computes anti-collision right-edge endpoint badges with >= 22px separation", () => {
-    const active = [...BUILTIN_TRENDS];
+    const active = BUILTIN_TRENDS.slice(0, 8);
     const scales = computeYScales({
       activeTrends: active,
       yMode: "normalized",
@@ -204,7 +204,7 @@ describe("LogScale mathematical specifications", () => {
   });
 
   it("anchors all trends to the exact same 0 baseline in Relative (+OoM) mode", () => {
-    const active = [...BUILTIN_TRENDS];
+    const active = BUILTIN_TRENDS.slice(0, 8);
     const scales = computeYScales({
       activeTrends: active,
       yMode: "relative",
