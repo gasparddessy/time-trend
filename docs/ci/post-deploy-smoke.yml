@@ -47,6 +47,31 @@ jobs:
 
             const takes = await fetch(base + "/api/takes?cardKey=weapons");
             if (takes.status !== 200) throw new Error(`/api/takes returned ${takes.status}`);
+
+            const aiEdit = await fetch(base + "/api/research-trend", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                mode: "edit_card",
+                prompt: "remove population",
+                cardState: {
+                  activeTrends: [
+                    { id: "weapon_power", name: "Weapon Power", unit: "Joules", shortUnit: "J" },
+                    { id: "global_population", name: "Global Population", unit: "people", shortUnit: "people" },
+                  ],
+                  heroTrendId: "weapon_power",
+                  timeWindow: "full",
+                  yMode: "multi",
+                  theme: "light",
+                },
+              }),
+            });
+            if (aiEdit.status !== 200) throw new Error(`/api/research-trend edit_card returned ${aiEdit.status}`);
+            const aiJson = await aiEdit.json();
+            if (/couldn\x27t apply/i.test(aiJson.replyText || "") || !aiJson.cardPatch?.removeTrendIds?.includes("global_population")) {
+              throw new Error(`AI edit canary failed: ${JSON.stringify(aiJson)}`);
+            }
+            console.log("OK /api/research-trend edit_card");
             console.log("All production canary checks passed.");
           })().catch((err) => {
             console.error(err);
