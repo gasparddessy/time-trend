@@ -476,6 +476,66 @@ function buildCompactLogTickValues(minL: number, maxL: number, isPct: boolean): 
   return vals;
 }
 
+/**
+ * Linearly interpolates the rendered Y coordinate along a sorted series polyline at `targetX`.
+ * Used by both SVG (`LogChartSVG`) and Canvas (`storyCardRenderer`) so the live drawing year pill
+ * tracks the actual moving tip `(tipX, tipY)` instead of sitting pinned at the top-left corner (#7).
+ */
+export function interpolateCurveYAtX(
+  pts: ReadonlyArray<{ x: number; y: number }>,
+  targetX: number
+): number | null {
+  if (pts.length === 0) return null;
+  if (pts.length === 1) return pts[0].y;
+  if (targetX <= pts[0].x) return pts[0].y;
+  if (targetX >= pts[pts.length - 1].x) return pts[pts.length - 1].y;
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1];
+    const b = pts[i];
+    if (targetX >= a.x && targetX <= b.x) {
+      const dx = b.x - a.x;
+      if (Math.abs(dx) < 1e-6) return b.y;
+      const t = (targetX - a.x) / dx;
+      return a.y + (b.y - a.y) * t;
+    }
+  }
+  return pts[pts.length - 1].y;
+}
+
+/**
+ * Plain-language unit header displayed next to the top of the Y-axis from 0.4s onward (#8),
+ * so readers immediately know what the chart measures before the legend fades in at 4.0s.
+ * Contains zero scale jargon (never prints "Log scale", "Orders of Magnitude", etc.).
+ */
+export function formatPrimaryYAxisUnit(
+  activeTrends: readonly Trend[],
+  yMode: AxisMode
+): string | null {
+  if (activeTrends.length === 0) return null;
+  if (yMode === "relative") {
+    const allFalling = activeTrends.every((t) => {
+      const first = t.points[0]?.value ?? 1;
+      const last = t.points[t.points.length - 1]?.value ?? 1;
+      return last < first;
+    });
+    return allFalling ? "Change from start (÷)" : "Change from start (×)";
+  }
+  if (yMode === "normalized") return "Relative share (%)";
+  const primary = activeTrends[0];
+  const raw = (primary.unit || primary.shortUnit || "").trim();
+  if (!raw) return null;
+  // Keep concise and plain-language for the top of the Y-axis
+  if (/deaths\s+per\s+100,?000/i.test(raw)) return "deaths / 100k";
+  if (/percent|%/i.test(raw)) return "%";
+  if (/joules/i.test(raw)) return "Joules";
+  if (/km\/h/i.test(raw)) return "km/h";
+  if (/dollars?\s+per\s+watt|\$\/w/i.test(raw)) return "$ / Watt";
+  if (/usd|dollars?/i.test(raw) && /capita|person/i.test(raw)) return "USD / person";
+  if (/bytes/i.test(raw)) return "bytes";
+  if (/tonnes|tons/i.test(raw) && /co2/i.test(raw)) return "tonnes CO₂";
+  return raw.length > 22 ? (primary.shortUnit || raw.slice(0, 22)).trim() : raw;
+}
+
 export function computeYScales(params: {
   activeTrends: Trend[];
   yMode: AxisMode;
@@ -850,7 +910,7 @@ export function computeYScales(params: {
     });
   } else if (yMode === "relative") {
     let minOom = 0;
-    let maxOom = 1;
+    let maxOom = 0;
     for (const t of activeTrends) {
       const base = Math.max(1e-12, t.points[0].value);
       for (const pt of t.points) {
@@ -859,9 +919,12 @@ export function computeYScales(params: {
         if (oom > maxOom) maxOom = oom;
       }
     }
-    const yMin = Math.floor(minOom) - 1;
-    const yMax = Math.ceil(maxOom) + 1;
-    const ySpan = Math.max(2, yMax - yMin);
+    const yMin = minOom < -0.05 ? Math.floor(minOom - 0.08) : 0;
+    let yMax = maxOom > 0.05 ? Math.ceil(maxOom + 0.08) : 0;
+    if (yMax - yMin < 1) {
+      yMax = yMin + 1;
+    }
+    const ySpan = Math.max(1, yMax - yMin);
 
     for (const t of activeTrends) {
       const base = Math.max(1e-12, t.points[0].value);

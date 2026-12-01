@@ -17,9 +17,11 @@ import { buildOneTapAiSuggestions } from "../utils/aiSuggestions";
 import { trackEvent } from "../utils/analytics";
 import {
   clearCarouselSessionInteracted,
-  hasCarouselSessionInteracted,
-  markCarouselSessionInteracted,
+  isVisitorCardVersion,
+  SHEET_CLOSE_RESUME_DELAY_MS,
+  shouldAutoSlideCard,
 } from "../utils/carouselSession";
+import { hasMeaningfulViewParams } from "../utils/urlState";
 import {
   isStoryNew,
   markStorySeen,
@@ -60,6 +62,8 @@ import {
   computeYScales,
   easeInOutCubic,
   findNearestRenderedPoint,
+  formatPrimaryYAxisUnit,
+  interpolateCurveYAtX,
   lerp,
   placeKeyAnnotation,
   resolveSmartScaleProfile,
@@ -148,6 +152,7 @@ interface LogChartSVGProps {
   onOpenTerms?: () => void;
   onSaveCard?: () => void;
   externalShareTrigger?: number;
+  externalSheetOpen?: boolean;
   carouselPresets?: readonly StoryPreset[];
   feedCurrentIndex?: number;
   onAdvanceFeedIndex?: (nextIdx: number) => void;
@@ -219,6 +224,7 @@ export function LogChartSVG({
   onOpenTerms,
   onSaveCard,
   externalShareTrigger = 0,
+  externalSheetOpen = false,
   carouselPresets = STORY_PRESETS,
   feedCurrentIndex,
   onAdvanceFeedIndex,
@@ -266,13 +272,24 @@ export function LogChartSVG({
   const [lifetimeOpen, setLifetimeOpen] = useState(false);
   const [lifetimeBirthYear, setLifetimeBirthYear] = useState<number | null>(null);
   const [guessOpen, setGuessOpen] = useState(false);
+  const [takeModalOpen, setTakeModalOpen] = useState(false);
   const [carouselStopped, setCarouselStopped] = useState<boolean>(
-    () =>
-      isEmbed ||
-      hasCarouselSessionInteracted() ||
-      (typeof window !== "undefined" && window.location.search.length > 0)
+    () => isEmbed || isClassroom
   );
   const [carouselHoverPaused, setCarouselHoverPaused] = useState(false);
+  const [scrolledDown, setScrolledDown] = useState<boolean>(
+    () => typeof window !== "undefined" && window.scrollY > 140
+  );
+  const [pointerTouching, setPointerTouching] = useState<boolean>(false);
+  const [tabHidden, setTabHidden] = useState<boolean>(
+    () => typeof document !== "undefined" && document.hidden
+  );
+  const [sheetCooldownActive, setSheetCooldownActive] = useState<boolean>(false);
+  const sheetCooldownTimerRef = useRef<number | null>(null);
+  const wasSheetOpenRef = useRef<boolean>(false);
+  const hasMeaningfulQueryRef = useRef<boolean>(
+    typeof window !== "undefined" && hasMeaningfulViewParams(window.location.search)
+  );
   const [createSlideActive, setCreateSlideActive] = useState(false);
   const [postPreviewMode, setPostPreviewMode] = useState(false);
   const [postPreviewFormat, setPostPreviewFormat] =
@@ -296,14 +313,8 @@ export function LogChartSVG({
 
   const markFirstInteraction = useCallback(
     (source: string) => {
-      // WP2: Stop the auto-sliding Stories carousel permanently for this session on any interaction
-      markCarouselSessionInteracted();
-      setCarouselStopped((prev) => {
-        if (!prev) {
-          trackEvent("carousel_stopped", { source, storyId: currentStory.id });
-        }
-        return true;
-      });
+      // Phase 17.1: Never permanently lock out auto-slide on taps/sheets/Next.
+      // Auto-slide only pauses temporarily while a sheet is open, finger is down, scrolled down, or tapped.
       if (firstInteractionSentRef.current) return;
       firstInteractionSentRef.current = true;
       const elapsedSec = Math.round((Date.now() - mountTsRef.current) / 1000);
@@ -326,29 +337,30 @@ export function LogChartSVG({
     }
   }, [externalShareTrigger, activeTrends.length, markFirstInteraction]);
 
-  // WP2: Stop carousel auto-advance when the visitor scrolls well past the chart or types in an input
+  // Phase 17.1: Pause while scrolled down (>140px) or tab hidden; resume cleanly when back at top / foreground
   useEffect(() => {
-    if (carouselStopped || isEmbed || isClassroom) return;
+    if (isEmbed || isClassroom) return;
     const onScroll = () => {
-      if (window.scrollY > 140) {
-        markFirstInteraction("scroll");
-      }
+      setScrolledDown(window.scrollY > 140);
     };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (
-        e.target instanceof HTMLInputElement ||
-        e.target instanceof HTMLTextAreaElement
-      ) {
-        markFirstInteraction("typing");
-      }
+    const onVis = () => {
+      setTabHidden(document.hidden);
     };
+    const onTouchStart = () => setPointerTouching(true);
+    const onTouchEnd = () => setPointerTouching(false);
     window.addEventListener("scroll", onScroll, { passive: true });
-    window.addEventListener("keydown", onKeyDown);
+    document.addEventListener("visibilitychange", onVis);
+    window.addEventListener("touchstart", onTouchStart, { passive: true });
+    window.addEventListener("touchend", onTouchEnd, { passive: true });
+    window.addEventListener("touchcancel", onTouchEnd, { passive: true });
     return () => {
       window.removeEventListener("scroll", onScroll);
-      window.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("visibilitychange", onVis);
+      window.removeEventListener("touchstart", onTouchStart);
+      window.removeEventListener("touchend", onTouchEnd);
+      window.removeEventListener("touchcancel", onTouchEnd);
     };
-  }, [carouselStopped, isEmbed, isClassroom, markFirstInteraction]);
+  }, [isEmbed, isClassroom]);
 
   // WP16.2: Admin-approved featured community takes in the carousel + Curve of the Week takes
   const [featuredTakes, setFeaturedTakes] = useState<UiCommunityTake[]>([]);
@@ -560,8 +572,14 @@ export function LogChartSVG({
       if (!targetStory) return;
       onAdvanceFeedIndex?.(clamped);
       onSelectStory(targetStory);
-      // Phase 17 Part D: New card immediately starts the unified 6s cardTimeline animation from 0ms
+      // Phase 17.1: Navigating via Next or swipe keeps auto-slide active and clears any prior pause/cooldown
+      hasMeaningfulQueryRef.current = false;
       setTapPaused(false);
+      setSheetCooldownActive(false);
+      if (sheetCooldownTimerRef.current !== null) {
+        window.clearTimeout(sheetCooldownTimerRef.current);
+        sheetCooldownTimerRef.current = null;
+      }
     },
     [
       carouselPresets,
@@ -1204,16 +1222,8 @@ export function LogChartSVG({
     return () => mq.removeEventListener?.("change", onChange);
   }, []);
 
-  // Reset timeline to 0ms on card change or explicit replay
-  useEffect(() => {
-    timelineAutoAdvancedRef.current = false;
-    const initialMs = prefersReducedMotion ? CARD_ANIMATION_MS : 0;
-    timelineElapsedRef.current = initialMs;
-    setTimelineElapsedMs(initialMs);
-  }, [currentStory.id, replayNonce, prefersReducedMotion]);
-
-  const timelinePaused =
-    tapPaused ||
+  const anySheetOpen =
+    Boolean(externalSheetOpen) ||
     shareOpen ||
     mobileShareOpen ||
     adjustOpen ||
@@ -1223,8 +1233,137 @@ export function LogChartSVG({
     chatOpen ||
     lifetimeOpen ||
     guessOpen ||
-    editingHeader ||
-    (typeof document !== "undefined" && document.hidden);
+    takeModalOpen ||
+    editingHeader;
+
+  const isVisitorVersion = isVisitorCardVersion(currentStory);
+
+  // Track which card was last animated so in-place edits inside Edit with AI stay on the final frame (#6)
+  const prevStoryMetaRef = useRef<{ id: string; baseSlug: string; replayNonce: number }>({
+    id: currentStory.id,
+    baseSlug: currentStory.remixedFrom || currentStory.presetId || currentStory.id,
+    replayNonce,
+  });
+
+  // Reset timeline to 0ms ONLY when navigating to a genuinely different card or tapping ↻ Replay.
+  // Never restart the animation when closing Edit/Share sheets or editing the current card in-place (#6).
+  useEffect(() => {
+    const prev = prevStoryMetaRef.current;
+    const nextBaseSlug = currentStory.remixedFrom || currentStory.presetId || currentStory.id;
+    const isExplicitReplay = replayNonce !== prev.replayNonce;
+    const isSameCardEdit =
+      !isExplicitReplay &&
+      (anySheetOpen ||
+        (Boolean(currentStory.remixedFrom) && currentStory.remixedFrom === prev.baseSlug));
+
+    prevStoryMetaRef.current = {
+      id: currentStory.id,
+      baseSlug: nextBaseSlug,
+      replayNonce,
+    };
+
+    if (isSameCardEdit) {
+      // Keep the edited card calmly on its final frame instead of replaying from 0s
+      timelineAutoAdvancedRef.current = false;
+      timelineElapsedRef.current = CARD_ANIMATION_MS;
+      setTimelineElapsedMs(CARD_ANIMATION_MS);
+      return;
+    }
+
+    timelineAutoAdvancedRef.current = false;
+    const initialMs = prefersReducedMotion ? CARD_ANIMATION_MS : 0;
+    timelineElapsedRef.current = initialMs;
+    setTimelineElapsedMs(initialMs);
+  }, [currentStory.id, currentStory.remixedFrom, currentStory.presetId, replayNonce, prefersReducedMotion, anySheetOpen]);
+
+  // #6 + Auto-slide cooldown: Opening a sheet settles the card on its final frame so closing never restarts it;
+  // closing a sheet pauses auto-slide for 5s before resuming.
+  useEffect(() => {
+    if (anySheetOpen) {
+      wasSheetOpenRef.current = true;
+      if (sheetCooldownTimerRef.current !== null) {
+        window.clearTimeout(sheetCooldownTimerRef.current);
+        sheetCooldownTimerRef.current = null;
+      }
+      setSheetCooldownActive(false);
+      // Settle card to final frame while sheet is open so closing never jumps or replays (#6)
+      if (timelineElapsedRef.current < CARD_ANIMATION_MS) {
+        timelineElapsedRef.current = CARD_ANIMATION_MS;
+        setTimelineElapsedMs(CARD_ANIMATION_MS);
+      }
+      return;
+    }
+
+    if (wasSheetOpenRef.current) {
+      wasSheetOpenRef.current = false;
+      setSheetCooldownActive(true);
+      if (sheetCooldownTimerRef.current !== null) {
+        window.clearTimeout(sheetCooldownTimerRef.current);
+      }
+      sheetCooldownTimerRef.current = window.setTimeout(() => {
+        sheetCooldownTimerRef.current = null;
+        setSheetCooldownActive(false);
+      }, SHEET_CLOSE_RESUME_DELAY_MS);
+    }
+  }, [anySheetOpen]);
+
+  useEffect(() => {
+    return () => {
+      if (sheetCooldownTimerRef.current !== null) {
+        window.clearTimeout(sheetCooldownTimerRef.current);
+      }
+    };
+  }, []);
+
+  const canAutoSlide = shouldAutoSlideCard({
+    isEmbed,
+    isClassroom,
+    isVisitorVersion,
+    hasMeaningfulQuery: hasMeaningfulQueryRef.current,
+    tapPaused: tapPaused || carouselStopped,
+    sheetOpen: anySheetOpen,
+    sheetCooldownActive,
+    pointerTouching,
+    scrolledDown,
+    tabHidden,
+    prefersReduced: prefersReducedMotion,
+    slideCount: carouselSlides.length,
+  });
+
+  const timelinePaused =
+    tapPaused ||
+    anySheetOpen ||
+    pointerTouching ||
+    tabHidden;
+
+  // Resume auto-slide cleanly when a completed card becomes unpaused (e.g. 5s after closing Share, or back at top)
+  useEffect(() => {
+    if (
+      overrideTimelineMs !== null ||
+      !canAutoSlide ||
+      timelineElapsedMs < CARD_ANIMATION_MS ||
+      timelineAutoAdvancedRef.current
+    ) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      if (!timelineAutoAdvancedRef.current) {
+        timelineAutoAdvancedRef.current = true;
+        handleSelectCarouselIndex(
+          (carouselIndex + 1) % carouselSlides.length,
+          "auto"
+        );
+      }
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [
+    overrideTimelineMs,
+    canAutoSlide,
+    timelineElapsedMs,
+    carouselIndex,
+    carouselSlides.length,
+    handleSelectCarouselIndex,
+  ]);
 
   useEffect(() => {
     if (
@@ -1251,13 +1390,7 @@ export function LogChartSVG({
       setTimelineElapsedMs(next);
 
       if (next >= CARD_ANIMATION_MS) {
-        if (
-          !carouselStopped &&
-          !isEmbed &&
-          !isClassroom &&
-          carouselSlides.length > 1 &&
-          !timelineAutoAdvancedRef.current
-        ) {
+        if (canAutoSlide && !timelineAutoAdvancedRef.current) {
           timelineAutoAdvancedRef.current = true;
           handleSelectCarouselIndex(
             (carouselIndex + 1) % carouselSlides.length,
@@ -1276,9 +1409,7 @@ export function LogChartSVG({
     prefersReducedMotion,
     timelinePaused,
     activeTrends.length,
-    carouselStopped,
-    isEmbed,
-    isClassroom,
+    canAutoSlide,
     carouselSlides.length,
     carouselIndex,
     handleSelectCarouselIndex,
@@ -1335,7 +1466,6 @@ export function LogChartSVG({
   const [cardTakes, setCardTakes] = useState<UiCommunityTake[]>([]);
   const [improvedBy, setImprovedBy] = useState<string[]>([]);
   const [hookCycleIndex, setHookCycleIndex] = useState(0);
-  const [takeModalOpen, setTakeModalOpen] = useState(false);
   const [takeModalMode, setTakeModalMode] = useState<"take" | "improve">("take");
   const [takeInitialStance, setTakeInitialStance] = useState<
     "optimistic" | "worried" | "contrarian" | "neutral"
@@ -1500,21 +1630,7 @@ export function LogChartSVG({
                 activeIndex={carouselIndex}
                 stoppedPermanently={carouselStopped}
                 externalProgress={timelineFrame.progressFraction}
-                externalPaused={
-                  tapPaused ||
-                  carouselHoverPaused ||
-                  shareOpen ||
-                  mobileShareOpen ||
-                  adjustOpen ||
-                  playMenuOpen ||
-                  moreMenuOpen ||
-                  sourcesOpen ||
-                  chatOpen ||
-                  lifetimeOpen ||
-                  guessOpen ||
-                  takeModalOpen ||
-                  editingHeader
-                }
+                externalPaused={!canAutoSlide || carouselHoverPaused}
                 onSelectIndex={handleSelectCarouselIndex}
                 onResumeCarousel={() => {
                   clearCarouselSessionInteracted();
@@ -1860,6 +1976,27 @@ export function LogChartSVG({
                 ))}
               </g>
             )}
+
+            {/* #8: Plain unit label next to top of Y-axis visible from 0.4s onward */}
+            {timelineFrame.axesOpacity > 0.01 && (() => {
+              const yUnitLabel = formatPrimaryYAxisUnit(activeTrends, yMode);
+              if (!yUnitLabel) return null;
+              return (
+                <text
+                  x={plotLeft - 8}
+                  y={Math.max(11, plotTop - 10)}
+                  textAnchor="end"
+                  fill={palette.textSecondary}
+                  fontSize={isMobile ? "9.5" : "10.5"}
+                  fontWeight="500"
+                  opacity={logChromeOpacity * timelineFrame.axesOpacity}
+                  className="font-mono-num"
+                  data-testid="y-axis-unit-label"
+                >
+                  {yUnitLabel}
+                </text>
+              );
+            })()}
 
             {/* Calm Left Y-Axis Labels (hidden during 0.4–0.8s axes-only fade) */}
             {yMode === "multi" && timelineFrame.axisLabelsOpacity > 0.01 && (
@@ -2355,22 +2492,40 @@ export function LogChartSVG({
               )
             )}
 
-            {/* Phase 17 Part D: Small Year Counter following the drawing tip (0.8s–3.2s) */}
+            {/* Phase 17.1 (#7): Year pill + live tip dot tracking the actual drawing tip (tipX, tipY) */}
             {timelineFrame.tipYearLabel && (() => {
               const label = timelineFrame.tipYearLabel;
               const pillW = Math.max(58, label.length * 7.2 + 18);
+              const pillH = 22;
               const rawX = plotLeft + timelineFrame.tipXFrac * plotW;
+              const primaryPts = seriesPaths[0]?.pts ?? [];
+              const tipY = interpolateCurveYAtX(primaryPts, rawX) ?? plotTop + plotH * 0.5;
+              const clampedTipX = Math.max(plotLeft, Math.min(plotRight, rawX));
+              const clampedTipY = Math.max(plotTop, Math.min(plotBottom, tipY));
               const pillX = Math.max(
                 plotLeft + 4,
-                Math.min(plotRight - pillW - 4, rawX - pillW / 2)
+                Math.min(plotRight - pillW - 4, clampedTipX - pillW / 2)
               );
+              const preferAboveY = clampedTipY - pillH - 10;
+              const pillY =
+                preferAboveY >= plotTop + 2
+                  ? preferAboveY
+                  : Math.min(plotBottom - pillH - 4, clampedTipY + 12);
               return (
-                <g pointerEvents="none" data-timeline-el="tip_year">
+                <g pointerEvents="none" data-timeline-el="tip_year" data-tip-y={Math.round(pillY)}>
+                  <circle
+                    cx={clampedTipX}
+                    cy={clampedTipY}
+                    r={4}
+                    fill={palette.accent}
+                    stroke={palette.surface}
+                    strokeWidth="1.5"
+                  />
                   <rect
                     x={pillX}
-                    y={plotTop + 4}
+                    y={pillY}
                     width={pillW}
-                    height={22}
+                    height={pillH}
                     rx={11}
                     fill={palette.surface}
                     stroke={palette.accent}
@@ -2378,7 +2533,7 @@ export function LogChartSVG({
                   />
                   <text
                     x={pillX + pillW / 2}
-                    y={plotTop + 18.5}
+                    y={pillY + 14.5}
                     textAnchor="middle"
                     fill={palette.accent}
                     fontSize="10.5"
@@ -2905,8 +3060,8 @@ export function LogChartSVG({
                   }
                   className={
                     isClassroom
-                      ? "font-editorial text-3xl sm:text-4xl font-medium text-[var(--hc-text)] leading-[1.14] tracking-tight"
-                      : "font-editorial text-[26px] sm:text-[32px] lg:text-[36px] font-medium text-[var(--hc-text)] leading-[1.14] tracking-tight"
+                      ? `font-editorial text-3xl sm:text-4xl font-medium text-[var(--hc-text)] leading-[1.14] tracking-tight${currentStory.personalHeadline ? " italic" : ""}`
+                      : `font-editorial text-[26px] sm:text-[32px] lg:text-[36px] font-medium text-[var(--hc-text)] leading-[1.14] tracking-tight${currentStory.personalHeadline ? " italic" : ""}`
                   }
                 >
                   {timelineFrame.headlineWords.map((w, idx) => (
@@ -2916,6 +3071,14 @@ export function LogChartSVG({
                     </span>
                   ))}
                 </h2>
+                {currentStory.personalHeadline && (
+                  <p
+                    data-testid="personal-headline-author"
+                    className="mt-1.5 text-[13px] font-medium text-[var(--hc-text-secondary)]"
+                  >
+                    — {currentStory.headlineAuthor || "Reader's take"}
+                  </p>
+                )}
               </div>
             )}
           </div>

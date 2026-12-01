@@ -48,6 +48,10 @@ export interface Story {
   headline: string;
   /** Backwards-compatible mirror of `headline` for legacy links/components */
   hook: string;
+  /** True when the headline is a visitor's personal opinion/quote (rendered with quote marks & attribution) */
+  personalHeadline?: boolean;
+  /** Optional display name for a visitor's personal headline (defaults to "Reader's take") */
+  headlineAuthor?: string;
   /** Verified factual summary sentence shown inside the Sources sheet */
   factLine?: string;
   frameLine: string;
@@ -176,6 +180,8 @@ export interface CardPatch {
   theme?: StoryTheme;
   hook?: string | null;
   headline?: string | null;
+  personalHeadline?: boolean;
+  headlineAuthor?: string | null;
   autoFit?: boolean;
   /** True when the user edited the card or applied their own opinion headline (never credits Gaspard) */
   isVisitorVersion?: boolean;

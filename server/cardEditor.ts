@@ -44,6 +44,8 @@ export interface CardEditorState {
   heroTrendId?: string | null;
   hook?: string;
   headline?: string;
+  personalHeadline?: boolean;
+  headlineAuthor?: string;
   timeWindow?: TimeWindowId;
   yMode?: AxisMode;
   theme?: StoryTheme;
@@ -249,6 +251,180 @@ function parseThemeFromText(text: string): StoryTheme | null {
 }
 
 /**
+ * Returns true when the active card already starts at or after 1900
+ * (either via the "century" window or because every active curve's earliest data point is >= 1900).
+ */
+function cardAlreadyStartsAt1900(
+  cardState: CardEditorState,
+  existingLibrary: readonly Trend[]
+): boolean {
+  if (cardState.timeWindow === "century") return true;
+  const active = cardState.activeTrends ?? [];
+  if (active.length === 0) return false;
+  const currentYear = new Date().getFullYear();
+  const cutoffYbp = currentYear - 1895;
+  let checkedAny = false;
+
+  for (const t of active) {
+    const lib = existingLibrary.find((l) => l.id === t.id);
+    const pts = t.points && t.points.length > 0 ? t.points : lib?.points ?? [];
+    if (pts.length > 0) {
+      checkedAny = true;
+      const maxYbp = Math.max(
+        ...pts
+          .map((p) =>
+            typeof p.yearsBeforePresent === "number" ? p.yearsBeforePresent : NaN
+          )
+          .filter((n) => Number.isFinite(n))
+      );
+      if (Number.isFinite(maxYbp) && maxYbp > cutoffYbp) {
+        return false;
+      }
+    } else if (t.startLabel) {
+      checkedAny = true;
+      const m = t.startLabel.match(/\b(1\d{3}|20\d{2})\b/);
+      if (!m || Number(m[1]) < 1895) return false;
+    }
+  }
+  return checkedAny;
+}
+
+const TOPIC_GROUPS: ReadonlyArray<readonly string[]> = [
+  ["malaria_death_rate", "child_mortality", "famine_deaths", "extreme_poverty_share", "global_literacy"],
+  ["carbon_emissions", "solar_pv_price", "solar_cost", "global_energy", "artificial_light", "plastic_production"],
+  ["weapon_power", "weapon_range", "travel_speed", "farthest_reach", "stored_information", "genome_sequencing_cost"],
+  ["gdp_per_capita", "global_gdp", "global_population", "livestock_population"],
+];
+
+const SHORT_TREND_LABELS: Record<string, string> = {
+  travel_speed: "Travel speed",
+  extreme_poverty_share: "Extreme poverty",
+  child_mortality: "Child survival",
+  global_population: "Population",
+  gdp_per_capita: "Wealth/person",
+  global_gdp: "World GDP",
+  solar_pv_price: "Solar price",
+  solar_cost: "Solar price",
+  malaria_death_rate: "Malaria",
+  carbon_emissions: "CO₂ emissions",
+  famine_deaths: "Famine deaths",
+  global_literacy: "Literacy",
+  plastic_production: "Plastic",
+  genome_sequencing_cost: "DNA cost",
+  weapon_power: "Weapon power",
+  weapon_range: "Weapon range",
+  farthest_reach: "Human reach",
+  stored_information: "Stored data",
+  global_energy: "Energy use",
+  artificial_light: "Artificial light",
+  livestock_population: "Livestock",
+};
+
+function formatShortTrendChipLabel(trend: Pick<Trend, "id" | "name">): string {
+  if (SHORT_TREND_LABELS[trend.id]) return SHORT_TREND_LABELS[trend.id];
+  const cleaned = trend.name
+    .replace(/^(?:max|global|world|human)\s+/i, "")
+    .trim();
+  const words = cleaned.split(/\s+/);
+  return words.slice(0, 2).join(" ");
+}
+
+function pickTopicRelevantCandidate(
+  active: readonly CardEditorTrendRef[],
+  existingLibrary: readonly Trend[]
+): Trend | null {
+  const activeIds = new Set(active.map((t) => t.id));
+  const primaryId = active[0]?.id ?? "";
+
+  for (const group of TOPIC_GROUPS) {
+    if (group.includes(primaryId)) {
+      for (const candidateId of group) {
+        if (activeIds.has(candidateId)) continue;
+        const found = existingLibrary.find((t) => t.id === candidateId);
+        if (found) return found;
+      }
+    }
+  }
+  for (const id of ["child_mortality", "extreme_poverty_share", "gdp_per_capita", "global_population", "solar_pv_price"]) {
+    if (activeIds.has(id)) continue;
+    const found = existingLibrary.find((t) => t.id === id);
+    if (found) return found;
+  }
+  return existingLibrary.find((t) => !activeIds.has(t.id)) ?? null;
+}
+
+function shortenExistingHeadline(
+  currentHeadline: string | undefined,
+  primary: CardEditorTrendRef
+): string {
+  const raw = (currentHeadline || "").trim().replace(/^["“”']+|["“”']+$/g, "");
+  if (raw.length >= 12) {
+    let tightened = raw
+      .replace(/^(?:honestly,?\s+|personally,?\s+|i\s+really\s+think\s+(?:that\s+)?|i\s+think\s+(?:that\s+)?|i\s+feel\s+(?:like\s+|that\s+)?|in\s+my\s+opinion,?\s+)/i, "")
+      .replace(/\b(?:really|very|actually|basically|literally|simply|just)\s+/gi, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (tightened.length > 0) {
+      tightened = tightened.charAt(0).toUpperCase() + tightened.slice(1);
+    }
+
+    if (tightened.length >= raw.length - 4 || tightened.length > 56) {
+      const sentenceSplit = tightened.split(/(?<=[.!?])\s+/);
+      if (sentenceSplit.length > 1 && sentenceSplit[0].length >= 12 && sentenceSplit[0].length < raw.length) {
+        tightened = sentenceSplit[0].trim();
+      } else {
+        const clauseSplit = tightened.split(/\s*(?:—|–|;|\b(?:because|which|while|although|and\s+it|and\s+that|so\s+that)\b|,)\s*/i);
+        if (clauseSplit.length > 1 && clauseSplit[0].length >= 10 && clauseSplit[0].length < raw.length) {
+          tightened = clauseSplit[0].trim();
+        }
+      }
+    }
+
+    if (tightened.length >= raw.length) {
+      const words = raw.split(/\s+/);
+      if (words.length > 4) {
+        const keep = Math.max(3, Math.floor(words.length * 0.65));
+        tightened = words.slice(0, keep).join(" ").replace(/[,;:\-—]+$/, "");
+      }
+    }
+
+    if (tightened && !/[.!?]$/.test(tightened)) {
+      tightened = `${tightened}.`;
+    }
+    if (tightened.length > 0 && tightened.length < raw.length + 2) {
+      return tightened;
+    }
+  }
+
+  const ratio =
+    primary.firstValue && primary.lastValue && primary.firstValue > 0 && primary.lastValue > 0
+      ? primary.lastValue / primary.firstValue
+      : null;
+  return ratio
+    ? `${formatShortTrendChipLabel({ id: primary.id, name: primary.name })}: ${formatCanonicalMultiplier(ratio)}.`
+    : `${formatShortTrendChipLabel({ id: primary.id, name: primary.name })} over time.`;
+}
+
+function sanitizeVisitorAuthor(raw: string): string {
+  const cleaned = raw.trim().replace(/^["“”'—–-]+|["“”'.!?]+$/g, "").slice(0, 40).trim();
+  if (!cleaned || /gaspard|@gaspardbelgium|portcities/i.test(cleaned)) {
+    return "Reader's take";
+  }
+  return cleaned;
+}
+
+function normalizeUnitKey(unit?: string): string {
+  return (unit || "").trim().toLowerCase().replace(/\s+/g, "");
+}
+
+function unitsAreDifferent(a?: { shortUnit?: string; unit?: string }, b?: { shortUnit?: string; unit?: string }): boolean {
+  const u1 = normalizeUnitKey(a?.shortUnit || a?.unit);
+  const u2 = normalizeUnitKey(b?.shortUnit || b?.unit);
+  if (!u1 || !u2) return false;
+  return u1 !== u2;
+}
+
+/**
  * Layer 1: Instant deterministic card edits (<5ms, zero AI latency, zero hallucination).
  * Handles remove, keep-only, swap/replace with library, add from library, promote hero,
  * time window, Y-axis mode, theme, reset title, and auto-fit.
@@ -274,39 +450,62 @@ export function tryDeterministicCardEdit(
   if (useHeadlineMatch) {
     const chosen = useHeadlineMatch[1].trim().replace(/^["“”']+|["“”']+$/g, "").slice(0, 140);
     if (chosen.length >= 4) {
+      const author = cardState.headlineAuthor
+        ? sanitizeVisitorAuthor(cardState.headlineAuthor)
+        : "Reader's take";
       return {
-        replyText: `Updated your version's headline to **“${chosen}”**. Share it anytime to send your version.`,
+        replyText: `Updated your version's headline to **“${chosen}”** — ${author}. You can also say **"sign it as Your Name"** to add your name.`,
         patchSummary: "Updated headline (your version)",
         cardPatch: {
           hook: chosen,
           headline: chosen,
+          personalHeadline: true,
+          headlineAuthor: author,
           isVisitorVersion: true,
         },
       };
     }
   }
 
-  // 0b. Shorter title / sharper headline direct request
+  // 0a. Sign personal headline with visitor's name ("sign it as Alex", "my name is Sara", "attribute to Sam")
+  const signMatch = clean.match(
+    /^(?:sign\s+(?:it\s+|this\s+)?as|my\s+name\s+is|credit\s+(?:it\s+)?to|attribute\s+(?:it\s+)?to|author\s*[:=]\s*|by\s+)\s*(.+)$/i
+  );
+  if (signMatch) {
+    const author = sanitizeVisitorAuthor(signMatch[1]);
+    const existingHeadline = (cardState.headline || cardState.hook || "").trim();
+    return {
+      replyText: `Signed your card as **— ${author}**.`,
+      patchSummary: `Signed as ${author}`,
+      cardPatch: {
+        hook: existingHeadline || undefined,
+        headline: existingHeadline || undefined,
+        personalHeadline: true,
+        headlineAuthor: author,
+        isVisitorVersion: true,
+      },
+    };
+  }
+
+  // 0b. Shorter title / sharper headline direct request (#1: tighten EXISTING words!)
   if (
-    /\b(shorter\s+(?:title|headline|hook)|shorten\s+(?:the\s+)?(?:title|headline|hook))\b/i.test(
+    /\b(?:make\s+(?:the\s+|this\s+|my\s+)?(?:title|headline|hook)\s+shorter|(?:shorter|shorten|tighten|trim)\s+(?:the\s+|this\s+|my\s+)?(?:title|headline|hook)|make\s+it\s+shorter)\b/i.test(
       lower
     ) &&
     active[0]
   ) {
     const primary = active[0];
-    const ratio =
-      primary.firstValue && primary.lastValue && primary.firstValue > 0 && primary.lastValue > 0
-        ? primary.lastValue / primary.firstValue
-        : null;
-    const shortLine = ratio
-      ? `${primary.name}: ${formatCanonicalMultiplier(ratio)} since ${primary.startLabel || "history began"}.`
-      : `${primary.name} across time.`;
+    const currentText = (cardState.headline || cardState.hook || "").trim();
+    const shortLine = shortenExistingHeadline(currentText, primary);
+    const keepPersonal = Boolean(cardState.personalHeadline);
     return {
       replyText: `Shortened the headline to **“${shortLine}”**.`,
       patchSummary: "Shortened headline",
       cardPatch: {
         hook: shortLine,
         headline: shortLine,
+        personalHeadline: keepPersonal || undefined,
+        headlineAuthor: keepPersonal ? cardState.headlineAuthor || "Reader's take" : undefined,
         isVisitorVersion: true,
       },
     };
@@ -456,11 +655,15 @@ export function tryDeterministicCardEdit(
       }
       const libMatch = findBestTrendMatch(targetPhrase, inactiveLibrary, 55);
       if (libMatch) {
+        const hasDifferentUnits = active.some((t) => unitsAreDifferent(t, libMatch));
         return {
-          replyText: `Added **${libMatch.name}** from the verified library and auto-fitted the chart.`,
+          replyText: hasDifferentUnits
+            ? `Added **${libMatch.name}** and switched to relative change (× / ÷) so both curves compare honestly despite different units.`
+            : `Added **${libMatch.name}** from the verified library and auto-fitted the chart.`,
           patchSummary: `Added ${libMatch.name}`,
           cardPatch: {
             addExistingTrendIds: [libMatch.id],
+            ...(hasDifferentUnits ? { yMode: "relative" as const } : {}),
             autoFit: true,
           },
         };
@@ -534,38 +737,42 @@ function buildShortcutChips(
   existingLibrary: readonly Trend[]
 ): AiSuggestedAction[] {
   const active = cardState.activeTrends ?? [];
-  const activeIds = new Set(active.map((t) => t.id));
   const chips: AiSuggestedAction[] = [];
 
   if (active.length > 1) {
     // Never suggest removing the main curve (index 0)
     const secondary = active[active.length - 1];
     chips.push({
-      label: `Hide ${secondary.name.split(/\s+/).slice(0, 2).join(" ")}`,
+      label: `Hide ${formatShortTrendChipLabel({ id: secondary.id, name: secondary.name })}`,
       kind: "prompt",
       prompt: `Remove ${secondary.name}`,
       mode: "edit_card",
     });
   }
-  const addCandidate = existingLibrary.find(
-    (t) =>
-      !activeIds.has(t.id) &&
-      ["solar_pv_price", "solar_cost", "travel_speed", "global_population", "child_mortality"].includes(t.id)
-  );
+  const addCandidate = pickTopicRelevantCandidate(active, existingLibrary);
   if (addCandidate) {
     chips.push({
-      label: `+ ${addCandidate.name.split(/\s+/).slice(0, 2).join(" ")}`,
+      label: `+ ${formatShortTrendChipLabel(addCandidate)}`,
       kind: "prompt",
       prompt: `Add ${addCandidate.name}`,
       mode: "edit_card",
     });
   }
-  chips.push({
-    label: "Zoom 1900–today",
-    kind: "prompt",
-    prompt: "Zoom to 1900–today",
-    mode: "edit_card",
-  });
+  if (!cardAlreadyStartsAt1900(cardState, existingLibrary)) {
+    chips.push({
+      label: "Zoom 1900–today",
+      kind: "prompt",
+      prompt: "Zoom to 1900–today",
+      mode: "edit_card",
+    });
+  } else {
+    chips.push({
+      label: "Shorter title",
+      kind: "prompt",
+      prompt: "Make the title shorter",
+      mode: "edit_card",
+    });
+  }
   chips.push({
     label: "Normal chart",
     kind: "prompt",
@@ -654,12 +861,23 @@ function tryAnswerCardQuestion(
   const currentYear = new Date().getFullYear();
   const yearMatch = clean.match(/\b(1\d{3}|20\d{2})\b/);
   const followUps: AiSuggestedAction[] = [
-    {
-      label: "Zoom 1900–today",
-      kind: "prompt",
-      prompt: "Zoom to 1900–today",
-      mode: "edit_card",
-    },
+    ...(!cardAlreadyStartsAt1900(cardState, existingLibrary)
+      ? [
+          {
+            label: "Zoom 1900–today",
+            kind: "prompt" as const,
+            prompt: "Zoom to 1900–today",
+            mode: "edit_card" as const,
+          },
+        ]
+      : [
+          {
+            label: "Shorter title",
+            kind: "prompt" as const,
+            prompt: "Make the title shorter",
+            mode: "edit_card" as const,
+          },
+        ]),
     {
       label: "Normal chart",
       kind: "prompt",
@@ -674,7 +892,7 @@ function tryAnswerCardQuestion(
 
     for (const tr of hydrated) {
       for (const pt of tr.points) {
-        if (pt.timeLabel.includes(String(targetYear))) {
+        if (typeof pt.timeLabel === "string" && pt.timeLabel.includes(String(targetYear))) {
           matched = { trend: tr, pt };
           break;
         }
