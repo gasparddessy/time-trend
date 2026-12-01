@@ -1023,8 +1023,8 @@ export function drawStoryCardOnCanvas(
       ctx.globalAlpha = logAlpha * tlAxesAlpha;
       ctx.fillStyle = palette.textSecondary;
       ctx.font = `500 ${isWide ? 14 : 18}px ${MONO}`;
-      ctx.textAlign = "right";
-      ctx.fillText(yUnitLabel, plotLeft - 14, Math.max(oy + 18, plotTop - 12));
+      ctx.textAlign = "left";
+      ctx.fillText(yUnitLabel, plotLeft, Math.max(oy + 18, plotTop - 12));
       ctx.restore();
     }
 
