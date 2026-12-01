@@ -258,12 +258,29 @@ export function AiSidebar({
 
   const suggestedCompareTrend = useMemo(() => {
     const activeIds = new Set(activeTrends.map((t) => t.id));
+    const primaryId = activeTrends[0]?.id ?? "";
+    const topicGroups: ReadonlyArray<readonly string[]> = [
+      ["malaria_death_rate", "child_mortality", "famine_deaths", "extreme_poverty_share", "global_literacy"],
+      ["carbon_emissions", "solar_pv_price", "solar_cost", "global_energy", "artificial_light", "plastic_production"],
+      ["weapon_power", "weapon_range", "travel_speed", "farthest_reach", "stored_information", "genome_sequencing_cost"],
+      ["gdp_per_capita", "global_gdp", "global_population", "livestock_population"],
+    ];
+    for (const group of topicGroups) {
+      if (group.includes(primaryId)) {
+        for (const id of group) {
+          if (!activeIds.has(id)) {
+            const found = trends.find((t) => t.id === id);
+            if (found) return found;
+          }
+        }
+      }
+    }
     const preferred = [
-      "extreme_poverty_share",
       "child_mortality",
-      "global_population",
+      "extreme_poverty_share",
       "gdp_per_capita",
-      "solar_cost",
+      "global_population",
+      "solar_pv_price",
       "malaria_death_rate",
     ];
     for (const id of preferred) {
@@ -275,7 +292,7 @@ export function AiSidebar({
     return trends.find((t) => !activeIds.has(t.id)) ?? null;
   }, [activeTrends, trends]);
 
-  // Phase 17 Part C: At most 3 short, never-truncated shortcut chips; NEVER suggest removing the main curve
+  // Phase 17.1 (#3): At most 3 topic-relevant, never-truncated shortcut chips; skip Zoom 1900–today if already >= 1900
   const editQuickChips = useMemo(() => {
     const chips: Array<{ label: string; prompt: string }> = [];
     const shortenName = (name: string): string => {
@@ -286,10 +303,27 @@ export function AiSidebar({
       if (/gdp per capita/i.test(name)) return "Wealth/person";
       if (/solar/i.test(name)) return "Solar price";
       if (/malaria/i.test(name)) return "Malaria";
-      if (/co2|carbon/i.test(name)) return "CO₂";
-      const words = name.trim().split(/\s+/);
-      return words.slice(0, 2).join(" ");
+      if (/co2|carbon/i.test(name)) return "CO₂ emissions";
+      if (/famine/i.test(name)) return "Famine deaths";
+      if (/literacy/i.test(name)) return "Literacy";
+      if (/plastic/i.test(name)) return "Plastic";
+      if (/genome|dna/i.test(name)) return "DNA cost";
+      if (/weapon power/i.test(name)) return "Weapon power";
+      if (/reach/i.test(name)) return "Human reach";
+      if (/stored info/i.test(name)) return "Stored data";
+      const cleaned = name.replace(/^(?:max|global|world|human)\s+/i, "").trim();
+      return cleaned.split(/\s+/).slice(0, 2).join(" ");
     };
+
+    const currentYear = new Date().getFullYear();
+    const cutoffYbp = currentYear - 1895;
+    const alreadyStarts1900 =
+      activeTrends.length > 0 &&
+      activeTrends.every((t) => {
+        if (!t.points || t.points.length === 0) return false;
+        const maxYbp = Math.max(...t.points.map((pt) => pt.yearsBeforePresent));
+        return maxYbp <= cutoffYbp;
+      });
 
     if (activeTrends.length > 1) {
       // Only suggest removing a secondary curve (index >= 1), NEVER activeTrends[0] (the main curve)
@@ -309,10 +343,17 @@ export function AiSidebar({
       label: "Normal chart",
       prompt: "Make it a normal chart",
     });
-    chips.push({
-      label: "Zoom 1900–today",
-      prompt: "Zoom to 1900–today",
-    });
+    if (!alreadyStarts1900) {
+      chips.push({
+        label: "Zoom 1900–today",
+        prompt: "Zoom to 1900–today",
+      });
+    } else {
+      chips.push({
+        label: "Shorter title",
+        prompt: "Make the title shorter",
+      });
+    }
     return chips.slice(0, 3);
   }, [activeTrends, suggestedCompareTrend]);
 
@@ -723,30 +764,10 @@ export function AiSidebar({
 
               {msgSources.length > 0 && <SourceList sources={msgSources} />}
 
-              {/* Action row on latest model message */}
-              {msg.id === messages[messages.length - 1]?.id && (
+              {/* Contextual follow-up chips on latest model message (View Card / Share live once in bottom footer, #5) */}
+              {msg.id === messages[messages.length - 1]?.id &&
+                (msg.isError || (msg.suggestedActions && msg.suggestedActions.length > 0) || (activeCount > 3 && yMode === "multi")) && (
                 <div className="pt-1.5 border-t border-[var(--hc-rule)] flex flex-wrap items-center gap-1.5">
-                  {!msg.isError && onClose && (
-                    <button
-                      type="button"
-                      onClick={onClose}
-                      className="ui-btn px-2.5 py-1 rounded-lg bg-[var(--hc-accent)] text-white text-[11px] font-semibold cursor-pointer"
-                    >
-                      View Card →
-                    </button>
-                  )}
-                  {!msg.isError && onOpenShare && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onClose?.();
-                        onOpenShare();
-                      }}
-                      className="ui-btn px-2.5 py-1 rounded-lg bg-[var(--hc-surface)] border border-[var(--hc-rule)] text-[var(--hc-text)] text-[11px] font-semibold hover:border-[var(--hc-text)] cursor-pointer"
-                    >
-                      Share
-                    </button>
-                  )}
                   {msg.isError && latestUserPrompt && (
                     <button
                       type="button"
@@ -873,6 +894,36 @@ export function AiSidebar({
           </div>
         )}
       </div>
+
+      {/* Single sticky View Card / Share footer bar once the assistant has replied (#5) */}
+      {messages.some((m) => m.role === "model" && !m.isError) && (onClose || onOpenShare) && (
+        <div
+          data-testid="ai-chat-footer-actions"
+          className="px-4 py-2 border-t border-[var(--hc-rule)] bg-[var(--hc-surface)] flex items-center gap-2 shrink-0"
+        >
+          {onClose && (
+            <button
+              type="button"
+              onClick={onClose}
+              className="ui-btn flex-1 py-2 rounded-xl bg-[var(--hc-accent)] text-white text-xs font-semibold cursor-pointer"
+            >
+              View Card →
+            </button>
+          )}
+          {onOpenShare && (
+            <button
+              type="button"
+              onClick={() => {
+                onClose?.();
+                onOpenShare();
+              }}
+              className="ui-btn flex-1 py-2 rounded-xl bg-[var(--hc-surface)] border border-[var(--hc-rule)] text-[var(--hc-text)] text-xs font-semibold hover:border-[var(--hc-text)] cursor-pointer"
+            >
+              Share
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Bottom Chat Input Bar */}
       <form

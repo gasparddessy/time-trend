@@ -18,6 +18,8 @@ interface UseGeminiResearcherOptions {
   heroTrendId?: string | null;
   currentHook?: string;
   currentHeadline?: string;
+  personalHeadline?: boolean;
+  headlineAuthor?: string;
   timeWindow?: TimeWindowId;
   theme?: StoryTheme;
   yMode: AxisMode;
@@ -63,6 +65,8 @@ export function useGeminiResearcher({
   heroTrendId,
   currentHook,
   currentHeadline,
+  personalHeadline,
+  headlineAuthor,
   timeWindow,
   theme,
   yMode,
@@ -157,6 +161,8 @@ export function useGeminiResearcher({
             heroTrendId: heroTrendId ?? activeTrends[0]?.id ?? null,
             hook: currentHook ?? "",
             headline: currentHeadline ?? "",
+            personalHeadline: Boolean(personalHeadline),
+            headlineAuthor: headlineAuthor ?? undefined,
             timeWindow: timeWindow ?? "full",
             yMode,
             theme: theme ?? "light",
@@ -360,6 +366,8 @@ export function useGeminiResearcher({
       heroTrendId,
       currentHook,
       currentHeadline,
+      personalHeadline,
+      headlineAuthor,
       timeWindow,
       theme,
       isLoading,

@@ -13,6 +13,45 @@ import type {
 export const APP_PUBLIC_URL = "https://www.hucurve.com";
 export const APP_DISPLAY_DOMAIN = "hucurve.com";
 
+/**
+ * Query params that actually configure a card view/state.
+ * Social & marketing tracking params (utm_*, fbclid, gclid, igshid, ref, si, etc.) are ignored
+ * so visitors arriving from Facebook, X, LinkedIn, or newsletters still experience auto-slide.
+ */
+const MEANINGFUL_VIEW_PARAMS = new Set([
+  "t",
+  "pin",
+  "w",
+  "m",
+  "p",
+  "r",
+  "off",
+  "h",
+  "hl",
+  "ph",
+  "ha",
+  "th",
+  "sc",
+  "cr",
+  "og",
+  "rf",
+  "take",
+  "embed",
+  "mode",
+]);
+
+export function hasMeaningfulViewParams(search: string): boolean {
+  if (!search || search === "?") return false;
+  const params = new URLSearchParams(search);
+  for (const [key, val] of params.entries()) {
+    if (!val) continue;
+    if (MEANINGFUL_VIEW_PARAMS.has(key.toLowerCase())) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export interface DecodedUrlView {
   presetId?: StoryPresetId;
   trendIds?: string[];
@@ -24,6 +63,8 @@ export interface DecodedUrlView {
   yOffsets?: Record<string, number>;
   hook?: string;
   headline?: string;
+  personalHeadline?: boolean;
+  headlineAuthor?: string;
   theme?: StoryTheme;
   scaleMode?: "linear" | "log";
   showCredit?: boolean;
@@ -131,6 +172,9 @@ export function decodeViewFromUrl(
   const mergedHeadline = rawH || rawHl;
   const hook = mergedHeadline;
   const headline = mergedHeadline;
+  const personalHeadline = params.get("ph") === "1" ? true : undefined;
+  const rawHa = params.get("ha")?.trim().slice(0, 48) || undefined;
+  const headlineAuthor = rawHa;
   const rawTheme = params.get("th");
   const theme: StoryTheme | undefined =
     rawTheme === "light" || rawTheme === "dark" ? rawTheme : undefined;
@@ -169,6 +213,8 @@ export function decodeViewFromUrl(
     yOffsets,
     hook,
     headline,
+    personalHeadline,
+    headlineAuthor,
     theme,
     scaleMode,
     showCredit,
@@ -229,6 +275,12 @@ export function encodeStoryQuery(story: Story): string {
     const singleHeadline = (story.headline || story.hook || "").trim();
     if (singleHeadline) {
       params.set("h", singleHeadline.slice(0, 140));
+    }
+  }
+  if (story.personalHeadline) {
+    params.set("ph", "1");
+    if (story.headlineAuthor && story.headlineAuthor.trim()) {
+      params.set("ha", story.headlineAuthor.trim().slice(0, 48));
     }
   }
 

@@ -270,6 +270,8 @@ export default function App() {
     heroTrendId: store.heroTrendId,
     currentHook: store.currentStory.hook,
     currentHeadline: store.currentStory.headline,
+    personalHeadline: store.currentStory.personalHeadline,
+    headlineAuthor: store.currentStory.headlineAuthor,
     timeWindow: store.timeWindow,
     theme: store.theme,
     yMode: store.yMode,
@@ -728,6 +730,7 @@ export default function App() {
               onChangeShowCredit={store.setShowCredit}
               onSaveCard={handleSaveCurrentCard}
               externalShareTrigger={shareTrigger}
+              externalSheetOpen={sidebarOpen}
               onCompareWithTrend={store.compareWithTrend}
               onApplyCardPatch={store.applyCardPatch}
               onRemoveTrend={store.removeTrendFromCard}

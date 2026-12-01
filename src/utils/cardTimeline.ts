@@ -352,7 +352,11 @@ export function computeCardTimelineFrame(params: {
   });
 
   const keyXFrac = computeKeyMomentXFrac(story, activeTrends);
-  const headlineSource = (story.headline || story.hook || "").trim();
+  const rawHeadlineSource = (story.headline || story.hook || "").trim();
+  const headlineSource =
+    story.personalHeadline && rawHeadlineSource
+      ? `“${rawHeadlineSource.replace(/^["“”]+|["“”]+$/g, "")}”`
+      : rawHeadlineSource;
 
   // 0–0.6s: Headline word-by-word fade + key number count-up
   const headlineProgress = reducedMotion

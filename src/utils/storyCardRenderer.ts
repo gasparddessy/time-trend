@@ -26,7 +26,9 @@ import {
   computeMilestoneStems,
   computeXAxisTicks,
   computeYScales,
+  formatPrimaryYAxisUnit,
   getStoryKeyYear,
+  interpolateCurveYAtX,
   lerp,
   placeKeyAnnotation,
   resolveSmartScaleProfile,
@@ -705,10 +707,13 @@ export function drawStoryCardOnCanvas(
 
     cursorY = bottomCol + (isWide ? 16 : 24);
   } else {
+  const rawStoryHeadline = (story.headline || story.hook || "").trim();
   const displayHookText = takeOverlay
     ? `“${takeOverlay.quote}”`
-    : story.headline || story.hook;
-  const hookFontStyle = takeOverlay ? "italic 500" : "500";
+    : story.personalHeadline && rawStoryHeadline
+      ? `“${rawStoryHeadline.replace(/^["“”]+|["“”]+$/g, "")}”`
+      : rawStoryHeadline;
+  const hookFontStyle = takeOverlay || story.personalHeadline ? "italic 500" : "500";
   let hookFontSize = isWide ? 40 : format === "story" ? 64 : format === "square" ? 54 : 62;
   let hookLines: string[];
 
@@ -799,7 +804,7 @@ export function drawStoryCardOnCanvas(
     }
   }
 
-  // Signed take author attribution line directly under quote (matching v2-take-card.png)
+  // Signed take or personal visitor headline attribution line directly under quote (#4)
   if (takeOverlay) {
     cursorY += isWide ? 10 : 14;
     const authorSize = isWide ? 18 : format === "story" ? 28 : 24;
@@ -810,6 +815,13 @@ export function drawStoryCardOnCanvas(
       : "";
     cursorY += authorSize;
     ctx.fillText(`— ${takeOverlay.authorName}${handlePart}`, contentX, cursorY);
+  } else if (story.personalHeadline) {
+    cursorY += isWide ? 8 : 12;
+    const authorSize = isWide ? 17 : format === "story" ? 24 : 22;
+    ctx.font = `500 ${authorSize}px ${SANS}`;
+    ctx.fillStyle = palette.textSecondary;
+    cursorY += authorSize;
+    ctx.fillText(`— ${story.headlineAuthor || "Reader's take"}`, contentX, cursorY);
   }
 
   cursorY += isWide ? 14 : 26;
@@ -871,6 +883,7 @@ export function drawStoryCardOnCanvas(
 
   const logAlpha = Math.max(0, Math.min(1, (morphT - 0.45) / 0.55));
   const linearAlpha = Math.max(0, Math.min(1, (0.45 - morphT) / 0.45));
+  let primaryCanvasPts: Array<{ x: number; y: number }> = [];
 
   if (activeTrends.length > 0) {
     const scaleProfile = resolveSmartScaleProfile({
@@ -1000,6 +1013,18 @@ export function drawStoryCardOnCanvas(
         lifeW < 150 ? plotRight - 8 : ox + lifeX + lifeW / 2,
         plotTop + (isWide ? 22 : 28)
       );
+      ctx.restore();
+    }
+
+    // #8: Plain unit label next to top of Y-axis visible from 0.4s onward (matching live SVG)
+    const yUnitLabel = formatPrimaryYAxisUnit(activeTrends, story.yMode);
+    if (yUnitLabel && logAlpha * tlAxesAlpha > 0.01) {
+      ctx.save();
+      ctx.globalAlpha = logAlpha * tlAxesAlpha;
+      ctx.fillStyle = palette.textSecondary;
+      ctx.font = `500 ${isWide ? 14 : 18}px ${MONO}`;
+      ctx.textAlign = "right";
+      ctx.fillText(yUnitLabel, plotLeft - 14, Math.max(oy + 18, plotTop - 12));
       ctx.restore();
     }
 
@@ -1208,6 +1233,8 @@ export function drawStoryCardOnCanvas(
       });
       return { trend, pts };
     });
+    primaryCanvasPts =
+      seriesPaths[0]?.pts.map((pt) => ({ x: ox + pt.x, y: oy + pt.y })) ?? [];
 
     // Draw calm editorial curves (with optional Phase A area gradient, vertical inflection divider & Phase 17 Part D timeline)
     const effectiveMainDraw = timelineFrame
@@ -1864,7 +1891,7 @@ export function drawStoryCardOnCanvas(
     }
   }
 
-  // Phase 17 Part D / P0 Draw & Spike: Live Year Counter pill following tip while drawing
+  // Phase 17.1 (#7): Live Year Counter pill + tip dot tracking the actual drawing tip (tipX, tipY)
   const activeTipYear = timelineFrame ? timelineFrame.tipYearLabel : yearCounterLabel;
   if (activeTipYear) {
     ctx.save();
@@ -1873,11 +1900,37 @@ export function drawStoryCardOnCanvas(
     const labelW = ctx.measureText(activeTipYear).width;
     const pillW = Math.max(isWide ? 96 : 124, labelW + (isWide ? 28 : 38));
     const pillH = isWide ? 36 : 46;
-    const tipX = timelineFrame
+    const rawTipX = timelineFrame
       ? plotLeft + timelineFrame.tipXFrac * plotW
       : plotLeft + 10 + pillW / 2;
-    const pillX = Math.max(plotLeft + 6, Math.min(plotRight - pillW - 6, tipX - pillW / 2));
-    const pillY = plotTop + 8;
+    const clampedTipX = Math.max(plotLeft, Math.min(plotRight, rawTipX));
+    const interpolatedTipY =
+      timelineFrame && primaryCanvasPts.length > 0
+        ? interpolateCurveYAtX(primaryCanvasPts, clampedTipX)
+        : null;
+    const clampedTipY =
+      interpolatedTipY !== null
+        ? Math.max(plotTop, Math.min(plotBottom, interpolatedTipY))
+        : plotTop + 8 + pillH / 2;
+
+    if (timelineFrame && interpolatedTipY !== null) {
+      ctx.beginPath();
+      ctx.arc(clampedTipX, clampedTipY, isWide ? 6 : 8, 0, Math.PI * 2);
+      ctx.fillStyle = palette.accent;
+      ctx.fill();
+      ctx.lineWidth = isWide ? 2 : 3;
+      ctx.strokeStyle = palette.cardBg;
+      ctx.stroke();
+    }
+
+    const pillX = Math.max(plotLeft + 6, Math.min(plotRight - pillW - 6, clampedTipX - pillW / 2));
+    const preferAboveY = clampedTipY - pillH - (isWide ? 14 : 18);
+    const pillY =
+      timelineFrame && interpolatedTipY !== null
+        ? preferAboveY >= plotTop + 4
+          ? preferAboveY
+          : Math.min(plotBottom - pillH - 6, clampedTipY + (isWide ? 16 : 20))
+        : plotTop + 8;
     drawRoundedRect(ctx, pillX, pillY, pillW, pillH, pillH / 2);
     ctx.fillStyle = yearCounterHighlight
       ? isLight

@@ -178,6 +178,12 @@ export function useTrendsStore() {
   const [customHeadline, setCustomHeadline] = useState<string | null>(
     () => initialUrlRef.current?.headline ?? null
   );
+  const [personalHeadline, setPersonalHeadline] = useState<boolean>(
+    () => Boolean(initialUrlRef.current?.personalHeadline)
+  );
+  const [headlineAuthor, setHeadlineAuthor] = useState<string | undefined>(
+    () => initialUrlRef.current?.headlineAuthor
+  );
   const [theme, setTheme] = useState<StoryTheme>(
     () => initialUrlRef.current?.theme ?? "light"
   );
@@ -307,6 +313,8 @@ export function useTrendsStore() {
         matchedStory: activeStoryPreset,
         customHook,
         customHeadline,
+        personalHeadline,
+        headlineAuthor,
         theme,
         scaleMode,
         showCredit,
@@ -324,6 +332,8 @@ export function useTrendsStore() {
       activeStoryPreset,
       customHook,
       customHeadline,
+      personalHeadline,
+      headlineAuthor,
       theme,
       scaleMode,
       showCredit,
@@ -461,9 +471,16 @@ export function useTrendsStore() {
       const nextActive = nextTrends.filter((t) => t.active);
       if (nextActive.length > 0) {
         const fit = autoFit(nextActive, "workspace");
+        const hasMixedUnits =
+          nextActive.length > 1 &&
+          new Set(
+            nextActive.map((t) =>
+              (t.shortUnit || t.unit || "").trim().toLowerCase().replace(/\s+/g, "")
+            )
+          ).size > 1;
         setTimeWindow(fit.timeWindow);
         setP(fit.p);
-        setYMode(fit.yMode);
+        setYMode(hasMixedUnits ? "relative" : fit.yMode);
         setPinnedTrendIds(fit.pinnedTrendIds);
         setYOffsets(fit.yOffsets);
         setYRatio(1.0);
@@ -629,9 +646,16 @@ export function useTrendsStore() {
       setCustomHeadline(null);
       if (nextActive.length > 0) {
         const fit = autoFit(nextActive, "workspace");
+        const hasMixedUnits =
+          nextActive.length > 1 &&
+          new Set(
+            nextActive.map((t) =>
+              (t.shortUnit || t.unit || "").trim().toLowerCase().replace(/\s+/g, "")
+            )
+          ).size > 1;
         setTimeWindow(fit.timeWindow);
         setP(fit.p);
-        setYMode(fit.yMode);
+        setYMode(hasMixedUnits ? "relative" : fit.yMode);
         setPinnedTrendIds(fit.pinnedTrendIds);
         setYOffsets(fit.yOffsets);
         setYRatio(1.0);
@@ -850,6 +874,15 @@ export function useTrendsStore() {
         (patch.removeTrendIds?.length ?? 0) > 0 ||
         (patch.addExistingTrendIds?.length ?? 0) > 0 ||
         incomingNew.length > 0;
+      const curvesAdded =
+        (patch.addExistingTrendIds?.length ?? 0) > 0 || incomingNew.length > 0;
+      const hasMixedUnits =
+        nextActive.length > 1 &&
+        new Set(
+          nextActive.map((t) =>
+            (t.shortUnit || t.unit || "").trim().toLowerCase().replace(/\s+/g, "")
+          )
+        ).size > 1;
 
       if (nextActive.length > 0 && (patch.autoFit ?? curvesChanged)) {
         const orderedNext = nextHero
@@ -861,7 +894,8 @@ export function useTrendsStore() {
         const fit = autoFit(orderedNext, "workspace");
         setTimeWindow(patch.timeWindow ?? fit.timeWindow);
         setP(fit.p);
-        setYMode(patch.yMode ?? fit.yMode);
+        // #2: When a visitor adds a curve with a different unit, plot both on a single honest relative change axis (× / ÷)
+        setYMode(patch.yMode ?? (curvesAdded && hasMixedUnits ? "relative" : fit.yMode));
         setPinnedTrendIds(
           nextHero
             ? [
@@ -921,6 +955,16 @@ export function useTrendsStore() {
       } else if (curvesChanged && patch.removeTrendIds?.length) {
         setCustomHeadline(null);
       }
+      if (patch.personalHeadline !== undefined) {
+        setPersonalHeadline(Boolean(patch.personalHeadline));
+      } else if (patch.hook === null || patch.headline === null) {
+        setPersonalHeadline(false);
+      }
+      if (patch.headlineAuthor !== undefined) {
+        setHeadlineAuthor(patch.headlineAuthor?.trim() || undefined);
+      } else if (patch.hook === null || patch.headline === null) {
+        setHeadlineAuthor(undefined);
+      }
       if (patch.replaceAllTrends) {
         setRemixedFrom(undefined);
       }
@@ -961,6 +1005,8 @@ export function useTrendsStore() {
     setYOffsets({ ...(story.yOffsets ?? {}) });
     setCustomHook(story.presetId ? null : story.hook);
     setCustomHeadline(story.presetId ? null : story.headline);
+    setPersonalHeadline(Boolean(story.personalHeadline));
+    setHeadlineAuthor(story.headlineAuthor);
     setRemixedFrom(story.remixedFrom);
     setTheme(story.theme ?? "light");
     setScaleMode(story.scaleMode ?? "auto");

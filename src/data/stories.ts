@@ -934,6 +934,8 @@ export function buildActiveStory(params: {
   matchedStory: StoryPreset | null;
   customHook?: string | null;
   customHeadline?: string | null;
+  personalHeadline?: boolean;
+  headlineAuthor?: string;
   pinnedCallouts?: string[];
   theme?: StoryTheme;
   scaleMode?: "auto" | "linear" | "log";
@@ -952,6 +954,8 @@ export function buildActiveStory(params: {
     matchedStory,
     customHook,
     customHeadline,
+    personalHeadline,
+    headlineAuthor,
     pinnedCallouts,
     theme = "light",
     scaleMode,
@@ -1021,6 +1025,8 @@ export function buildActiveStory(params: {
     yRatio,
     hook: singleHeadline,
     headline: singleHeadline,
+    personalHeadline: personalHeadline || undefined,
+    headlineAuthor: personalHeadline ? headlineAuthor || "Reader's take" : undefined,
     factLine,
     frameLine: matchedStory?.frameLine ?? DEFAULT_FRAME_LINE,
     pinnedCallouts,
