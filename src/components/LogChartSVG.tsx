@@ -1983,9 +1983,9 @@ export function LogChartSVG({
               if (!yUnitLabel) return null;
               return (
                 <text
-                  x={plotLeft - 8}
+                  x={plotLeft}
                   y={Math.max(11, plotTop - 10)}
-                  textAnchor="end"
+                  textAnchor="start"
                   fill={palette.textSecondary}
                   fontSize={isMobile ? "9.5" : "10.5"}
                   fontWeight="500"
