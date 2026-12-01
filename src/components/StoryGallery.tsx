@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { STORY_PRESETS, type StoryPreset } from "../data/stories";
+import { CURATED_STORY_DECKS } from "../data/storyDecks";
+import type { StoryDeck } from "../types/storyDeck";
 import type { AxisMode, Story, TimeWindowId, Trend } from "../types/trend";
 import { trackEvent } from "../utils/analytics";
 import { StoryCardPreview } from "./StoryCardPreview";
@@ -13,6 +15,7 @@ interface StoryGalleryProps {
   cardRankOrder?: Record<string, number>;
   curveOfTheWeekId?: string;
   onOpenStory: (story: StoryPreset | Story) => void;
+  onOpenStoryDeck?: (deck: StoryDeck, openEditor?: boolean) => void;
   onBackToExplorer: () => void;
   onSurpriseMe: () => void;
 }
@@ -36,6 +39,7 @@ export function StoryGallery({
   cardRankOrder,
   curveOfTheWeekId,
   onOpenStory,
+  onOpenStoryDeck,
   onBackToExplorer,
   onSurpriseMe,
 }: StoryGalleryProps) {
@@ -185,6 +189,68 @@ export function StoryGallery({
           </button>
         </div>
       </div>
+
+      {/* Phase 18: Multi-Slide Stories Shelf */}
+      {onOpenStoryDeck && (
+        <section className="space-y-3" aria-label="Multi-slide stories" data-testid="multi-slide-stories-shelf">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h3 className="text-xs font-bold uppercase tracking-[0.08em] text-[var(--hc-accent)]">
+                Multi-Slide Stories
+              </h3>
+              <p className="text-xs text-[var(--hc-text-secondary)]">
+                Charts and hope statements woven into tap-through stories.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onOpenStoryDeck(CURATED_STORY_DECKS[0], true)}
+              className="ui-btn px-3 py-1.5 rounded-xl bg-[var(--hc-accent)] text-white text-xs font-semibold cursor-pointer shrink-0"
+            >
+              ✦ New story with AI
+            </button>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            {CURATED_STORY_DECKS.map((deck) => {
+              const chartCount = deck.slides.filter((s) => s.kind === "chart").length;
+              const textCount = deck.slides.length - chartCount;
+              return (
+                <button
+                  key={deck.id}
+                  type="button"
+                  onClick={() => onOpenStoryDeck(deck, false)}
+                  className="text-left p-4 rounded-2xl bg-[var(--hc-surface)] border border-[var(--hc-rule)] hover:border-[var(--hc-accent)] transition-colors flex flex-col justify-between gap-3 cursor-pointer"
+                >
+                  <div className="space-y-1.5">
+                    <div className="flex items-center gap-1" aria-hidden="true">
+                      {deck.slides.map((sl) => (
+                        <span
+                          key={sl.id}
+                          className={`h-[2.5px] flex-1 rounded-full ${
+                            sl.kind === "chart" ? "bg-[var(--hc-accent)]" : "bg-[var(--hc-rule)]"
+                          }`}
+                        />
+                      ))}
+                    </div>
+                    <h4 className="font-editorial text-lg font-medium text-[var(--hc-text)] leading-snug pt-1">
+                      {deck.title}
+                    </h4>
+                    <p className="text-xs text-[var(--hc-text-secondary)] line-clamp-2">
+                      {deck.subtitle}
+                    </p>
+                  </div>
+                  <div className="flex items-center justify-between text-[11px] font-mono-num text-[var(--hc-text-secondary)]">
+                    <span>
+                      {deck.slides.length} slides · {chartCount} charts, {textCount} text
+                    </span>
+                    <span className="text-[var(--hc-accent)] font-semibold">Watch →</span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {/* Gallery Tabs: Featured | Trending | Top | New */}
       <div className="flex items-center justify-between gap-2 flex-wrap">

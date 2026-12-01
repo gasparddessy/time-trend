@@ -44,6 +44,14 @@
       "destination": "/api/story-page"
     },
     {
+      "source": "/story/:slug",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/story",
+      "destination": "/index.html"
+    },
+    {
       "source": "/stories",
       "destination": "/index.html"
     },
