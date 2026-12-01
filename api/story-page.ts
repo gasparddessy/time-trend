@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { recordComboEvent } from "../server/comboStats.js";
 import { recordCardMetric } from "../server/rankingEngine.js";
+import { isNoIndexStorySlug, NOINDEX_ROBOTS_DIRECTIVE } from "../server/seoPolicy.js";
 import { injectStoryMetaIntoHtml } from "../server/storyPageHtml.js";
 import { incrementStoryShareCount } from "../server/supabaseStories.js";
 import { getTakeById } from "../server/takesEngine.js";
@@ -151,8 +152,12 @@ export default async function handler(
       (await resolveUploadedCardPng(slug)) ?? `${PUBLIC_ORIGIN}/og-default.png`;
   }
 
+  const resolvedSlug = slug || resolvedPreset?.slug || "weapons";
+  const isNoIndex =
+    isNoIndexStorySlug(slug) || isNoIndexStorySlug(resolvedPreset?.slug);
+
   const meta = buildShareOgMetadata({
-    slug: slug || resolvedPreset?.slug || "weapons",
+    slug: resolvedSlug,
     preset: resolvedPreset,
     take,
     takeImageUrl,
@@ -162,7 +167,9 @@ export default async function handler(
   });
 
   const baseHtml = await fetchIndexHtml(req);
-  const html = injectStoryMetaIntoHtml(baseHtml, meta);
+  const html = injectStoryMetaIntoHtml(baseHtml, meta, {
+    robotsDirective: isNoIndex ? NOINDEX_ROBOTS_DIRECTIVE : undefined,
+  });
 
   if (slug) {
     const fwd = req.headers["x-forwarded-for"];
@@ -200,5 +207,8 @@ export default async function handler(
   res.statusCode = 200;
   res.setHeader("Content-Type", "text/html; charset=utf-8");
   res.setHeader("Cache-Control", "public, s-maxage=300, stale-while-revalidate=600");
-  res.end(html);
+  if (isNoIndex) {
+    res.setHeader("X-Robots-Tag", NOINDEX_ROBOTS_DIRECTIVE);
+  }
+  res.end(req.method === "HEAD" ? undefined : html);
 }

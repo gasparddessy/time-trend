@@ -34,7 +34,8 @@ function replaceMetaTag(
  */
 export function injectStoryMetaIntoHtml(
   baseHtml: string,
-  meta: ShareOgMetadata
+  meta: ShareOgMetadata,
+  options?: { robotsDirective?: string }
 ): string {
   let html = baseHtml;
 
@@ -73,6 +74,16 @@ export function injectStoryMetaIntoHtml(
     html = html.replace(
       "</head>",
       `  <meta name="twitter:creator" content="@GaspardBelgium" />\n  </head>`
+    );
+  }
+
+  // Strip any existing robots meta tag and inject only when explicitly mandated by server/seoPolicy.ts
+  html = html.replace(/\s*<meta\s+[^>]*name=["']robots["'][^>]*>\s*/gis, "\n");
+  if (options?.robotsDirective) {
+    const escapedRobots = escapeAttr(options.robotsDirective);
+    html = html.replace(
+      "</head>",
+      `  <meta name="robots" content="${escapedRobots}">\n  </head>`
     );
   }
 

@@ -3,21 +3,37 @@ import path from "node:path";
 
 const ORIGIN = "https://www.hucurve.com";
 const storiesSrc = fs.readFileSync(path.resolve("src/data/stories.ts"), "utf8");
+const seoPolicySrc = fs.readFileSync(path.resolve("server/seoPolicy.ts"), "utf8");
 
-// Parse ALL_STORY_PRESETS entries cleanly so hidden stories are excluded from sitemap.xml
+// Read the single explicit do-not-index slug list from server/seoPolicy.ts so sitemap
+// exclusion and /s/:slug noindex headers/meta cannot drift out of sync.
+const noIndexMatch = seoPolicySrc.match(
+  /export\s+const\s+NOINDEX_STORY_SLUGS\s*=\s*\[([\s\S]*?)\]/
+);
+if (!noIndexMatch) {
+  throw new Error("Could not parse NOINDEX_STORY_SLUGS from server/seoPolicy.ts");
+}
+const noIndexSlugs = new Set(
+  Array.from(noIndexMatch[1].matchAll(/["']([a-z0-9_-]+)["']/gi), (m) =>
+    m[1].toLowerCase()
+  )
+);
+
+// Parse ALL_STORY_PRESETS entries cleanly so hidden and do-not-index stories are excluded from sitemap.xml
 const arrayStart = storiesSrc.indexOf("export const ALL_STORY_PRESETS");
 const arrayEnd = storiesSrc.indexOf("];", arrayStart);
 const block = storiesSrc.slice(arrayStart, arrayEnd);
 
-// Split into top-level story object literals by `presetId:`
+// Split into top-level story object literals by `id:`
 const visibleSlugs = [];
 const chunks = block.split(/(?=\bid:\s*")/);
 for (const chunk of chunks) {
   const idMatch = chunk.match(/^\bid:\s*"([a-z0-9_-]+)"/);
   if (!idMatch) continue;
+  const slug = idMatch[1];
   const isHidden = /\bhidden:\s*true\b/.test(chunk);
-  if (!isHidden) {
-    visibleSlugs.push(idMatch[1]);
+  if (!isHidden && !noIndexSlugs.has(slug.toLowerCase())) {
+    visibleSlugs.push(slug);
   }
 }
 

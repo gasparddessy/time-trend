@@ -9,6 +9,26 @@
       "includeFiles": "server/fonts/**"
     }
   },
+  "headers": [
+    {
+      "source": "/s/compute",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, follow"
+        }
+      ]
+    },
+    {
+      "source": "/s/compute/",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, follow"
+        }
+      ]
+    }
+  ],
   "redirects": [
     {
       "source": "/(.*)",
