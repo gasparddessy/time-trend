@@ -394,7 +394,7 @@ export function AiSidebar({
 
   return (
     <aside
-      className="w-full bg-[var(--hc-surface)] text-[var(--hc-text)] rounded-t-3xl lg:rounded-2xl border border-[var(--hc-rule)] shadow-2xl lg:shadow-xs flex flex-col overflow-hidden lg:sticky lg:top-4 max-h-[86vh] h-[86vh] lg:h-[calc(100vh-100px)] lg:max-h-none lg:min-h-[580px]"
+      className="w-full bg-[var(--hc-surface)] text-[var(--hc-text)] rounded-t-3xl lg:rounded-2xl border border-[var(--hc-rule)] shadow-2xl lg:shadow-sm flex flex-col overflow-hidden lg:sticky lg:top-4 max-h-[66vh] h-[66vh] lg:h-[calc(100vh-120px)] lg:max-h-[760px] lg:min-h-[540px]"
       role="dialog"
       aria-label="Edit card with AI"
     >

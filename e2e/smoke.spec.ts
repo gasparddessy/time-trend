@@ -137,7 +137,7 @@ test.describe("Humanity Curve — Phase 17 Smoke Suite", () => {
     await editor.getByRole("textbox").fill("remove population");
     await editor.getByRole("button", { name: /^send$/i }).click();
     await expect(editor.getByText(/removed global population/i).first()).toBeVisible();
-    expect(new URL(page.url()).pathname).not.toBe("/s/weapons");
+    await expect(page).not.toHaveURL(/\/s\/weapons$/);
     expect(new URL(page.url()).pathname).toMatch(/^\/s\/[a-z0-9_-]+$/i);
     await editor.getByRole("button", { name: /close/i }).click();
     await expect(editor).toBeHidden();

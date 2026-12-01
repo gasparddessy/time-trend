@@ -755,15 +755,16 @@ export default function App() {
           </div>
         </section>
 
-        {/* Slide-Over Drawer on Desktop / Bottom Sheet on Mobile (<1024px) so 2-column chart stays full width */}
+        {/* Live Split-Screen AI Editor on Desktop (no blur/backdrop!) / Unblurred Bottom Sheet on Mobile (<1024px) */}
         {sidebarOpen && (
           <div
-            className="fixed inset-0 z-50 bg-black/40 backdrop-blur-[2px] flex items-end lg:items-center lg:justify-end lg:p-4"
+            data-testid="ai-editor-container"
+            className="fixed inset-0 z-50 bg-black/10 flex items-end lg:static lg:inset-auto lg:z-auto lg:bg-transparent lg:block lg:w-[420px] lg:shrink-0"
             onClick={(e) => {
               if (e.target === e.currentTarget) setSidebarOpen(false);
             }}
           >
-            <div className="w-full lg:w-[430px] lg:max-w-[92vw]">
+            <div className="w-full lg:w-full">
             <Suspense fallback={<div className="p-6 text-xs text-[var(--hc-text-secondary)]">Loading AI editor…</div>}>
               <AiSidebar
                 trends={store.trends}
