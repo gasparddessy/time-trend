@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { BUILTIN_TRENDS } from "../data/builtinTrends";
 import { getStoryPresetById, STORY_PRESETS } from "../data/stories";
 import { handleCardEditRequest, tryDeterministicCardEdit } from "../../server/cardEditor";
@@ -367,5 +367,62 @@ describe("Phase 17.1 QA Polish Fixes (Auto-slide + Bugs #1–#8)", () => {
     expect(Number.isFinite(lateTipY)).toBe(true);
     // Early flat era sits lower on screen (larger SVG Y) than the post-1945 spike (smaller SVG Y)
     expect(earlyTipY).toBeGreaterThan(lateTipY + 40);
+  });
+
+  it("Whole-card mobile swipe left/right navigates Next and Previous from anywhere on the card", () => {
+    const onSelectStory = vi.fn();
+    const secondPreset = STORY_PRESETS[1];
+    const activeTrends = secondPreset.trendIds
+      .map((id) => BUILTIN_TRENDS.find((t) => t.id === id))
+      .filter((t): t is NonNullable<typeof t> => Boolean(t));
+
+    const { container } = render(
+      <LogChartSVG
+        activeTrends={activeTrends}
+        allTrends={[...BUILTIN_TRENDS]}
+        carouselPresets={STORY_PRESETS}
+        feedCurrentIndex={1}
+        yMode={secondPreset.yMode}
+        onChangeYMode={vi.fn()}
+        pinnedTrendIds={secondPreset.pinnedTrendIds}
+        yRatio={secondPreset.yRatio}
+        onChangeYRatio={vi.fn()}
+        p={secondPreset.p}
+        onChangeP={vi.fn()}
+        timeWindow={secondPreset.timeWindow}
+        onChangeTimeWindow={vi.fn()}
+        maxYbp={2_000_000}
+        windowLabel="2M years → Today"
+        activeStory={secondPreset}
+        currentStory={secondPreset}
+        yOffsets={{}}
+        isAutoFit={true}
+        onSelectStory={onSelectStory}
+        onApplyAutoFit={vi.fn()}
+        onTogglePinScale={vi.fn()}
+        onShiftTrendOffset={vi.fn()}
+        onChangeHook={vi.fn()}
+        onChangeHeadline={vi.fn()}
+        onChangeTheme={vi.fn()}
+        onChangeShowCredit={vi.fn()}
+        onCompareWithTrend={vi.fn()}
+        overrideTimelineMs={6000}
+      />
+    );
+
+    const cardArea = container.querySelector("[data-testid='card-area']")!;
+    // Swipe left -> Next card (index 2)
+    fireEvent.touchStart(cardArea, { touches: [{ clientX: 280, clientY: 160 }] });
+    fireEvent.touchEnd(cardArea, { changedTouches: [{ clientX: 160, clientY: 175 }] });
+    expect(onSelectStory).toHaveBeenCalledWith(STORY_PRESETS[2]);
+
+    // Swipe right -> Previous card (index 0)
+    fireEvent.touchStart(cardArea, { touches: [{ clientX: 120, clientY: 160 }] });
+    fireEvent.touchEnd(cardArea, { changedTouches: [{ clientX: 240, clientY: 180 }] });
+    expect(onSelectStory).toHaveBeenCalledWith(STORY_PRESETS[0]);
+
+    // Quiet desktop-only ← button exists (hidden on mobile via Tailwind `hidden lg:inline-flex`)
+    const prevBtn = container.querySelector("[data-desktop-only-nav='prev']");
+    expect(prevBtn?.className).toContain("hidden lg:inline-flex");
   });
 });

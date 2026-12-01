@@ -238,8 +238,8 @@ export function LogChartSVG({
   const tooltipRef = useRef<HTMLDivElement>(null);
   const morphRafRef = useRef<number | null>(null);
   const introTimerRef = useRef<number | null>(null);
-  const longPressTimerRef = useRef<number | null>(null);
   const touchSwipeStartRef = useRef<{ x: number; y: number } | null>(null);
+  const lastSwipeAtRef = useRef<number>(0);
   const firstInteractionSentRef = useRef<boolean>(false);
   const mountTsRef = useRef<number>(Date.now());
   const morphTRef = useRef<number>(1);
@@ -1605,11 +1605,51 @@ export function LogChartSVG({
   };
 
   return (
-    <div className="bg-transparent" data-testid="card-area">
-      {/* Phase 17 Part A: Single column on mobile (<1024px), 60/40 vertically centred editorial spread on desktop (>=1024px) */}
+    <div
+      className="bg-transparent"
+      data-testid="card-area"
+      onTouchStart={(e) => {
+        if (isEmbed || isClassroom || anySheetOpen) return;
+        const target = e.target as HTMLElement | null;
+        if (target?.closest("button, input, textarea, select, a")) return;
+        if (e.touches.length === 1) {
+          touchSwipeStartRef.current = {
+            x: e.touches[0].clientX,
+            y: e.touches[0].clientY,
+          };
+        }
+      }}
+      onTouchEnd={(e) => {
+        if (isEmbed || isClassroom || anySheetOpen) {
+          touchSwipeStartRef.current = null;
+          return;
+        }
+        if (touchSwipeStartRef.current && e.changedTouches.length > 0) {
+          const dx = e.changedTouches[0].clientX - touchSwipeStartRef.current.x;
+          const dy = e.changedTouches[0].clientY - touchSwipeStartRef.current.y;
+          touchSwipeStartRef.current = null;
+          // Whole-card horizontal swipe: left -> Next, right -> Previous
+          if (Math.abs(dx) >= 45 && Math.abs(dx) > Math.abs(dy) * 1.2 && carouselSlides.length > 1) {
+            lastSwipeAtRef.current = Date.now();
+            if (dx < 0) {
+              handleSelectCarouselIndex(
+                (carouselIndex + 1) % carouselSlides.length,
+                "manual"
+              );
+            } else {
+              handleSelectCarouselIndex(
+                (carouselIndex - 1 + carouselSlides.length) % carouselSlides.length,
+                "manual"
+              );
+            }
+          }
+        }
+      }}
+    >
+      {/* Phase 17 Part A + Live Split-Screen Edit: Single column on mobile or when AI editor is docked on desktop; 60/40 spread otherwise */}
       <div
         className={
-          !isEmbed && !isClassroom
+          !isEmbed && !isClassroom && !externalSheetOpen
             ? "flex flex-col lg:grid lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] lg:gap-x-10 lg:items-center"
             : "flex flex-col"
         }
@@ -1617,7 +1657,7 @@ export function LogChartSVG({
         {/* Left column on desktop (~60%): Thin progress line + Chart (>=60vh) + Legend */}
         <div
           className={
-            !isEmbed && !isClassroom
+            !isEmbed && !isClassroom && !externalSheetOpen
               ? "contents lg:block lg:col-start-1 lg:min-w-0"
               : "contents"
           }
@@ -2635,6 +2675,7 @@ export function LogChartSVG({
                 }
               }}
               onClick={(e) => {
+                if (Date.now() - lastSwipeAtRef.current < 350) return;
                 if (introPhase !== "idle") {
                   skipIntro();
                   return;
@@ -2654,19 +2695,7 @@ export function LogChartSVG({
                   skipIntro();
                   return;
                 }
-                if (longPressTimerRef.current !== null) {
-                  window.clearTimeout(longPressTimerRef.current);
-                }
-                // Press-and-hold on phones replays "Why log?" normal-to-log reveal
-                longPressTimerRef.current = window.setTimeout(() => {
-                  longPressTimerRef.current = null;
-                  handleReplayWhyLog();
-                }, 480);
                 if (e.touches.length > 0) {
-                  touchSwipeStartRef.current = {
-                    x: e.touches[0].clientX,
-                    y: e.touches[0].clientY,
-                  };
                   pickPointAtClientCoords(
                     e.touches[0].clientX,
                     e.touches[0].clientY
@@ -2674,46 +2703,11 @@ export function LogChartSVG({
                 }
               }}
               onTouchMove={(e) => {
-                if (longPressTimerRef.current !== null) {
-                  window.clearTimeout(longPressTimerRef.current);
-                  longPressTimerRef.current = null;
-                }
                 if (e.touches.length > 0) {
                   pickPointAtClientCoords(
                     e.touches[0].clientX,
                     e.touches[0].clientY
                   );
-                }
-              }}
-              onTouchEnd={(e) => {
-                if (longPressTimerRef.current !== null) {
-                  window.clearTimeout(longPressTimerRef.current);
-                  longPressTimerRef.current = null;
-                }
-                if (
-                  touchSwipeStartRef.current &&
-                  e.changedTouches.length > 0
-                ) {
-                  const dx =
-                    e.changedTouches[0].clientX - touchSwipeStartRef.current.x;
-                  const dy =
-                    e.changedTouches[0].clientY - touchSwipeStartRef.current.y;
-                  touchSwipeStartRef.current = null;
-                  // Horizontal swipe on mobile advances/rewinds stories like Reels / Instagram Stories
-                  if (dx <= -55 && Math.abs(dy) < 45 && !isEmbed && !isClassroom) {
-                    handleSelectCarouselIndex(
-                      (carouselIndex + 1) % carouselSlides.length,
-                      "manual"
-                    );
-                  } else if (dx >= 55 && Math.abs(dy) < 45 && !isEmbed && !isClassroom) {
-                    handleSelectCarouselIndex(
-                      (carouselIndex - 1 + carouselSlides.length) % carouselSlides.length,
-                      "manual"
-                    );
-                  } else if (dy <= -60 && Math.abs(dx) < 45) {
-                    // Swipe up on chart opens Remix Studio on phones
-                    handleOpenRemix();
-                  }
                 }
               }}
             />
@@ -2978,10 +2972,10 @@ export function LogChartSVG({
           </div>
         </div>
 
-        {/* Right column on desktop (~40%, vertically centred): Headline, source line, Edit with AI, Share, Next */}
+        {/* Right column on desktop (~40%, vertically centred) when AI editor is closed; collapses to crisp left-column stack while editing */}
         <div
           className={
-            !isEmbed && !isClassroom
+            !isEmbed && !isClassroom && !externalSheetOpen
               ? "contents lg:flex lg:flex-col lg:justify-center lg:col-start-2 lg:min-w-0 lg:space-y-4"
               : "contents"
           }
@@ -3158,8 +3152,8 @@ export function LogChartSVG({
             </div>
           )}
 
-          {/* Two Primary Buttons: "✦ Edit with AI" (primary) · "Share" */}
-          <div className="grid grid-cols-[1.5fr_1fr] gap-2.5">
+          {/* Two Primary Buttons: "✦ Edit with AI" (primary) · "Share" (hidden on desktop while split-screen AI editor is open) */}
+          <div className={`grid grid-cols-[1.5fr_1fr] gap-2.5${externalSheetOpen ? " lg:hidden" : ""}`}>
             <button
               type="button"
               data-first-screen-action="edit-ai"
@@ -3190,20 +3184,39 @@ export function LogChartSVG({
             </button>
           </div>
 
-          {/* Single "Next →" link (More button hidden behind FEATURES.moreSheet) */}
-          <div className="flex items-center justify-between gap-2 pt-0.5">
-            <button
-              type="button"
-              data-first-screen-action="next-story"
-              onClick={() => {
-                const nextIdx = (carouselIndex + 1) % Math.max(1, carouselPresets.length);
-                handleSelectCarouselIndex(nextIdx, "manual");
-              }}
-              className="ui-btn min-h-[40px] px-1 py-1.5 rounded-xl text-[14px] font-medium text-[var(--hc-text-secondary)] hover:text-[var(--hc-text)] inline-flex items-center gap-1 cursor-pointer"
-            >
-              <span>Next</span>
-              <span aria-hidden="true">→</span>
-            </button>
+          {/* Navigation row: Next → on mobile (swipe right goes back); quiet desktop-only ← button alongside Next → */}
+          <div className={`flex items-center justify-between gap-2 pt-0.5${externalSheetOpen ? " lg:hidden" : ""}`}>
+            <div className="flex items-center gap-3">
+              {carouselIndex > 0 && (
+                <button
+                  type="button"
+                  data-desktop-only-nav="prev"
+                  aria-label="Previous card"
+                  title="Previous card"
+                  onClick={() => {
+                    const prevIdx =
+                      (carouselIndex - 1 + Math.max(1, carouselPresets.length)) %
+                      Math.max(1, carouselPresets.length);
+                    handleSelectCarouselIndex(prevIdx, "manual");
+                  }}
+                  className="hidden lg:inline-flex ui-btn min-h-[40px] px-2 py-1.5 rounded-xl text-[14px] font-medium text-[var(--hc-text-secondary)] hover:text-[var(--hc-text)] items-center gap-1 cursor-pointer"
+                >
+                  <span aria-hidden="true">←</span>
+                </button>
+              )}
+              <button
+                type="button"
+                data-first-screen-action="next-story"
+                onClick={() => {
+                  const nextIdx = (carouselIndex + 1) % Math.max(1, carouselPresets.length);
+                  handleSelectCarouselIndex(nextIdx, "manual");
+                }}
+                className="ui-btn min-h-[40px] px-1 py-1.5 rounded-xl text-[14px] font-medium text-[var(--hc-text-secondary)] hover:text-[var(--hc-text)] inline-flex items-center gap-1 cursor-pointer"
+              >
+                <span>Next</span>
+                <span aria-hidden="true">→</span>
+              </button>
+            </div>
             {FEATURES.moreSheet && (
               <button
                 type="button"
