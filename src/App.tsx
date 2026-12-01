@@ -25,6 +25,11 @@ const ScrollHistoryPage = lazy(() =>
 const StoryGallery = lazy(() =>
   import("./components/StoryGallery").then((m) => ({ default: m.StoryGallery }))
 );
+const StoryDeckPlayer = lazy(() =>
+  import("./components/StoryDeckPlayer").then((m) => ({
+    default: m.StoryDeckPlayer,
+  }))
+);
 const WhyPage = lazy(() =>
   import("./components/StaticPages").then((m) => ({ default: m.WhyPage }))
 );
@@ -45,7 +50,22 @@ import {
   loadSavedCards,
   saveCardDraft,
 } from "./utils/savedCards";
+import {
+  buildStoryDeckPath,
+  CURATED_STORY_DECKS,
+  decodeStoryDeckFromUrl,
+} from "./data/storyDecks";
+import type { StoryDeck } from "./types/storyDeck";
 import { APP_PUBLIC_URL, encodeStoryPath } from "./utils/urlState";
+
+function resolveInitialStoryDeck(): StoryDeck | null {
+  if (typeof window === "undefined") return null;
+  if (!window.location.pathname.startsWith("/story")) return null;
+  return (
+    decodeStoryDeckFromUrl(window.location.pathname, window.location.search) ??
+    CURATED_STORY_DECKS[0]
+  );
+}
 
 function checkIsStoriesRoute(): boolean {
   if (typeof window === "undefined") return false;
@@ -89,6 +109,11 @@ export default function App() {
   );
   const [isWhyRoute, setIsWhyRoute] = useState<boolean>(checkIsWhyRoute);
   const [isTermsRoute, setIsTermsRoute] = useState<boolean>(checkIsTermsRoute);
+  const [activeStoryDeck, setActiveStoryDeck] = useState<StoryDeck | null>(
+    resolveInitialStoryDeck
+  );
+  const [deckEditorInitiallyOpen, setDeckEditorInitiallyOpen] =
+    useState<boolean>(false);
   const [isEmbed] = useState<boolean>(checkIsEmbedMode);
   const [isClassroom, setIsClassroom] = useState<boolean>(checkIsClassroomMode);
   // Part D: Co-Editor drawer closed by default; opens in "new_card" or "edit_card" mode
@@ -175,6 +200,7 @@ export default function App() {
       setIsWhyRoute(checkIsWhyRoute());
       setIsTermsRoute(checkIsTermsRoute());
       setIsClassroom(checkIsClassroomMode());
+      setActiveStoryDeck(resolveInitialStoryDeck());
     };
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
@@ -199,7 +225,10 @@ export default function App() {
     if (typeof window !== "undefined" && !window.location.pathname.startsWith("/stories")) {
       window.history.pushState(null, "", "/stories");
     }
+    setActiveStoryDeck(null);
     setIsScrollRoute(false);
+    setIsWhyRoute(false);
+    setIsTermsRoute(false);
     setIsStoriesRoute(true);
     trackEvent("stories_gallery_opened");
   };
@@ -209,6 +238,7 @@ export default function App() {
     if (typeof window !== "undefined") {
       window.history.pushState(null, "", `/scroll?s=${encodeURIComponent(slug)}`);
     }
+    setActiveStoryDeck(null);
     setIsStoriesRoute(false);
     setIsScrollRoute(true);
   };
@@ -217,6 +247,7 @@ export default function App() {
     if (typeof window !== "undefined") {
       window.history.pushState(null, "", "/why");
     }
+    setActiveStoryDeck(null);
     setIsStoriesRoute(false);
     setIsScrollRoute(false);
     setIsTermsRoute(false);
@@ -227,22 +258,40 @@ export default function App() {
     if (typeof window !== "undefined") {
       window.history.pushState(null, "", "/terms");
     }
+    setActiveStoryDeck(null);
     setIsStoriesRoute(false);
     setIsScrollRoute(false);
     setIsWhyRoute(false);
     setIsTermsRoute(true);
   };
 
+  const handleOpenStoryDeck = (deck: StoryDeck, openEditor = false) => {
+    setActiveStoryDeck(deck);
+    setDeckEditorInitiallyOpen(openEditor);
+    setIsStoriesRoute(false);
+    setIsScrollRoute(false);
+    setIsWhyRoute(false);
+    setIsTermsRoute(false);
+    setSidebarOpen(false);
+    if (typeof window !== "undefined") {
+      window.history.pushState(null, "", buildStoryDeckPath(deck));
+    }
+    trackEvent("story_opened", { storyId: deck.slug, from: "multi_slide_deck" });
+  };
+
   const navigateToExplorer = () => {
     if (
       typeof window !== "undefined" &&
       (window.location.pathname.startsWith("/stories") ||
+        window.location.pathname.startsWith("/story") ||
         window.location.pathname.startsWith("/scroll") ||
         window.location.pathname.startsWith("/why") ||
         window.location.pathname.startsWith("/terms"))
     ) {
       window.history.pushState(null, "", encodeStoryPath(store.currentStory));
     }
+    setActiveStoryDeck(null);
+    setDeckEditorInitiallyOpen(false);
     setIsStoriesRoute(false);
     setIsScrollRoute(false);
     setIsWhyRoute(false);
@@ -677,6 +726,16 @@ export default function App() {
             onOpenFairLogScale={(preset) => handleOpenGalleryStory(preset)}
           />
         </Suspense>
+      ) : activeStoryDeck ? (
+        <Suspense fallback={<div className="py-12 text-center text-xs text-[var(--hc-text-secondary)]">Loading story…</div>}>
+          <StoryDeckPlayer
+            initialDeck={activeStoryDeck}
+            allTrends={store.trends}
+            initialEditorOpen={deckEditorInitiallyOpen}
+            onBackToFeed={navigateToStories}
+            onOpenDeck={(nextDeck) => handleOpenStoryDeck(nextDeck, false)}
+          />
+        </Suspense>
       ) : isStoriesRoute ? (
         <Suspense fallback={<div className="py-12 text-center text-xs text-[var(--hc-text-secondary)]">Loading stories…</div>}>
           <StoryGallery
@@ -684,6 +743,9 @@ export default function App() {
             cardRankOrder={cardRankOrder}
             curveOfTheWeekId={curveOfTheWeek.id}
             onOpenStory={handleOpenGalleryStory}
+            onOpenStoryDeck={(deck, openEditor) =>
+              handleOpenStoryDeck(deck, openEditor)
+            }
             onBackToExplorer={navigateToExplorer}
             onSurpriseMe={() => {
               store.surpriseMe();

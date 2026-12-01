@@ -1,6 +1,8 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { handleCardEditRequest, type CardEditorState } from "../server/cardEditor.js";
+import { handleStoryDeckRequest } from "../server/storyDeckEditor.js";
 import { handleResearchTrendRequest } from "../server/geminiResearcher.js";
+import type { StoryDeck } from "../src/types/storyDeck.js";
 import { checkResearchRateLimit } from "../server/rateLimiter.js";
 import { listTrendsFromDb, saveAiTrendToDb } from "../server/supabaseTrends.js";
 
@@ -100,6 +102,19 @@ export default async function handler(
   try {
     const body = (await getBody(req)) as Record<string, unknown>;
     const existing = await listTrendsFromDb(supabaseCfg, { status: "approved" });
+
+    if (body?.mode === "story_deck") {
+      const deckResult = handleStoryDeckRequest({
+        prompt: typeof body.prompt === "string" ? body.prompt : undefined,
+        deck: (body.deck as StoryDeck | null | undefined) ?? null,
+        activeSlideIndex:
+          typeof body.activeSlideIndex === "number" ? body.activeSlideIndex : 0,
+        existingTrends: existing.trends,
+      });
+      res.statusCode = deckResult.status;
+      res.end(JSON.stringify(deckResult.body));
+      return;
+    }
 
     const isEditMode = body?.mode === "edit_card";
     const result = isEditMode

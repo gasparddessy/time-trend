@@ -384,6 +384,7 @@ export function useTrendsStore() {
     if (typeof window === "undefined") return;
     if (
       window.location.pathname.startsWith("/stories") ||
+      window.location.pathname.startsWith("/story") ||
       window.location.pathname.startsWith("/scroll") ||
       window.location.pathname.startsWith("/why") ||
       window.location.pathname.startsWith("/terms") ||
