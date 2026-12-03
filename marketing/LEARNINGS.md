@@ -17,3 +17,15 @@ Add an entry when a step is blocked, when a 48-hour readout should change what w
 **Lesson.** A missing X billing scope (`developer.billing.write`) stops the media upload. Do not replace the card with a text-only post, and do not mark the queue item `published`. Leave `day01_s1` as `pending`, log the attempt, and treat the failed upload as a blocker for `@GaspardBelgium`.
 
 **Safety in force.** Quote only [FACT_SHEET.md](./FACT_SHEET.md). Credit `@GaspardBelgium`. Do not publish `#4 Compute` (`compute`) while it is on the Do-Not-Publish list. No URL in the main post. The UTM link goes in the immediate reply.
+
+---
+
+## 2026-11-28 — Evening retry. Same billing-scope block. Evening skipped.
+
+**What happened.** The first scheduled evening routine fired about 16:27 UTC on 28 Nov 2026 (00:27 SGT on 29 Nov). It retried the `day01_s1` media upload of `marketing/assets/cards/3_weapons_x.png`. X returned the same error: client-forbidden / billing-scope-missing (`developer.billing.write`). The morning post is still not live. `day01_s1` stays `pending`. No main post and no Reply #1. There are still no impressions, bookmarks, replies, or link clicks.
+
+**Evening slot.** `day01_s2` was not posted. The morning item is still pending, so the evening post stays behind it.
+
+**Pause.** Morning and evening post routines are paused (`recurring_auth_failure`) until `@GaspardBelgium` removes and re-adds the X plugin connection with media and billing scopes. The pause stops nightly re-pings of the same upload. Comment sweeps and the Sunday digest stay enabled.
+
+**Lesson.** A repeated billing-scope failure on the first scheduled evening run is the same blocker. Skip the evening slot while the morning post is pending. Leave the post routines paused until the X connection is fixed.
